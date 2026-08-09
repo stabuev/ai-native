@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>8.1 Оркестратор и субагенты — AI Native</title>
-  <meta name="description" content="Координация важнее силы одиночки: оркестратор раздаёт роли, субагенты работают параллельно.">
+  <meta name="description" content="Урок 8.1 курса AI Native: Оркестратор и субагенты. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/orchestrator-and-subagents/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="8.1 Оркестратор и субагенты — AI Native">
-  <meta property="og:description" content="Координация важнее силы одиночки: оркестратор раздаёт роли, субагенты работают параллельно.">
+  <meta property="og:description" content="Урок 8.1 курса AI Native: Оркестратор и субагенты. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/orchestrator-and-subagents/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=90805ec8ea7f">
+  <link rel="stylesheet" href="../../style.css?v=16bb3333cb40">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,139 +31,774 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.1 · Оркестратор и субагенты</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В обязательном ядре Фазы 7 мы собрали и проверили один ограниченный runtime. Теперь — команда.</strong> Открой раздел <code>Handoff в Фазу 8</code> своего <code>phase-7-dossier.md</code>: там уже есть task ID, owner, goal, success criterion, budgets, result schema и terminal statuses одного исполнителя. В этом уроке оркестратор научится создавать такие контракты для нескольких субагентов и принимать обратно только проверяемый результат, а не весь их внутренний контекст.</p><p>Урок 7.6 для этого не требуется. Если ты прошёл факультативный realtime-маршрут, можешь перенести знакомое правило <code>turn_id / response_id → task_id / owner</code>: поздний результат исполнителя без актуального владельца не должен менять общий ответ.</p><blockquote><strong>MOTTO.</strong> Координация важнее силы одиночки: оркестратор раздаёт роли, субагенты работают параллельно.</blockquote><h2>PROBLEM</h2><p>Посади одного агента на задачу «исследуй рынок и напиши отчёт» — он забьёт контекст сырыми фактами, перемешает разведку с письмом и пойдёт строго по очереди. Чем шире задача, тем сильнее он захлёбывается: всё в одной голове, всё в одном окне.</p><p>Сильнее не «умнее модель», а <strong>команда</strong>: ведущий агент (оркестратор) разбивает задачу на части и раздаёт их специализированным субагентам, у каждого свой контекст и свои инструменты. По данным Anthropic, такой мульти-агентный ресёрч обошёл одиночного агента <strong>на 90.2%</strong> на их внутренней оценке — но ценой токенов (об этом ниже). Соберём механику делегирования.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это как <strong>редакция, а не один универсал</strong>. Один человек, который и копает факты, и пишет, и редактирует, на большом материале выдыхается и путается. Редакция работает иначе: главред (оркестратор) ставит задачу, раздаёт её ресёрчеру, автору и редактору — каждый со своим столом и своими источниками, — а потом сводит результат. Выигрыш не в том, что люди умнее, а в <strong>разделении труда и изоляции</strong>: ресёрчер копается в сотне источников, но на стол главреду кладёт выжимку, а не весь свой бардак.</p><p>Так и субагенты: у каждого <strong>свой контекст</strong>, поэтому «шум» его шагов не засоряет общее окно — наверх идёт только результат.</p><h3>Как это работает</h3><pre><code>        задача
-          │ оркестратор (lead): план + декомпозиция
-   ┌──────┼──────┐
-researcher  writer  reviewer     ← субагенты (свой контекст, свои инструменты)
-   └──────┼──────┘
-          ▼ оркестратор сводит результаты → ответ</code></pre><p>Это паттерн <strong>orchestrator-workers</strong>: lead делегирует, субагенты выполняют, lead синтезирует.</p><ul><li><code>register(role, fn)</code> — зарегистрировать субагента под роль (<code>researcher</code>, <code>writer</code>, <code>reviewer</code>).</li><li><code>delegate(role, task)</code> — отдать подзадачу конкретному субагенту.</li><li><code>run(plan)</code> — выполнить план <code>[(role, task)]</code> по порядку, собрать результаты по ролям; поздние шаги получают результаты ранних через сам <code>task</code>.</li></ul><p>Ключевое — <strong>изоляция контекста</strong>: субагент <code>researcher</code> может сделать 50 шагов и прочитать гору источников, но в общий контекст вернётся только его выжимка. Без изоляции эти 50 шагов засорили бы окно оркестратора и он бы «поплыл» (context rot из 4.4).</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним оркестратор на цепочке ресёрч → письмо → ревью:</p><pre><code>register: researcher, writer, reviewer
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.1 · Оркестратор и субагенты</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Результат урока.</strong> После урока ты сможешь решить, оправдана ли команда агентов для задачи, разложить работу на ограниченные контракты исполнителей, запустить независимые ветви как <code>fan-out</code>, принять их проверяемые результаты как <code>fan-in</code> и остановить зависимые шаги после сбоя.</p><p><strong>Requires:</strong> обязательная практика работает офлайн на Python 3 и стандартной библиотеке. Для необязательного переноса в реального агента нужен доступ к одной среде с субагентами или одному Agent SDK; проходить все варианты и покупать отдельный API-ключ не требуется.</p><h2>От одного проверенного агента — к команде</h2><p>В обязательном ядре фазы 7 ты собрал и проверил один ограниченный runtime. Открой раздел <code>Handoff в Фазу 8</code> своего <code>phase-7-dossier.md</code>: там уже есть <code>task_id</code>, owner, goal, success criterion, разрешённые инструменты и бюджеты, схема результата, terminal status и evidence одного исполнителя.</p><p>В этом уроке такой runtime станет <strong>субагентом</strong> — отдельным исполнителем ограниченной подзадачи. <strong>Оркестратор</strong> будет отвечать не за внутренние шаги исполнителя, а за координацию команды:</p><ol><li>решить, нужна ли команда;</li><li>разделить работу без пробелов и лишнего дублирования;</li><li>передать каждому исполнителю только нужный контекст;</li><li>запустить независимые ветви вместе, а зависимые — после их входов;</li><li>проверить конверт каждого результата;</li><li>собрать итог либо честно остановить зависимую ветвь.</li></ol><p>Урок 7.6 для этого не требуется. Если ты прошёл факультативный realtime-маршрут, правило остаётся знакомым: поздний или чужой результат без актуальных <code>task_id</code> и owner не должен менять общий ответ.</p><h2>Сначала реши, нужна ли команда</h2><p>Мульти-агентность — не автоматическое улучшение одного агента. Она добавляет отдельные контексты, вызовы модели, точки отказа и работу по сборке результата. Начинай не со списка ролей, а с проверки задачи.</p><p>Команда оправдана, если одновременно выполняются три условия:</p><ol><li><strong>Есть хотя бы две содержательно независимые ветви.</strong> Например, поиск рыночных фактов и анализ рисков можно вести одновременно. «Написать введение» и «написать заключение» без готовых фактов — не независимое исследование, а искусственное дробление текста.</li><li><strong>Каждой ветви можно дать ограниченный вход и получить компактный проверяемый выход.</strong> Если всем исполнителям постоянно нужен один и тот же полный контекст, изоляция почти ничего не даёт.</li><li><strong>Дополнительная цена оправдана ценностью или временем задачи.</strong> По данным Anthropic, их multi-agent research превзошёл одиночного агента на 90,2% во внутреннем research-eval, но использовал примерно в 15 раз больше токенов, чем обычный чат. Это результат для широких распараллеливаемых исследований, а не обещание выигрыша на любой задаче.</li></ol><table><thead><tr><th>Ситуация</th><th>Решение</th><th>Почему</th></tr></thead><tbody><tr><td>Найти один известный факт</td><td>Один агент или один tool call</td><td>Декомпозировать нечего</td></tr><tr><td>Сопоставить 20 компаний по независимым источникам</td><td>Несколько исследовательских ветвей</td><td>Работа широкая и естественно параллельная</td></tr><tr><td>Исправить маленькую функцию в одном файле</td><td>Обычно один агент</td><td>Ветви сильно зависят от одного контекста</td></tr><tr><td>Собрать записку из независимых данных, расчёта и проверки</td><td>Команда возможна</td><td>Есть разные инструменты и явная точка сборки</td></tr></tbody></table><p>Если хотя бы одно условие не выполнено, сильное решение урока может быть: <strong>оставить одного агента</strong>. Оркестратор начинается с отказа от ненужной оркестрации.</p><h2>Центральная модель: контракт → fan-out → fan-in → решение</h2><h3>1. Контракт подзадачи</h3><p>Фраза «поисследуй рынок» описывает тему, но не управляемую работу. Оркестратору нужен <strong>контракт подзадачи</strong> — короткая запись, по которой исполнитель понимает границы, а ведущий может проверить ответ.</p><p>В учебной модели это <code>TaskSpec</code>:</p><table><thead><tr><th>Поле</th><th>Зачем оно нужно</th></tr></thead><tbody><tr><td><code>task_id</code></td><td>устойчиво связать задачу, результат, лог и повторный запуск</td></tr><tr><td><code>owner</code></td><td>выбрать роль-исполнителя и отвергнуть ответ от чужого владельца</td></tr><tr><td><code>goal</code></td><td>назвать результат, а не последовательность скрытых шагов</td></tr><tr><td><code>success_criterion</code></td><td>определить, по какому признаку работа закончена</td></tr><tr><td><code>input</code></td><td>передать только необходимый входной контекст</td></tr><tr><td><code>depends_on</code></td><td>явно назвать результаты, без которых задача не может начаться</td></tr><tr><td><code>required_output_keys</code></td><td>задать минимальную машинно проверяемую форму ответа</td></tr><tr><td><code>allowed_tools</code>, <code>max_steps</code></td><td>перенести границы runtime из фазы 7</td></tr></tbody></table><p>Оркестратор этого урока не исполняет внутренний agent loop и не считает tool calls. Эти ограничения применяет runtime конкретного исполнителя из фазы 7. Оркестратор переносит их в контракт и отвечает за границу между исполнителями.</p><h3>2. Контракт результата</h3><p>Субагент возвращает не всю историю поиска и не скрытое рассуждение, а маленький конверт <code>TaskResult</code>:</p><pre><code>task_id + owner + status + output + evidence + error</code></pre><p>Для <code>completed</code> должны совпасть <code>task_id</code> и owner, присутствовать обязательные поля <code>output</code> и быть хотя бы одна проверяемая ссылка на evidence: имя fixture, путь к файлу, ID запроса, redacted trace или другой воспроизводимый след. Формально красивый ответ без нужных полей или доказательства считается <code>failed</code>, а не «почти готовым».</p><h3>3. Граф зависимостей</h3><p>Зависимости образуют <strong>направленный граф</strong>: стрелка <code>A → B</code> означает «B можно запускать только после успешного результата A». Цикла в таком рабочем плане быть не должно: <code>A → B → A</code> означает, что ни одна задача не может начаться.</p><p>Два термина описывают главный переход урока:</p><ul><li><strong>fan-out</strong> — оркестратор раздаёт несколько независимых подзадач из одной общей цели;</li><li><strong>fan-in</strong> — после их завершения оркестратор собирает компактные результаты в один зависимый шаг.</li></ul><pre><code>                           ┌─ research-market ─┐
+общая цель ── fan-out ─────┤                   ├─ fan-in ── write-brief ── review
+                           └─ research-risks ──┘</code></pre><p><code>research-market</code> и <code>research-risks</code> готовы одновременно и образуют первую <strong>волну</strong>, или batch. <code>write-brief</code> ждёт обе ветви и попадает во вторую. <code>review</code> ждёт черновик и попадает в третью.</p><p>Параллельность применима только внутри готовой волны. Если запустить <code>writer</code> вместе с исследователями, ему ещё нечего собирать. Если сделать все четыре шага строго последовательными, результат может остаться правильным, но команда потеряет выигрыш во времени.</p><h3>4. Изоляция контекста</h3><p>Контекст — это доступная агенту рабочая история: инструкции, входные данные, результаты инструментов и накопленные сообщения. Отдельный контекст полезен только вместе с явной границей передачи.</p><p>В нашей модели worker получает:</p><pre><code>собственный TaskSpec
++ результаты только тех task_id, которые перечислены в depends_on</code></pre><p>Он не видит результат соседней независимой ветви, если зависимость не объявлена, и не получает сырые внутренние шаги другого агента. Это одновременно уменьшает шум, снижает риск случайной утечки и делает происхождение каждого входа проверяемым.</p><h3>5. Отказ — часть результата</h3><p>У команды больше точек отказа, чем у одиночного агента. Поэтому исключение worker не должно обрушать процесс так, будто ничего не известно. Оркестратор нормализует его в <code>status="failed"</code>, сохраняет причину и помечает зависимые задачи как <code>blocked</code>.</p><pre><code>research-market = completed
+research-risks  = failed: source unavailable
+write-brief     = blocked: dependency research-risks did not complete
+review          = blocked: dependency write-brief did not complete</code></pre><p><code>blocked</code> не означает, что writer плохой. Он означает, что обязательный вход не прошёл контракт. Оркестратор не придумывает отсутствующие данные и не выпускает частичный черновик под видом полного.</p><h2>Разбор одного прогона</h2><p>План состоит из четырёх контрактов:</p><pre><code>research-market: owner=researcher, depends_on=[]
+research-risks:  owner=researcher, depends_on=[]
+write-brief:     owner=writer, depends_on=[research-market, research-risks]
+review-brief:    owner=reviewer, depends_on=[write-brief]</code></pre><p>До запуска спрогнозируй порядок. Первая волна содержит две research-задачи. Они могут иметь одного владельца-ролевой тип, но остаются разными работами благодаря разным <code>task_id</code>; словарь по роли затёр бы один результат другим.</p><p>После обеих ветвей <code>writer</code> получает ровно два <code>TaskResult</code>, извлекает из них поле <code>facts</code> и возвращает <code>draft</code>. Затем <code>reviewer</code> получает настоящий результат <code>write-brief</code>, а не заранее написанную строку.</p><p>Ожидаемый отчёт:</p><pre><code>report.batches == (
+    ("research-market", "research-risks"),
+    ("write-brief",),
+    ("review-brief",),
+)
+report.status == "completed"</code></pre><p>Если первая ветвь вернёт <code>completed</code> без <code>facts</code> или evidence, проверка контракта заменит результат на <code>failed</code>; <code>write-brief</code> и <code>review-brief</code> не будут вызваны.</p><h2>BUILD IT: собери контрактный оркестратор</h2><p>Работай из корня своей папки <code>ai-native-work</code>. Создай каталог:</p><pre><code>mkdir -p course-work/8.1-orchestrator/code</code></pre><p>Со страницы урока скопируй:</p><ul><li><code>code/starter_orchestrator.py</code> как <code>course-work/8.1-orchestrator/code/orchestrator.py</code>;</li><li><code>code/test_orchestrator.py</code> в тот же каталог.</li></ul><p>Реализуй <code>Orchestrator</code> только на стандартной библиотеке:</p><ol><li><code>register(role, worker)</code> сохраняет worker по роли.</li><li>До первого вызова проверяется весь план: уникальные <code>task_id</code>, известные owner и зависимости, непустые goal и success criterion, отсутствие self-dependency.</li><li>На каждом проходе находятся задачи, все зависимости которых завершены успешно.</li><li>Независимые готовые задачи одной волны запускаются через <code>ThreadPoolExecutor</code>.</li><li>Worker получает только результаты из своего <code>depends_on</code>.</li><li>Каждый <code>TaskResult</code> проверяется по <code>task_id</code>, owner, status, required output keys и evidence.</li><li>Исключение или нарушение контракта становится <code>failed</code>; вся зависимая цепочка — <code>blocked</code>.</li><li>Если незавершённые задачи остались, а готовых нет, план содержит цикл.</li><li><code>RunReport</code> возвращает общий status, результаты по <code>task_id</code> и фактические batches.</li></ol><p>Прогони цикл red → green:</p><pre><code>python -m pytest course-work/8.1-orchestrator/code -q
+python course-work/8.1-orchestrator/code/orchestrator.py</code></pre><p><strong>Готово, когда зелёны 9 тестов.</strong> Они проверяют настоящий параллельный batch, fan-in из двух реальных результатов, изоляцию необъявленного контекста, повтор одной роли без перезаписи, неверный result contract, исключение worker, многоуровневую блокировку, неизвестного владельца, отсутствующую зависимость, duplicate ID и цикл.</p><p>Эталонное решение, стартовый файл и тесты-ТЗ встроены ниже в <a href="#lesson-files">«Исходники урока»</a>. Если делегируешь реализацию ИИ, до запуска сам нарисуй ожидаемые batches, а после зелёных тестов объясни, почему <code>blocked</code> отличается от <code>failed</code>.</p><h2>Самостоятельная практика и перенос</h2><p>Одних тестов эталонного сценария недостаточно. Возьми безопасную реальную задачу либо одну ветвь из <code>Handoff в Фазу 8</code> своего досье.</p><h3>Шаг 1. Прими решение о команде</h3><p>Письменно ответь:</p><ul><li>какие две ветви действительно независимы;</li><li>какой выигрыш ожидается: скорость, широта поиска или разные инструменты;</li><li>почему один агент хуже именно здесь;</li><li>при каком изменении задачи ты вернёшься к одному агенту.</li></ul><p>Если убедительного ответа нет, зафиксируй решение «один агент» и выбери другую учебную задачу для механики 8.1.</p><h3>Шаг 2. Спроектируй контракты</h3><p>Для каждой подзадачи задай owner, goal, success criterion, минимальный <code>input</code>, <code>depends_on</code>, required output keys, допустимые tools и budget. Нарисуй ожидаемые волны до запуска.</p><h3>Шаг 3. Проверь два исхода</h3><ol><li><strong>Успех:</strong> независимые ветви завершаются, fan-in получает обе и выпускает итог.</li><li><strong>Контролируемый отказ:</strong> одна ветвь возвращает неверный owner, пустое evidence или бросает исключение; зависимая сборка не запускается.</li></ol><p>Сравни прогноз с <code>RunReport.batches</code> и статусами. Если они различаются, сначала объясни ошибку своей модели, а не подгоняй проверку под фактический вывод.</p><h2>USE IT: перенеси один сценарий в доступную среду</h2><p>Обязательная механика уже доказана офлайн. Для переноса выбери <strong>одну</strong>, а не все среды.</p><ul><li><strong>Claude Code subagents</strong> — специализированные исполнители внутри одной сессии. У каждого собственный контекст, инструкции и доступ к инструментам; результат возвращается ведущему агенту.</li><li><strong>Agent SDK с manager-паттерном</strong> — ведущий агент вызывает специализированных агентов как инструменты и сохраняет контроль над итоговым ответом.</li><li><strong>Claude Code agent teams</strong> — отдельный более тяжёлый режим координируемых сессий, где участники могут обмениваться сообщениями. Он не является синонимом subagents и для результата 8.1 не обязателен.</li></ul><p>Перенеси только два независимых контракта и одну точку fan-in. Передай исполнителям собственный goal, формат выхода, границы инструментов и критерий остановки. Сохрани redacted trace: <code>task_id</code>, owner, terminal status, ссылку на evidence и решение ведущего. Не сохраняй secrets, полный provider context и скрытые рассуждения.</p><p>Сравни реальный прогон с офлайн-моделью:</p><ul><li>какие задачи действительно шли параллельно;</li><li>какой контекст получил каждый worker;</li><li>совпал ли фактический ответ с result contract;</li><li>что произошло при одном намеренно безопасном отказе;</li><li>во сколько вызовов и токенов обошлась команда относительно одного агента.</li></ul><h2>Переносимый результат</h2><p>Скопируй <a href="#f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-outputs-multi-agent-scenario-md"><code>шаблон мульти-агентного сценария</code></a> и сохрани свою версию как <code>course-work/8.1-orchestrator/multi-agent-scenario.md</code>.</p><p>Артефакт готов, если другой человек может без устных пояснений:</p><ul><li>понять, почему здесь нужна команда, а не один агент;</li><li>восстановить граф зависимостей и параллельные волны;</li><li>запустить каждый контракт с ограниченным входом;</li><li>проверить <code>completed</code> по output schema и evidence;</li><li>определить, какой сбой останавливает fan-in;</li><li>извлечь capability-требования для будущих Agent Cards в 8.2.</li></ul><h2>Где здесь 4D</h2><table><thead><tr><th>4D</th><th>Решение в мульти-агентном процессе</th></tr></thead><tbody><tr><td><strong>Delegation</strong></td><td>Отдать только независимую ограниченную работу и оставить синтез и ответственность у оркестратора</td></tr><tr><td><strong>Description</strong></td><td>Описать <code>TaskSpec</code>, зависимости, результат и критерий успеха так, чтобы worker не угадывал границы</td></tr><tr><td><strong>Discernment</strong></td><td>Не принять длинный уверенный текст вместо соответствующего контракту результата с evidence</td></tr><tr><td><strong>Diligence</strong></td><td>Ограничить инструменты и бюджет, не передавать лишний контекст, сохранить статусы и отвечать за общий выпуск</td></tr></tbody></table><p>4D здесь описывает четыре разных решения, а не общий совет «контролировать ИИ»: что делегировать, как поставить задачу, как принять результат и кто отвечает за последствия сборки.</p><h2>Типичные ошибки</h2><ul><li><strong>Создавать роли до декомпозиции задачи.</strong> Список <code>researcher / writer / reviewer</code> не доказывает, что работа независима и что команда нужна.</li><li><strong>Писать размытый контракт.</strong> Goal «изучи тему» без success criterion, output schema и границ приводит к дублированию и несовместимым результатам.</li><li><strong>Выдавать весь контекст каждому worker.</strong> Изоляция исчезает, стоимость растёт, а происхождение фактов становится неясным.</li><li><strong>Путать fan-out с любым списком задач.</strong> Зависимые writer и reviewer нельзя запускать вместе с добычей их входов.</li><li><strong>Хранить результаты по роли.</strong> Две задачи одного researcher затрут друг друга; ключом должен быть устойчивый <code>task_id</code>.</li><li><strong>Верить <code>status="completed"</code> без проверки.</strong> Owner, обязательные output keys и evidence должны соответствовать контракту.</li><li><strong>Продолжать после провала обязательной ветви.</strong> Зависимый шаг получает <code>blocked</code>, а не выдуманные данные или тихо урезанный вход.</li><li><strong>Путать subagents и agent teams.</strong> Отдельный контекст worker ещё не означает равноправную команду с прямым обменом сообщениями.</li><li><strong>Брать команду для простой задачи.</strong> Дополнительные агенты увеличивают стоимость и число failure modes; один ограниченный runtime часто лучше.</li></ul><h2>Проверь себя</h2><p>Вопросы ниже проверяют выбор архитектуры, декомпозицию, зависимости и приёмку результата, а не названия методов Python.</p><div class="quiz-section" data-lesson="8.1"></div><h2>Дополнительное чтение</h2><p>Читать весь список не нужно. Для продолжения урока выбери один материал про архитектурную границу, затем документацию одной доступной среды. Исследование отказов — отдельная критическая ветка, если хочешь проверить свой сценарий не только на happy path.</p><h3>Архитектурная модель</h3><ul><li><a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building effective agents</a> — начни с <strong>When (and when not) to use agents</strong>, затем сравни <strong>Workflow: Parallelization</strong> и <strong>Workflow: Orchestrator-workers</strong>. Первый ближе к заранее заданным batches нашего Build It, второй добавляет динамическую декомпозицию центральной LLM; не называй эти механизмы взаимозаменяемыми.</li><li><a href="https://www.anthropic.com/engineering/multi-agent-research-system" target="_blank" rel="noopener">Anthropic — How we built our multi-agent research system</a> — production-case для широкого исследования. Прочитай <strong>Benefits of a multi-agent system</strong>, <strong>Architecture overview</strong>, пункты <strong>Teach the orchestrator how to delegate</strong> и <strong>Parallel tool calling transforms speed and performance</strong>, а также <strong>Synchronous execution creates bottlenecks</strong>. Сопоставь пользу параллельного поиска с ограничениями по стоимости, общему контексту и зависимостям.</li></ul><h3>Одна практическая ветка на выбор</h3><ul><li><a href="https://code.claude.com/docs/en/sub-agents" target="_blank" rel="noopener">Claude Code — Subagents</a> и <a href="https://code.claude.com/docs/en/agent-teams" target="_blank" rel="noopener">Claude Code — Agent teams</a> — если работаешь в Claude Code, в первой странице открой <strong>Run parallel research</strong>, <strong>Choose between subagents and main conversation</strong> и <strong>Manage subagent context</strong>, а во второй — <strong>When to use agent teams</strong>, <strong>Compare with subagents</strong>, <strong>Token usage</strong> и <strong>Limitations</strong>. Проверь, нужен ли твоим workers только возврат результата ведущему или прямой обмен между отдельными сессиями.</li><li><a href="https://openai.github.io/openai-agents-python/multi_agent/" target="_blank" rel="noopener">OpenAI Agents SDK — Agent orchestration</a> — если используешь этот SDK, сравни <strong>Orchestrating via LLM</strong> и <strong>Orchestrating via code</strong>. Сопоставь центрального manager с нашим <code>Orchestrator</code>, а handoff — с передачей управления; это разные границы ответственности.</li><li><a href="https://docs.langchain.com/oss/python/langchain/multi-agent" target="_blank" rel="noopener">LangChain — Multi-agent</a> — если выбираешь экосистему LangChain, прочитай <strong>Choosing a pattern</strong>, <strong>Visual overview</strong> и <strong>Performance comparison</strong>. Сравни subagents, handoffs, skills и router по централизации, изоляции контекста, числу вызовов и повторному использованию состояния.</li></ul><h3>Критическая перспектива</h3><ul><li><a href="https://arxiv.org/html/2503.13657" target="_blank" rel="noopener">Cemri et al., 2025 — Why Do Multi-Agent LLM Systems Fail?</a> — эмпирическая таксономия отказов на 1600+ трассах из семи систем. Для связи с уроком достаточно <strong>Figure 1</strong>, разделов <strong>4 The Multi-Agent System Failure Taxonomy</strong> и <strong>5.2 MAST as a Practical Development Tool</strong>: найди в своём сценарии риски неверной спецификации, рассогласования между агентами и неполной проверки результата.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Стартовый файл</h3><p class="muted files-note">Скопируй этот файл под указанным в задании именем и реализуй отмеченные функции.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-code-starter-orchestrator-py" open><summary><span class="fname">code/starter_orchestrator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Starter for the contract-first orchestrator from lesson 8.1."""
 
-1. delegate("researcher", "RAG")
-   → researcher работает в СВОЁМ контексте → ["факт о RAG #1", "факт о RAG #2"]
-      (наверх — только 2 факта, не весь его поиск)
+from __future__ import annotations
 
-2. run([ ("writer", {"facts": [..2 факта..]}),
-         ("reviewer", "черновик по 2 фактам") ])
-   writer:   получил факты ранних шагов → "черновик по 2 фактам"
-   reviewer: получил черновик          → "проверено: ..."
-
-→ results = {writer: "...", reviewer: "..."}   (по ролям, в порядке плана)</code></pre><p>Видно две вещи. <strong>Делегирование</strong>: каждая подзадача ушла своему субагенту по роли, неизвестная роль (<code>designer</code>) подняла бы ошибку. <strong>Поток результатов</strong>: <code>writer</code> работает не с нуля, а с фактами от <code>researcher</code> — поздние шаги стоят на ранних. И при этом контекст <code>researcher</code> остался при нём: оркестратор оперирует выжимками, а не сырыми шагами субагентов. Поменяй функции-роли на LLM-агентов — схема «делегировал → собрал» не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери оркестратор</strong> — реестр субагентов-ролей, делегирование и сборку плана. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/8.1-orchestrator/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>orchestrator.py</code> с классом <code>Orchestrator</code>:</p><ul><li><strong><code>register(role, fn)</code></strong> — сохранить субагента <code>fn</code> под именем роли.</li><li><strong><code>delegate(role, task)</code></strong> — вызвать субагента роли с <code>task</code>; если роли нет → <code>raise KeyError</code>.</li><li><strong><code>run(plan)</code></strong> — <code>plan</code> это <code>list[(role, task)]</code>; выполнить по порядку, вернуть словарь <code>{role: результат}</code>. Поздние шаги используют результаты ранних через содержимое <code>task</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_orchestrator.py</code> зелёные — они проверяют: <code>delegate</code> маршрутизирует в нужную роль; неизвестная роль → <code>KeyError</code>; <code>run</code> собирает результаты по ролям; результаты ранних шагов доходят до поздних (<code>researcher</code> → <code>writer</code>).</p><pre><code>pytest code -q             # красное → реализуй Orchestrator → зелёное
-python code/orchestrator.py # демо: researcher → writer → reviewer</code></pre><p><strong>Подсказка.</strong> <code>subagents</code> — словарь <code>{role: fn}</code>. <code>delegate</code> — это <code>self.subagents[role](task)</code> с проверкой ключа. <code>run</code> копит <code>results[role]</code> в цикле по плану.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Agent teams на практике (мульти-провайдер):</p><ul><li><strong>Claude Code subagents</strong> — изолированные субагенты (<code>.claude/agents/*.md</code>), каждый со своим system prompt, контекстом, набором инструментов и моделью (дешёвый Haiku на разведку, Opus на сложное).</li><li><strong>Claude Agent SDK</strong> — субагенты программно, с параллельным запуском.</li><li>Принципы Anthropic из их мульти-агентного ресёрча: <strong>«think like your agents»</strong> (наблюдай шаги, чтобы видеть провалы), <strong>«scale effort to query complexity»</strong> (простой факт — один агент с 3–10 вызовами; сложное — 10+ субагентов), <strong>«teach the orchestrator how to delegate»</strong> (каждому субагенту — чёткая цель, формат вывода и границы).</li></ul><p>⚠️ Цена координации реальна: по Anthropic мульти-агент тратит <strong>~15× токенов</strong> против чата (одиночный агент — ~4×), а 95% разброса в качестве объясняют три фактора — объём токенов, число вызовов инструментов и выбор модели. Бери команду там, где это оправдано (FinOps, Фаза 9).</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Мульти-агентный сценарий → <a href="#f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-outputs-multi-agent-scenario-md"><code>outputs/multi-agent-scenario.md</code></a></p><p>Сценарий: какие роли субагентов, что делегируем, как сводим. Дальше: как агенты находят друг друга и передают задачи (8.2), как делят общий контекст и не конфликтуют (8.3), когда вообще нужен фреймворк (8.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Брать команду, где хватает одного агента.</strong> Мульти-агент дороже в разы (~15× токенов). Простую задачу решает один агент; команда оправдана на широких, распараллеливаемых.</li><li><strong>Не изолировать контекст субагентов.</strong> Если сырые шаги субагента льются в окно оркестратора, тот «плывёт» (context rot). Субагент возвращает выжимку, а не весь свой процесс.</li><li><strong>Размытое делегирование.</strong> Субагенту нужны чёткая цель, формат вывода, инструменты и границы. «Поисследуй тему» без рамок — и субагенты дублируют работу или уходят не туда.</li><li><strong>Делать всё последовательно, когда можно параллельно.</strong> Сила команды — в параллельной работе субагентов с разными контекстами. Линейная цепочка теряет главное преимущество.</li><li><strong>Считать, что больше агентов = всегда лучше.</strong> Эффорт масштабируют под сложность: лишние субагенты жгут токены без выигрыша. Сложность задачи определяет размер команды.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="8.1"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.anthropic.com/engineering/multi-agent-research-system" target="_blank" rel="noopener">Anthropic — How we built our multi-agent research system</a> — orchestrator-worker на практике, цифры и принципы.</li><li><a href="https://www.anthropic.com/research/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building Effective Agents</a> — паттерн orchestrator-workers.</li><li><a href="https://code.claude.com/docs/en/sub-agents" target="_blank" rel="noopener">Claude Code — Subagents</a> — изолированные субагенты с ролями.</li><li><a href="https://arxiv.org/abs/2308.08155" target="_blank" rel="noopener">Wu et al., 2023 — AutoGen</a> — мульти-агентные «разговоры» как инфраструктура (seminal, Microsoft).</li><li><a href="https://arxiv.org/abs/2308.00352" target="_blank" rel="noopener">Hong et al., 2023 — MetaGPT</a> — ролевые агенты по SOP, assembly-line (ровно «оркестратор раздаёт роли»).</li><li><a href="https://openai.github.io/openai-agents-python/multi_agent/" target="_blank" rel="noopener">OpenAI Agents SDK — Agent orchestration</a> — два паттерна: manager (agents-as-tools) vs handoffs.</li><li><a href="https://docs.langchain.com/oss/python/langchain/multi-agent" target="_blank" rel="noopener">LangGraph — Multi-agent (supervisor)</a> — центральный супервайзер раздаёт задачи воркерам через handoff-инструменты.</li><li><a href="https://github.com/openai/swarm" target="_blank" rel="noopener">OpenAI Swarm</a> — образовательный лёгкий фреймворк оркестрации: примитивы Agents + handoffs/routines.</li><li><a href="https://www.deeplearning.ai/courses/ai-agentic-design-patterns-with-autogen" target="_blank" rel="noopener">DeepLearning.AI — AI Agentic Design Patterns with AutoGen</a> — курс по мульти-агентным паттернам от авторов AutoGen.</li><li><a href="https://medium.com/@johnidouglasmarangon/building-multi-agents-with-openai-agent-sdk-8dd9ecfb7663" target="_blank" rel="noopener">Johni D. Marangon — Building Multi-Agents with OpenAI Agent SDK (Medium)</a> — практический разбор оркестрации.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-code-test-orchestrator-py" open data-test="1"><summary><span class="fname">code/test_orchestrator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
-from orchestrator import Orchestrator
-
-
-def _orch():
-    o = Orchestrator()
-    o.register("researcher", lambda topic: [f"факт:{topic}"])
-    o.register("writer", lambda ctx: f"черновик({len(ctx['facts'])})")
-    return o
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Sequence
 
 
-def test_delegate_routes_to_role():
-    assert _orch().delegate("researcher", "X") == ["факт:X"]
+class OrchestrationError(RuntimeError):
+    """The plan itself is invalid and must be fixed before execution."""
 
 
-def test_unknown_role_raises():
-    with pytest.raises(KeyError):
-        _orch().delegate("designer", "X")
+@dataclass(frozen=True)
+class TaskSpec:
+    task_id: str
+    owner: str
+    goal: str
+    success_criterion: str
+    input: Mapping[str, Any] = field(default_factory=dict)
+    depends_on: tuple[str, ...] = ()
+    required_output_keys: tuple[str, ...] = ()
+    allowed_tools: tuple[str, ...] = ()
+    max_steps: int | None = None
 
 
-def test_run_collects_results_by_role():
-    o = _orch()
-    facts = o.delegate("researcher", "RAG")
-    results = o.run([("writer", {"facts": facts})])
-    assert results["writer"] == "черновик(1)"
+@dataclass(frozen=True)
+class TaskResult:
+    task_id: str
+    owner: str
+    status: str
+    output: Mapping[str, Any] = field(default_factory=dict)
+    evidence: tuple[str, ...] = ()
+    error: str | None = None
 
 
-def test_pipeline_passes_results_forward():
-    o = _orch()
-    facts = o.delegate("researcher", "тема")
-    results = o.run([("writer", {"facts": facts})])
-    assert "черновик" in results["writer"]
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-code-orchestrator-py"><summary><span class="fname">code/orchestrator.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Оркестратор и субагенты — Build It для урока 8.1.
+@dataclass(frozen=True)
+class RunReport:
+    status: str
+    results: Mapping[str, TaskResult]
+    batches: tuple[tuple[str, ...], ...]
 
-Без зависимостей. Оркестратор разбивает задачу и раздаёт подзадачи специализи-
-рованным субагентам (по ролям), затем собирает результаты. Субагенты здесь —
-детерминированные функции-роли (офлайн); в USE IT их роль играют LLM-агенты.
-"""
+
+Worker = Callable[[TaskSpec, Mapping[str, TaskResult]], TaskResult]
 
 
 class Orchestrator:
-    """Раздаёт подзадачи субагентам по ролям и собирает результаты."""
+    def __init__(self, max_workers: int = 4):
+        # TODO: validate max_workers and create a role -&gt; worker registry.
+        raise NotImplementedError
 
-    def __init__(self):
-        self.subagents = {}
+    def register(self, role: str, worker: Worker) -&gt; None:
+        # TODO: reject an empty role and register the worker.
+        raise NotImplementedError
 
-    def register(self, role, fn):
-        self.subagents[role] = fn
+    def run(self, tasks: Sequence[TaskSpec]) -&gt; RunReport:
+        """Validate the plan, run dependency waves, and check every result.
 
-    def delegate(self, role, task):
-        if role not in self.subagents:
-            raise KeyError(f"нет субагента для роли: {role}")
-        return self.subagents[role](task)
-
-    def run(self, plan):
-        """plan: list[(role, task)]. Возвращает результаты по ролям (в порядке плана).
-
-        Поздние шаги могут использовать результаты ранних через сам task.
+        Required behavior is specified by test_orchestrator.py. Keep results keyed by
+        task_id, pass a worker only its declared dependency results, run independent
+        ready tasks in one concurrent batch, and block downstream work after failure.
         """
-        results = {}
-        for role, task in plan:
-            results[role] = self.delegate(role, task)
-        return results
+
+        raise NotImplementedError
+</code></pre></details><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-code-test-orchestrator-py" open data-test="1"><summary><span class="fname">code/test_orchestrator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from threading import Barrier
+
+import pytest
+
+from orchestrator import (
+    OrchestrationError,
+    Orchestrator,
+    TaskResult,
+    TaskSpec,
+)
+
+
+def task(task_id, owner, *, depends_on=(), required_output_keys=("value",)):
+    return TaskSpec(
+        task_id=task_id,
+        owner=owner,
+        goal=f"Выполнить {task_id}",
+        success_criterion=f"Вернуть {required_output_keys}",
+        depends_on=tuple(depends_on),
+        required_output_keys=tuple(required_output_keys),
+    )
+
+
+def done(spec, **output):
+    return TaskResult(
+        task_id=spec.task_id,
+        owner=spec.owner,
+        status="completed",
+        output=output or {"value": spec.task_id},
+        evidence=(f"fixture:{spec.task_id}",),
+    )
+
+
+def test_independent_tasks_share_a_concurrent_batch():
+    barrier = Barrier(2, timeout=2)
+
+    def parallel_worker(spec, dependencies):
+        assert dependencies == {}
+        barrier.wait()
+        return done(spec)
+
+    orchestrator = Orchestrator(max_workers=2)
+    orchestrator.register("researcher", parallel_worker)
+    report = orchestrator.run(
+        (task("market", "researcher"), task("risks", "researcher"))
+    )
+
+    assert report.status == "completed"
+    assert report.batches == (("market", "risks"),)
+    assert set(report.results) == {"market", "risks"}
+
+
+def test_fan_in_receives_real_results_from_both_dependencies():
+    orchestrator = Orchestrator(max_workers=2)
+    orchestrator.register("researcher", lambda spec, deps: done(spec))
+
+    def writer(spec, dependencies):
+        assert set(dependencies) == {"market", "risks"}
+        values = sorted(result.output["value"] for result in dependencies.values())
+        return done(spec, draft=" + ".join(values))
+
+    orchestrator.register("writer", writer)
+    report = orchestrator.run(
+        (
+            task("market", "researcher"),
+            task("risks", "researcher"),
+            task(
+                "draft",
+                "writer",
+                depends_on=("market", "risks"),
+                required_output_keys=("draft",),
+            ),
+        )
+    )
+
+    assert report.batches == (("market", "risks"), ("draft",))
+    assert report.results["draft"].output == {"draft": "market + risks"}
+
+
+def test_worker_sees_only_declared_dependency_results():
+    orchestrator = Orchestrator()
+    orchestrator.register("source", lambda spec, deps: done(spec))
+
+    def consumer(spec, dependencies):
+        assert set(dependencies) == {"allowed"}
+        return done(spec)
+
+    orchestrator.register("consumer", consumer)
+    report = orchestrator.run(
+        (
+            task("allowed", "source"),
+            task("unrelated", "source"),
+            task("consumer", "consumer", depends_on=("allowed",)),
+        )
+    )
+
+    assert report.status == "completed"
+
+
+def test_same_role_results_are_kept_by_task_id_not_overwritten():
+    orchestrator = Orchestrator()
+    orchestrator.register("researcher", lambda spec, deps: done(spec))
+    report = orchestrator.run(
+        (task("branch-a", "researcher"), task("branch-b", "researcher"))
+    )
+
+    assert report.results["branch-a"].output["value"] == "branch-a"
+    assert report.results["branch-b"].output["value"] == "branch-b"
+
+
+def test_contract_violation_fails_result_and_blocks_dependent_task():
+    dependent_called = False
+    orchestrator = Orchestrator()
+    orchestrator.register(
+        "researcher",
+        lambda spec, deps: TaskResult(
+            task_id=spec.task_id,
+            owner=spec.owner,
+            status="completed",
+            output={},
+            evidence=(),
+        ),
+    )
+
+    def writer(spec, dependencies):
+        nonlocal dependent_called
+        dependent_called = True
+        return done(spec)
+
+    orchestrator.register("writer", writer)
+    report = orchestrator.run(
+        (
+            task("facts", "researcher", required_output_keys=("facts",)),
+            task("draft", "writer", depends_on=("facts",)),
+        )
+    )
+
+    assert report.status == "failed"
+    assert report.results["facts"].status == "failed"
+    assert "required output keys" in report.results["facts"].error
+    assert report.results["draft"].status == "blocked"
+    assert dependent_called is False
+
+
+def test_worker_exception_becomes_failed_result_instead_of_crashing_run():
+    orchestrator = Orchestrator()
+
+    def broken_worker(spec, dependencies):
+        raise TimeoutError("provider timeout")
+
+    orchestrator.register("researcher", broken_worker)
+    report = orchestrator.run((task("facts", "researcher"),))
+
+    assert report.status == "failed"
+    assert report.results["facts"].status == "failed"
+    assert "TimeoutError" in report.results["facts"].error
+
+
+def test_failure_blocks_the_whole_downstream_chain():
+    orchestrator = Orchestrator()
+    orchestrator.register(
+        "worker",
+        lambda spec, deps: TaskResult(
+            task_id=spec.task_id,
+            owner=spec.owner,
+            status="failed",
+            error="source unavailable",
+        ),
+    )
+    orchestrator.register("writer", lambda spec, deps: done(spec))
+    report = orchestrator.run(
+        (
+            task("source", "worker"),
+            task("draft", "writer", depends_on=("source",)),
+            task("review", "writer", depends_on=("draft",)),
+        )
+    )
+
+    assert report.results["source"].status == "failed"
+    assert report.results["draft"].status == "blocked"
+    assert report.results["review"].status == "blocked"
+
+
+def test_unknown_owner_and_missing_dependency_fail_before_any_work():
+    calls = []
+    orchestrator = Orchestrator()
+    orchestrator.register("known", lambda spec, deps: calls.append(spec.task_id))
+
+    with pytest.raises(OrchestrationError, match="no registered worker"):
+        orchestrator.run((task("x", "missing"),))
+    with pytest.raises(OrchestrationError, match="unknown dependencies"):
+        orchestrator.run((task("x", "known", depends_on=("absent",)),))
+
+    assert calls == []
+
+
+def test_duplicate_ids_and_dependency_cycle_are_rejected():
+    orchestrator = Orchestrator()
+    orchestrator.register("worker", lambda spec, deps: done(spec))
+    duplicate = task("same", "worker")
+
+    with pytest.raises(OrchestrationError, match="duplicate task_id"):
+        orchestrator.run((duplicate, duplicate))
+    with pytest.raises(OrchestrationError, match="dependency cycle"):
+        orchestrator.run(
+            (
+                task("a", "worker", depends_on=("b",)),
+                task("b", "worker", depends_on=("a",)),
+            )
+        )
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-code-orchestrator-py"><summary><span class="fname">code/orchestrator.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Contract-first orchestrator for lesson 8.1.
+
+The module keeps provider calls outside the learning core. Workers are ordinary
+functions, but they receive bounded task contracts and only the completed results of
+declared dependencies. Independent tasks in the same scheduling wave run concurrently.
+"""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from typing import Any, Callable, Mapping, Sequence
+
+
+TERMINAL_STATUSES = frozenset({"completed", "failed", "blocked"})
+
+
+class OrchestrationError(RuntimeError):
+    """The plan itself is invalid and must be fixed before execution."""
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """A bounded subtask handed from the orchestrator to one worker."""
+
+    task_id: str
+    owner: str
+    goal: str
+    success_criterion: str
+    input: Mapping[str, Any] = field(default_factory=dict)
+    depends_on: tuple[str, ...] = ()
+    required_output_keys: tuple[str, ...] = ()
+    allowed_tools: tuple[str, ...] = ()
+    max_steps: int | None = None
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """The small, checkable envelope returned by a worker."""
+
+    task_id: str
+    owner: str
+    status: str
+    output: Mapping[str, Any] = field(default_factory=dict)
+    evidence: tuple[str, ...] = ()
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class RunReport:
+    """Observable outcome of the whole orchestration run."""
+
+    status: str
+    results: Mapping[str, TaskResult]
+    batches: tuple[tuple[str, ...], ...]
+
+
+Worker = Callable[[TaskSpec, Mapping[str, TaskResult]], TaskResult]
+
+
+class Orchestrator:
+    """Schedule workers by dependency and validate every returned envelope."""
+
+    def __init__(self, max_workers: int = 4):
+        if max_workers &lt; 1:
+            raise ValueError("max_workers must be at least 1")
+        self.max_workers = max_workers
+        self.workers: dict[str, Worker] = {}
+
+    def register(self, role: str, worker: Worker) -&gt; None:
+        """Register one in-process worker implementation for a role."""
+
+        if not role.strip():
+            raise ValueError("role must be non-empty")
+        self.workers[role] = worker
+
+    def _validate_plan(self, tasks: Sequence[TaskSpec]) -&gt; dict[str, TaskSpec]:
+        if not tasks:
+            raise OrchestrationError("plan must contain at least one task")
+
+        by_id: dict[str, TaskSpec] = {}
+        for task in tasks:
+            if not isinstance(task, TaskSpec):
+                raise OrchestrationError("every plan item must be TaskSpec")
+            if not task.task_id.strip():
+                raise OrchestrationError("task_id must be non-empty")
+            if task.task_id in by_id:
+                raise OrchestrationError(f"duplicate task_id: {task.task_id}")
+            if not task.owner.strip() or task.owner not in self.workers:
+                raise OrchestrationError(
+                    f"{task.task_id}: no registered worker for owner {task.owner!r}"
+                )
+            if not task.goal.strip() or not task.success_criterion.strip():
+                raise OrchestrationError(
+                    f"{task.task_id}: goal and success_criterion must be non-empty"
+                )
+            if task.max_steps is not None and task.max_steps &lt; 1:
+                raise OrchestrationError(f"{task.task_id}: max_steps must be positive")
+            by_id[task.task_id] = task
+
+        known = set(by_id)
+        for task in tasks:
+            missing = set(task.depends_on) - known
+            if missing:
+                raise OrchestrationError(
+                    f"{task.task_id}: unknown dependencies: {sorted(missing)}"
+                )
+            if task.task_id in task.depends_on:
+                raise OrchestrationError(f"{task.task_id}: task cannot depend on itself")
+        return by_id
+
+    @staticmethod
+    def _failed_result(task: TaskSpec, message: str) -&gt; TaskResult:
+        return TaskResult(
+            task_id=task.task_id,
+            owner=task.owner,
+            status="failed",
+            error=message,
+        )
+
+    def _call_worker(
+        self,
+        task: TaskSpec,
+        dependency_results: Mapping[str, TaskResult],
+    ) -&gt; TaskResult:
+        try:
+            result = self.workers[task.owner](task, dependency_results)
+        except Exception as exc:  # worker failure is data, not a crashed orchestration run
+            return self._failed_result(task, f"worker raised {type(exc).__name__}: {exc}")
+
+        if not isinstance(result, TaskResult):
+            return self._failed_result(task, "worker must return TaskResult")
+        if result.task_id != task.task_id or result.owner != task.owner:
+            return self._failed_result(task, "task_id or owner does not match TaskSpec")
+        if result.status not in TERMINAL_STATUSES - {"blocked"}:
+            return self._failed_result(task, f"unsupported worker status: {result.status!r}")
+        if result.status == "completed":
+            missing = set(task.required_output_keys) - set(result.output)
+            if missing:
+                return self._failed_result(
+                    task, f"required output keys are missing: {sorted(missing)}"
+                )
+            if not result.evidence:
+                return self._failed_result(task, "completed result must include evidence")
+        return result
+
+    def run(self, tasks: Sequence[TaskSpec]) -&gt; RunReport:
+        """Run dependency waves and return results keyed by stable task IDs.
+
+        Only tasks whose declared dependencies completed successfully are executed.
+        Independent ready tasks are submitted together to a thread pool. A failed task
+        produces a blocked result for every downstream task that depends on it.
+        """
+
+        task_list = tuple(tasks)
+        by_id = self._validate_plan(task_list)
+        pending = set(by_id)
+        results: dict[str, TaskResult] = {}
+        batches: list[tuple[str, ...]] = []
+
+        while pending:
+            blocked_ids = [
+                task.task_id
+                for task in task_list
+                if task.task_id in pending
+                and all(dep in results for dep in task.depends_on)
+                and any(results[dep].status != "completed" for dep in task.depends_on)
+            ]
+            for task_id in blocked_ids:
+                task = by_id[task_id]
+                failed_dependencies = [
+                    dep for dep in task.depends_on if results[dep].status != "completed"
+                ]
+                results[task_id] = TaskResult(
+                    task_id=task_id,
+                    owner=task.owner,
+                    status="blocked",
+                    error=f"dependencies did not complete: {failed_dependencies}",
+                )
+                pending.remove(task_id)
+
+            ready = [
+                task
+                for task in task_list
+                if task.task_id in pending
+                and all(
+                    dep in results and results[dep].status == "completed"
+                    for dep in task.depends_on
+                )
+            ]
+            if not ready:
+                if blocked_ids:
+                    # A blocked result may make another downstream task blockable on
+                    # the next pass. This is progress, not a dependency cycle.
+                    continue
+                if pending:
+                    cycle = sorted(pending)
+                    raise OrchestrationError(
+                        f"dependency cycle prevents progress: {cycle}"
+                    )
+                break
+
+            batch_ids = tuple(task.task_id for task in ready)
+            batches.append(batch_ids)
+
+            def execute(task: TaskSpec) -&gt; TaskResult:
+                visible_results = {dep: results[dep] for dep in task.depends_on}
+                return self._call_worker(task, visible_results)
+
+            with ThreadPoolExecutor(
+                max_workers=min(self.max_workers, len(ready))
+            ) as pool:
+                batch_results = tuple(pool.map(execute, ready))
+
+            for task, result in zip(ready, batch_results, strict=True):
+                results[task.task_id] = result
+                pending.remove(task.task_id)
+
+        status = (
+            "completed"
+            if all(result.status == "completed" for result in results.values())
+            else "failed"
+        )
+        return RunReport(status=status, results=results, batches=tuple(batches))
+
+
+def completed(task: TaskSpec, **output: Any) -&gt; TaskResult:
+    """Small helper used by the deterministic demonstration workers."""
+
+    return TaskResult(
+        task_id=task.task_id,
+        owner=task.owner,
+        status="completed",
+        output=output,
+        evidence=(f"fixture:{task.task_id}",),
+    )
 
 
 if __name__ == "__main__":
-    orch = Orchestrator()
-    orch.register("researcher", lambda topic: [f"факт о {topic} #1", f"факт о {topic} #2"])
-    orch.register("writer", lambda ctx: f"черновик по {len(ctx['facts'])} фактам")
-    orch.register("reviewer", lambda draft: f"проверено: {draft}")
+    orchestrator = Orchestrator(max_workers=2)
+    orchestrator.register(
+        "researcher",
+        lambda task, deps: completed(task, facts=[f"факт:{task.input['angle']}"]),
+    )
 
-    facts = orch.delegate("researcher", "RAG")
-    plan = [("writer", {"facts": facts}), ("reviewer", "черновик по 2 фактам")]
-    print("facts:", facts)
-    print("results:", orch.run(plan))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-outputs-multi-agent-scenario-md" open><summary><span class="fname">outputs/multi-agent-scenario.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: мульти-агентный сценарий
+    def write_brief(task: TaskSpec, deps: Mapping[str, TaskResult]) -&gt; TaskResult:
+        facts = [fact for result in deps.values() for fact in result.output["facts"]]
+        return completed(task, draft=f"Записка по {len(facts)} проверенным фактам")
 
-Шаблон процесса «оркестратор + субагенты» под задачу. Код — [`code/orchestrator.py`](../code/orchestrator.py).
+    orchestrator.register("writer", write_brief)
+    orchestrator.register(
+        "reviewer",
+        lambda task, deps: completed(
+            task, verdict=f"принято: {deps['write-brief'].output['draft']}"
+        ),
+    )
 
-## Сценарий: подготовка аналитической записки
+    plan = (
+        TaskSpec(
+            "research-market",
+            "researcher",
+            "Собрать рыночный факт",
+            "Один факт из разрешённого источника",
+            input={"angle": "рынок"},
+            required_output_keys=("facts",),
+        ),
+        TaskSpec(
+            "research-risks",
+            "researcher",
+            "Собрать факт о риске",
+            "Один подтверждённый риск",
+            input={"angle": "риски"},
+            required_output_keys=("facts",),
+        ),
+        TaskSpec(
+            "write-brief",
+            "writer",
+            "Собрать записку из двух веток",
+            "Черновик использует обе ветки",
+            depends_on=("research-market", "research-risks"),
+            required_output_keys=("draft",),
+        ),
+        TaskSpec(
+            "review-brief",
+            "reviewer",
+            "Проверить итоговую записку",
+            "Вердикт ссылается на проверенный черновик",
+            depends_on=("write-brief",),
+            required_output_keys=("verdict",),
+        ),
+    )
 
+    report = orchestrator.run(plan)
+    print("batches:", report.batches)
+    print("status:", report.status)
+    print("verdict:", report.results["review-brief"].output["verdict"])
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-01-orchestrator-and-subagents-outputs-multi-agent-scenario-md" open><summary><span class="fname">outputs/multi-agent-scenario.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Проект мульти-агентного сценария
+
+Заполни шаблон для одной безопасной рабочей или учебной задачи. Это не список красивых
+ролей, а передаваемая спецификация: другой человек должен восстановить решение о
+команде, зависимости, границы контекста и правила приёмки результата.
+
+## 1. Задача и решение о команде
+
+**Общая задача:**
+
+**Цена ошибки и ценность результата:**
+
+**Почему одного агента недостаточно именно здесь:**
+
+- независимые направления работы:
+- ожидаемый выигрыш — скорость / широта / разные инструменты:
+- что не помещается или мешает в одном контексте:
+
+**Почему дополнительная стоимость оправдана:**
+
+**Условие возврата к одному агенту:**
+
+**Решение:** один агент / оркестратор + субагенты
+
+Если выбрана команда, продолжи следующие разделы. Если выбран один агент, это допустимый
+итог: сохрани обоснование и возьми другой сценарий только для учебного прогона механики.
+
+## 2. Опора из фазы 7
+
+Какой проверенный runtime или handoff становится одним из исполнителей:
+
+| Поле | Значение |
+|---|---|
+| Runtime / ссылка на раздел досье | |
+| Сохранённые guardrails | |
+| Разрешённые tools | |
+| Budget / max steps | |
+| Result schema | |
+| Terminal statuses | |
+| Evidence, которое runtime может вернуть | |
+
+## 3. Декомпозиция и зависимости
+
+Нарисуй граф через устойчивые `task_id`. Стрелка `A → B` означает, что B ждёт успешный
+результат A.
+
+```text
+общая цель
+  ├─ ...
+  └─ ...
+       └─ ...
 ```
-Lead (оркестратор): декомпозирует запрос, делегирует, сводит результат
-  ├─ researcher  → собрать факты/данные (свой контекст, инструменты RAG/SQL)
-  ├─ analyst     → посчитать метрики и аномалии (Фаза 5)
-  ├─ writer      → собрать черновик по фактам + цифрам
-  └─ reviewer    → проверить факты, тон, согласованность чисел
-Lead: финальная сборка + цитаты
-```
 
-## Роли субагентов (карта)
+**Ожидаемые волны:**
 
-| Роль | Вход | Выход | Инструменты | Модель |
+1. Batch 1:
+2. Batch 2:
+3. Batch 3:
+
+**Почему задачи внутри одной волны действительно независимы:**
+
+**Где происходит fan-in и кто отвечает за синтез:**
+
+## 4. Контракты подзадач
+
+Скопируй карточку для каждого task. Не объединяй две разные работы только потому, что у
+них один owner.
+
+### Task
+
+| Поле `TaskSpec` | Значение |
+|---|---|
+| `task_id` | |
+| `owner` | |
+| `goal` | |
+| `success_criterion` | |
+| минимальный `input` | |
+| `depends_on` | |
+| `required_output_keys` | |
+| `allowed_tools` | |
+| `max_steps` / иной budget | |
+
+**Что worker сознательно не получает:**
+
+**Почему этого входа достаточно:**
+
+## 5. Контракт приёмки результата
+
+| Проверка `TaskResult` | Решение |
+|---|---|
+| Как сверяется `task_id` | |
+| Как сверяется owner | |
+| Допустимые terminal statuses | |
+| Обязательные output keys | |
+| Какое evidence требуется | |
+| Что считается нарушением контракта | |
+| Что увидит пользователь при отказе | |
+
+## 6. Политика контекста и данных
+
+**Передаётся worker:**
+
+-
+
+**Возвращается оркестратору:**
+
+-
+
+**Остаётся внутри изолированного runtime:**
+
+- secrets;
+- полный provider context;
+- сырые внутренние шаги и скрытые рассуждения;
+-
+
+**Где лежит крупный артефакт:** путь или ID вместо копирования всего содержимого
+
+## 7. Failure policy
+
+| Событие | Status | Действие оркестратора | Что блокируется |
+|---|---|---|---|
+| Worker бросил исключение | `failed` | | |
+| `completed`, но нет обязательного поля | `failed` | | |
+| Не совпал owner или `task_id` | `failed` | | |
+| Обязательная dependency не завершилась | `blocked` | | |
+| В плане цикл или неизвестная dependency | plan error | | |
+
+**Какие частичные результаты можно сохранить, но нельзя выдавать как полный итог:**
+
+**Кто решает retry / replan / stop:**
+
+## 8. Доказательство двух прогонов
+
+### Успешный прогон
+
+- ожидаемые batches:
+- фактические batches:
+- итоговый status:
+- ссылки на output/evidence:
+- чем доказано, что fan-in использовал обе обязательные ветви:
+
+### Контролируемый отказ
+
+- внесённая безопасная ошибка:
+- какой task стал `failed`:
+- какие tasks стали `blocked`:
+- чем доказано, что зависимые workers не запускались:
+- какое сообщение получил пользователь или оператор:
+
+## 9. Handoff в урок 8.2
+
+В 8.1 роли зарегистрированы локально. Для будущего discovery опиши не конкретный URL, а
+требуемую способность удалённого исполнителя.
+
+| Локальный owner | Требуемая capability | Формат входа | Формат результата | Auth / trust boundary |
 |---|---|---|---|---|
-| researcher | тема | факты | поиск, RAG | Haiku (дёшево) |
-| analyst | данные | метрики, аномалии | SQL, расчёты | Sonnet |
-| writer | факты+метрики | черновик | — | Sonnet |
-| reviewer | черновик | замечания | проверка | Opus (сложное) |
+| | | | | |
 
-## Правила
+**Как оркестратор поймёт, что найденный агент подходит:**
 
-- **Один субагент — одна роль**; изолированный контекст (меньше шума).
-- **Делегируй по сложности**: дешёвая модель на разведку, топ — на сложное (Фаза 9).
-- **Параллель** для независимых ролей; последовательно — где есть зависимость.
-- **Lead сводит** результаты и разрешает конфликты (урок 8.3).
-- Мульти-агент дороже в 4–15× — применяй, когда одиночка не тянет.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+**Что останется локальной ответственностью оркестратора после A2A-handoff:**
+
+## Рубрика приёмки
+
+- [ ] Решение о команде опирается на независимость ветвей и цену координации, а не на желание использовать несколько моделей.
+- [ ] У каждой работы устойчивый `task_id`; одинаковая роль не приводит к перезаписи.
+- [ ] Граф не содержит скрытых зависимостей и циклов; параллельные batches объяснены.
+- [ ] Каждый worker получает ограниченный вход и только объявленные dependency results.
+- [ ] Success criterion, required output keys и evidence позволяют проверить `completed`.
+- [ ] Исключение или неверный конверт не доходит до fan-in как успешный результат.
+- [ ] `failed` и `blocked` различаются, а downstream-цепочка останавливается предсказуемо.
+- [ ] Сценарий содержит один успешный и один контролируемо проваленный прогон.
+- [ ] В артефакте нет secrets, чувствительных payloads и скрытых provider reasoning.
+- [ ] Capability-требования можно перенести в Agent Cards урока 8.2.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> 9 тестов зелёные; студент обосновал команду, показал fan-out/fan-in и контролируемый отказ; собственный сценарий содержит проверяемые task/result contracts и вход для 8.2.</p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/realtime-voice-agents/"><small>← 7.6</small>Realtime и голосовые агенты (факультативное углубление)</a><a href="../../lessons/a2a-and-server-cards/" style="text-align:right"><small>8.2 →</small>A2A и MCP Server Cards</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=90805ec8ea7f"></script>
-  <script src="../../progress.js?v=90805ec8ea7f"></script>
-  <script src="../../header.js?v=90805ec8ea7f"></script>
-  <script src="../../app.js?v=90805ec8ea7f"></script>
+  <script src="../../data.js?v=16bb3333cb40"></script>
+  <script src="../../progress.js?v=16bb3333cb40"></script>
+  <script src="../../header.js?v=16bb3333cb40"></script>
+  <script src="../../app.js?v=16bb3333cb40"></script>
 </body>
 </html>
