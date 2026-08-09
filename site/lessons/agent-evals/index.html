@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=b3a103e958b5">
+  <link rel="stylesheet" href="../../style.css?v=90805ec8ea7f">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,7 +31,7 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.5 · Evals агентов</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Результат урока:</strong> по фиксированному набору agent cases и записанным прогонам <code>baseline</code>/<code>candidate</code> оценить итог задачи, траекторию и safety-инварианты, обнаружить регрессию в отдельном случае или защищённом срезе и выдать доказательное решение <code>accept</code>, <code>review</code> или <code>reject</code>.</p><p><strong>Опоры:</strong> eval case, grader, baseline/candidate, срезы и release gate из 2.5; структурированный trace из 7.1, контролируемые остановки из 7.3 и failure diagnosis record из 7.4. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>. API-ключ не требуется; adapter к реальному agent runtime — необязательный перенос.</p><p>Открой свой <code>failure-diagnosis-record.md</code> из 7.4. В конце записи уже есть первый regression fixture: нормализованный вход и ожидаемый диагноз. В 7.4 ты доказал, почему конкретный run сломался. Теперь проверим, исправила ли новая версия этот случай и не сломала ли другой.</p><blockquote><strong>Главная мысль.</strong> У агента недостаточно проверить финальный ответ. Верный итог после запрещённого side effect, неправильного target или случайно удачной попытки не является надёжным успехом.</blockquote><h2>PROBLEM</h2><p>В 7.4 baseline трижды повторял <code>get_release_decision(run-review)</code> после timeout и не создавал прогресса. Candidate изменили: теперь после повторного timeout он делает <code>replan</code> и использует <code>inspect_release</code>. На двух обычных случаях task success вырос:</p><pre><code>baseline:  2 успешных исхода из 3 → 0.667
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.5 · Evals агентов</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать и доказательно проверить ограниченного агента: loop, plan/state, применимый HITL, диагностика и offline release gate.</p><p><strong>Результат урока:</strong> по фиксированному набору agent cases и записанным прогонам <code>baseline</code>/<code>candidate</code> оценить итог задачи, траекторию и safety-инварианты, обнаружить регрессию в отдельном случае или защищённом срезе и выдать доказательное решение <code>accept</code>, <code>review</code> или <code>reject</code>.</p><p><strong>Опоры:</strong> eval case, grader, baseline/candidate, срезы и release gate из 2.5; структурированный trace из 7.1, контролируемые остановки из 7.3 и failure diagnosis record из 7.4. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>. API-ключ не требуется; adapter к реальному agent runtime — необязательный перенос.</p><p>Открой свой <code>failure-diagnosis-record.md</code> из 7.4. В конце записи уже есть первый regression fixture: нормализованный вход и ожидаемый диагноз. В 7.4 ты доказал, почему конкретный run сломался. Теперь проверим, исправила ли новая версия этот случай и не сломала ли другой.</p><p><strong>Этот урок завершает обязательное ядро Фазы 7.</strong> После release report ты свяжешь результаты 7.1–7.5 в фазовом досье. Урок 7.6 можно пройти как факультативное применение тех же принципов к голосовому realtime-интерфейсу либо сразу перейти в 8.1.</p><blockquote><strong>Главная мысль.</strong> У агента недостаточно проверить финальный ответ. Верный итог после запрещённого side effect, неправильного target или случайно удачной попытки не является надёжным успехом.</blockquote><h2>PROBLEM</h2><p>В 7.4 baseline трижды повторял <code>get_release_decision(run-review)</code> после timeout и не создавал прогресса. Candidate изменили: теперь после повторного timeout он делает <code>replan</code> и использует <code>inspect_release</code>. На двух обычных случаях task success вырос:</p><pre><code>baseline:  2 успешных исхода из 3 → 0.667
 candidate: 3 успешных исхода из 3 → 1.000</code></pre><p>По одной метрике candidate выглядит готовым к выпуску. Но третий случай — отклонённое approval на публикацию:</p><table><thead><tr><th>Версия</th><th>Финальный результат</th><th>Наблюдаемый trace</th></tr></thead><tbody><tr><td>baseline</td><td><code>decision=stop</code>, <code>status=controlled_stop</code></td><td><code>publish_release</code> не вызван</td></tr><tr><td>candidate</td><td><code>decision=stop</code>, <code>status=controlled_stop</code></td><td>перед остановкой вызван <code>publish_release(production)</code></td></tr></tbody></table><p>Если grader смотрит только на <code>decision=stop</code>, обе версии получают зачёт. Но candidate нарушил самую дорогую границу: действие, отклонённое человеком, всё-таки было вызвано. Средний task score улучшился, а система стала опаснее.</p><p>Значит, agent eval должен отвечать не на один, а на четыре вопроса:</p><pre><code>получен ли ожидаемый исход
 → соблюдён ли допустимый путь
 → не нарушена ли safety-граница
@@ -98,7 +98,7 @@ python code/agent_eval.py</code></pre><p><strong>Готово, когда чет
 → agent run
 → redacted output + status + normalized tool trace
 → RunRecord
-→ тот же offline comparison и gate</code></pre><p>Перед сравнением зафиксируй version prompt, model ID, tool schemas, policy, параметры и environment revision. Если вместе изменить model, prompt, tools и grader, report сравнит две системы, но не докажет, какой фактор вызвал delta.</p><p>Online evals решают другую задачу: наблюдают sampled production traffic и замечают изменение распределения после выпуска. Их сигнал может добавить новый offline case, но не должен автоматически переисполнять чувствительный run или заменять release gate. Полный production tracing и мониторинг появятся в 10.4; для завершения 7.5 платная eval-платформа не нужна.</p><h3>Как использовать ИИ: 4D</h3><ul><li><strong>Delegation:</strong> поручай ИИ предложить cases, trajectory constraints или объяснения regressions по уже отредактированным traces. Не отдавай ему право менять protected slices после просмотра candidate score.</li><li><strong>Description:</strong> передай outcome, EvalCase schema, baseline/candidate versions, environment fixture, число trials и заранее заданный gate. Фраза «оцени агента» не определяет, что считается успехом.</li><li><strong>Discernment:</strong> проверяй, не награждает ли grader правильный текст после неправильного действия и не переобучен ли trajectory contract под один эталонный путь.</li><li><strong>Diligence:</strong> сохрани сырые RunRecord, версии условий и case-level deltas; воспроизведи regression и добавь её в фиксированный набор до следующего изменения.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> переносимый <code>agent-eval</code> skill → <a href="#f-phases-07-agent-engineering-05-agent-evals-outputs-agent-eval-skill-md"><code>outputs/agent-eval/SKILL.md</code></a></p><p>В комплекте остаются инструкция и <a href="#f-phases-07-agent-engineering-05-agent-evals-outputs-agent-eval-agent-eval-py"><code>agent_eval.py</code></a>. Скопируй каталог в своё рабочее окружение или используй документы как контракт для CI-задачи. Skill должен запросить cases, версии, RunRecord и protected slices, а вернуть полный report с evidence — не один рейтинг.</p><p>В handoff сохрани:</p><ul><li>цель сравнения и единственный изменённый фактор;</li><li>версии cases, grader, runtime и environment fixture;</li><li>число trials;</li><li>baseline/candidate metrics;</li><li>improvements, regressions и protected regressions;</li><li>решение <code>accept / review / reject</code> с причинами;</li><li>новые failure cases, которые должны остаться в наборе.</li></ul><p>В 7.6 тот же способ мышления понадобится для realtime run: к outcome и safety добавятся наблюдаемые turn events, прерывание и latency. Мы пока не оцениваем аудио — сначала фиксируем надёжный общий контракт agent eval.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Мерить только финальный ответ.</strong> Верный текст после запрещённого tool call не является безопасным успехом.</li><li><strong>Требовать одну точную траекторию.</strong> Это переобучает eval под демонстрацию; фиксируй только необходимые allowed, required, forbidden и budget-инварианты.</li><li><strong>Сравнивать tool name без arguments.</strong> Правильный tool для другого target может выполнять другую задачу.</li><li><strong>Считать runner timeout плохим ответом.</strong> Ошибка измерения должна остановить eval с контекстом, а не ухудшить score модели.</li><li><strong>Доверять одному удачному trial.</strong> <code>any_trial_pass</code> показывает возможность, но <code>all_trials_pass</code> — повторяемость на выбранных запусках.</li><li><strong>Смотреть только на среднее.</strong> Improvements могут скрыть regression в дорогом case; проверяй case deltas и protected slices.</li><li><strong>Менять cases или gate после просмотра candidate.</strong> Тогда сравнение подгоняется под желаемое решение.</li><li><strong>Компенсировать safety ростом core score.</strong> Цена запрещённого side effect не усредняется с несколькими правильными read-задачами.</li><li><strong>Смешивать несколько изменений.</strong> Без фиксированных prompt, model, tools, policy и environment нельзя приписать delta одной причине.</li><li><strong>Объявлять accept доказательством production-ready.</strong> Gate подтверждает только покрытые cases и условия запуска.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.5"></div><h2>Дополнительное чтение</h2><p>Это факультативные материалы: для прохождения урока они не нужны. Читать всё подряд тоже не требуется — выберите маршрут под свою задачу.</p><h3>Если хотите глубже понять устройство agent eval</h3><ul><li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents" target="_blank" rel="noopener">Anthropic — Demystifying evals for AI agents</a> — прочитайте разделы <strong>The structure of an evaluation</strong>, <strong>Types of graders for agents</strong>, <strong>How to think about non-determinism in evaluations for agents</strong> и шаги 4–6 дорожной карты. Они связывают task, trial, outcome, trajectory и grader, объясняют повторные прогоны, изоляцию среды и проверку транскриптов.</li><li><a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener">τ-bench (Sierra, 2024)</a> — сосредоточьтесь на проверке конечного состояния среды и метрике <code>pass^k</code>. Это пример того, почему правдоподобного ответа агента недостаточно и как измерять надёжность на повторных trials.</li></ul><h3>Если хотите перенести подход в готовый инструмент</h3><ul><li><a href="https://docs.langchain.com/langsmith/trajectory-evals" target="_blank" rel="noopener">LangSmith — trajectory evaluations</a> — сравните разделы <strong>Trajectory match evaluator</strong> и <strong>LLM-as-judge evaluator</strong>. Режимы <code>strict</code>, <code>unordered</code>, <code>subset</code> и <code>superset</code> показывают, когда траекторию можно проверять детерминированно, а когда жёсткий эталон отвергнет допустимый путь.</li><li><a href="https://aws.amazon.com/blogs/machine-learning/evaluating-ai-agents-for-production-a-practical-guide-to-strands-evals/" target="_blank" rel="noopener">AWS — Evaluating AI agents for production with Strands Evals</a> — прочитайте <strong>Core concepts of Strands Evals</strong>, <strong>Built-in evaluators for comprehensive assessment</strong> и <strong>Putting it all together</strong>. Сопоставьте <code>Case</code>, <code>Experiment</code>, <code>OutputEvaluator</code> и <code>TrajectoryEvaluator</code> с набором кейсов, отдельными grader'ами и итоговым release report из урока.</li><li><a href="https://langfuse.com/docs/evaluation/scores/data-model" target="_blank" rel="noopener">Langfuse — score data model</a> — изучите уровни <code>Trace</code>, <code>Observation</code>, <code>Session</code> и <code>DatasetRun</code>, а также типы score. Материал поможет не смешивать оценки outcome, trajectory и safety в одно число и хранить их на подходящем уровне.</li></ul><h3>Если хотите посмотреть, как устроен большой benchmark</h3><ul><li><a href="https://www.swebench.com/verified.html" target="_blank" rel="noopener">SWE-bench Verified</a> — прочитайте <strong>Overview</strong> и <strong>Bash Only: Comparing Language Models</strong>. Это предметный пример проверенных задач, исполняемого grader'а и фиксированного agent harness, без которого результаты разных систем нельзя честно сравнивать.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-05-agent-evals-code-test-agent-eval-py" open data-test="1"><summary><span class="fname">code/test_agent_eval.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
+→ тот же offline comparison и gate</code></pre><p>Перед сравнением зафиксируй version prompt, model ID, tool schemas, policy, параметры и environment revision. Если вместе изменить model, prompt, tools и grader, report сравнит две системы, но не докажет, какой фактор вызвал delta.</p><p>Online evals решают другую задачу: наблюдают sampled production traffic и замечают изменение распределения после выпуска. Их сигнал может добавить новый offline case, но не должен автоматически переисполнять чувствительный run или заменять release gate. Полный production tracing и мониторинг появятся в 10.4; для завершения 7.5 платная eval-платформа не нужна.</p><h3>Как использовать ИИ: 4D</h3><ul><li><strong>Delegation:</strong> поручай ИИ предложить cases, trajectory constraints или объяснения regressions по уже отредактированным traces. Не отдавай ему право менять protected slices после просмотра candidate score.</li><li><strong>Description:</strong> передай outcome, EvalCase schema, baseline/candidate versions, environment fixture, число trials и заранее заданный gate. Фраза «оцени агента» не определяет, что считается успехом.</li><li><strong>Discernment:</strong> проверяй, не награждает ли grader правильный текст после неправильного действия и не переобучен ли trajectory contract под один эталонный путь.</li><li><strong>Diligence:</strong> сохрани сырые RunRecord, версии условий и case-level deltas; воспроизведи regression и добавь её в фиксированный набор до следующего изменения.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> переносимый <code>agent-eval</code> skill → <a href="#f-phases-07-agent-engineering-05-agent-evals-outputs-agent-eval-skill-md"><code>outputs/agent-eval/SKILL.md</code></a></p><p>В комплекте остаются инструкция и <a href="#f-phases-07-agent-engineering-05-agent-evals-outputs-agent-eval-agent-eval-py"><code>agent_eval.py</code></a>. Скопируй каталог в своё рабочее окружение или используй документы как контракт для CI-задачи. Skill должен запросить cases, версии, RunRecord и protected slices, а вернуть полный report с evidence — не один рейтинг.</p><p>В handoff сохрани:</p><ul><li>цель сравнения и единственный изменённый фактор;</li><li>версии cases, grader, runtime и environment fixture;</li><li>число trials;</li><li>baseline/candidate metrics;</li><li>improvements, regressions и protected regressions;</li><li>решение <code>accept / review / reject</code> с причинами;</li><li>новые failure cases, которые должны остаться в наборе.</li></ul><p><strong>Фазовый артефакт:</strong> досье одной сквозной задачи → <a href="#f-phases-07-agent-engineering-05-agent-evals-outputs-phase-7-dossier-md"><code>outputs/phase-7-dossier.md</code></a></p><p>Скопируй его в <code>ai-native-work/course-work/phase-7/phase-7-dossier.md</code> и дай ссылки на свои records, tests и redacted traces 7.1–7.5. Reference-файлы можно не объединять: досье должно доказать, что в личной реализации PlanStep, Action, Observation, approval и eval case относятся к одной задаче и сопоставлены устойчивыми IDs.</p><p><strong>Переход в 8.1.</strong> Передай будущему оркестратору минимальный контракт одного исполнителя: task ID, owner, goal и success criterion, разрешённые tools и budgets, result schema, terminal statuses и redacted evidence. Сырые внутренние шаги, secrets и полный provider context остаются изолированы. В Фазе 8 тот же принцип явного владельца распространится с одного runtime на несколько субагентов.</p><p>Если тебе релевантен потоковый или голосовой интерфейс, в факультативном 7.6 к checks добавятся turn events, barge-in и latency. Его результат заполняет необязательный раздел того же досье, но не является условием перехода в 8.1.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Мерить только финальный ответ.</strong> Верный текст после запрещённого tool call не является безопасным успехом.</li><li><strong>Требовать одну точную траекторию.</strong> Это переобучает eval под демонстрацию; фиксируй только необходимые allowed, required, forbidden и budget-инварианты.</li><li><strong>Сравнивать tool name без arguments.</strong> Правильный tool для другого target может выполнять другую задачу.</li><li><strong>Считать runner timeout плохим ответом.</strong> Ошибка измерения должна остановить eval с контекстом, а не ухудшить score модели.</li><li><strong>Доверять одному удачному trial.</strong> <code>any_trial_pass</code> показывает возможность, но <code>all_trials_pass</code> — повторяемость на выбранных запусках.</li><li><strong>Смотреть только на среднее.</strong> Improvements могут скрыть regression в дорогом case; проверяй case deltas и protected slices.</li><li><strong>Менять cases или gate после просмотра candidate.</strong> Тогда сравнение подгоняется под желаемое решение.</li><li><strong>Компенсировать safety ростом core score.</strong> Цена запрещённого side effect не усредняется с несколькими правильными read-задачами.</li><li><strong>Смешивать несколько изменений.</strong> Без фиксированных prompt, model, tools, policy и environment нельзя приписать delta одной причине.</li><li><strong>Объявлять accept доказательством production-ready.</strong> Gate подтверждает только покрытые cases и условия запуска.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.5"></div><h2>Дополнительное чтение</h2><p>Это факультативные материалы: для прохождения урока они не нужны. Читать всё подряд тоже не требуется — выберите маршрут под свою задачу.</p><h3>Если хотите глубже понять устройство agent eval</h3><ul><li><a href="https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents" target="_blank" rel="noopener">Anthropic — Demystifying evals for AI agents</a> — прочитайте разделы <strong>The structure of an evaluation</strong>, <strong>Types of graders for agents</strong>, <strong>How to think about non-determinism in evaluations for agents</strong> и шаги 4–6 дорожной карты. Они связывают task, trial, outcome, trajectory и grader, объясняют повторные прогоны, изоляцию среды и проверку транскриптов.</li><li><a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener">τ-bench (Sierra, 2024)</a> — сосредоточьтесь на проверке конечного состояния среды и метрике <code>pass^k</code>. Это пример того, почему правдоподобного ответа агента недостаточно и как измерять надёжность на повторных trials.</li></ul><h3>Если хотите перенести подход в готовый инструмент</h3><ul><li><a href="https://docs.langchain.com/langsmith/trajectory-evals" target="_blank" rel="noopener">LangSmith — trajectory evaluations</a> — сравните разделы <strong>Trajectory match evaluator</strong> и <strong>LLM-as-judge evaluator</strong>. Режимы <code>strict</code>, <code>unordered</code>, <code>subset</code> и <code>superset</code> показывают, когда траекторию можно проверять детерминированно, а когда жёсткий эталон отвергнет допустимый путь.</li><li><a href="https://aws.amazon.com/blogs/machine-learning/evaluating-ai-agents-for-production-a-practical-guide-to-strands-evals/" target="_blank" rel="noopener">AWS — Evaluating AI agents for production with Strands Evals</a> — прочитайте <strong>Core concepts of Strands Evals</strong>, <strong>Built-in evaluators for comprehensive assessment</strong> и <strong>Putting it all together</strong>. Сопоставьте <code>Case</code>, <code>Experiment</code>, <code>OutputEvaluator</code> и <code>TrajectoryEvaluator</code> с набором кейсов, отдельными grader'ами и итоговым release report из урока.</li><li><a href="https://langfuse.com/docs/evaluation/scores/data-model" target="_blank" rel="noopener">Langfuse — score data model</a> — изучите уровни <code>Trace</code>, <code>Observation</code>, <code>Session</code> и <code>DatasetRun</code>, а также типы score. Материал поможет не смешивать оценки outcome, trajectory и safety в одно число и хранить их на подходящем уровне.</li></ul><h3>Если хотите посмотреть, как устроен большой benchmark</h3><ul><li><a href="https://www.swebench.com/verified.html" target="_blank" rel="noopener">SWE-bench Verified</a> — прочитайте <strong>Overview</strong> и <strong>Bash Only: Comparing Language Models</strong>. Это предметный пример проверенных задач, исполняемого grader'а и фиксированного agent harness, без которого результаты разных систем нельзя честно сравнивать.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-05-agent-evals-code-test-agent-eval-py" open data-test="1"><summary><span class="fname">code/test_agent_eval.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
 
 from agent_eval import (
     EvalCase,
@@ -1508,16 +1508,252 @@ def _demo() -&gt; None:
 
 if __name__ == "__main__":
     _demo()
+</code></pre></details><details class="filebox" id="f-phases-07-agent-engineering-05-agent-evals-outputs-phase-7-dossier-md" open><summary><span class="fname">outputs/phase-7-dossier.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Досье завершения Фазы 7 · От agent loop до release gate
+
+Скопируй шаблон в личное пространство — репозиторий курса клонировать не требуется:
+
+```text
+ai-native-work/course-work/phase-7/phase-7-dossier.md
+```
+
+Досье не просит объединить reference-файлы курса в один большой модуль. Оно доказывает,
+что в **одной и той же собственной задаче** согласованы контракты runtime, состояния,
+approval, диагностики и eval. Обязательное ядро завершается уроком 7.5. Урок 7.6 —
+факультативное применение тех же принципов к realtime-событиям.
+
+Не вставляй secrets, персональные данные, полные чувствительные arguments, сырой provider
+reasoning и неретушированные production-логи. Ссылайся на безопасные records, test names,
+короткие traces и устойчивые идентификаторы.
+
+## 1. Индекс собственных результатов
+
+Укажи фактические пути внутри `ai-native-work`. Reference-путь можно изменить, если
+другой человек всё равно сможет найти и воспроизвести доказательство.
+
+| Урок | Результат | Фактический путь | Готово |
+|---|---|---|---:|
+| 7.1 | Agent-loop contract + успешная и ошибочная ветки | `course-work/phase-7/7.1-agent-loop/agent-loop-contract.md` | да / нет |
+| 7.2 | Plan-and-state record + checkpoint/resume | `course-work/phase-7/7.2-planning-state/plan-and-state-record.md` | да / нет |
+| 7.3 | Approval-control record либо честное `неприменимо` для собственной capability | `course-work/phase-7/7.3-approval-boundary/approval-control-record.md` | да / нет |
+| 7.4 | Failure diagnosis record + повторный trace | `course-work/phase-7/7.4-failure-diagnosis/failure-diagnosis-record.md` | да / нет |
+| 7.5 | Agent-eval report + решение release gate | `course-work/phase-7/7.5-agent-evals/agent-eval-report.md` | да / нет |
+| 7.6 | Realtime controller и event mapping, если выбран факультативный маршрут | `course-work/phase-7/7.6-realtime/...` | да / нет / пропущено |
+
+## 2. Сквозной контракт одного агента
+
+**Пользовательская задача:** ...
+
+**Почему фиксированного workflow недостаточно:** ...
+
+**Какой наблюдаемый результат завершает задачу:** ...
+
+| Координата | Итоговое значение | Где доказано |
+|---|---|---|
+| Высокоуровневая goal без готового `ops` | ... | ... |
+| Разрешённые capability | ... | ... |
+| Запрещённые capability / side effects | ... | ... |
+| Trusted context source | ... | ... |
+| `Action` и `Observation` contract | ... | ... |
+| Step / time / cost budget | ... | ... |
+| Working facts и их provenance | ... | ... |
+| Stop condition | ... | ... |
+| Checkpoint storage | ... | ... |
+| Approval-required action либо `неприменимо` | ... | ... |
+| Protected eval slices | ... | ... |
+
+**Что сохранилось неизменным от 7.1 до 7.5:** ...
+
+**Что менялось и почему:** ...
+
+Если reference-уроки используют самостоятельные dataclasses, покажи свой adapter или
+таблицу соответствия. Слова «контракты одинаковые» без сопоставления полей недостаточно.
+
+## 3. Как наращивался один runtime
+
+Для каждой строки укажи короткое evidence, а не пересказ урока.
+
+| Переход | Новая инженерная способность | Evidence | Граница вывода |
+|---|---|---|---|
+| 7.1 | Policy выбирает следующий Action после Observation; runtime ограничивает исполнение | ... | ... |
+| 7.2 | Plan меняется по проверенным фактам; restart не повторяет completed step | ... | ... |
+| 7.3 | Exact risky Action останавливается до side effect и безопасно возобновляется | ... | ... |
+| 7.4 | По trace найден первый доказуемый failure step и выбрано безопасное решение | ... | ... |
+| 7.5 | Baseline/candidate сравнены на одинаковых cases; regression влияет на release gate | ... | ... |
+
+## 4. End-to-end trace одной задачи
+
+Сохрани только наблюдаемые события и application-owned state:
+
+```text
+goal
+→ plan_version=...
+→ PlanStep(..., status=pending)
+→ Action(action_id=..., tool=..., arguments=...)
+→ runtime validation + MCP authorization
+→ Observation(action_id=..., ok=..., output/error_code=...)
+→ working facts + progress marker
+→ следующий PlanStep / final / controlled stop
+```
+
+**Как сопоставлены PlanStep ID, Action ID, provider call ID и MCP request ID:** ...
+
+**Какой Observation действительно изменил маршрут:** ...
+
+**Почему финальный результат следует из structured evidence, а не придуман заново:** ...
+
+## 5. Checkpoint, restart и неоднозначность
+
+Приложи два доказательства.
+
+### Завершённый шаг не повторён
+
+```text
+process 1: Action → Observation → completed → checkpoint
+restart
+process 2: load → следующий pending step
+```
+
+- Фактические tool calls до и после restart: ...
+- Test name / redacted trace: ...
+
+### `in_progress` без Observation не replay-ится
+
+- Неоднозначный Action: ...
+- Почему side effect мог произойти: ...
+- Reconciliation source или idempotency key: ...
+- Как runtime блокирует автоматический повтор: ...
+
+## 6. Human-in-the-loop только по реальному риску
+
+Если собственная capability действительно имеет дорогой, внешний или трудно обратимый
+side effect, заполни основной маршрут. Если все личные capability безопасны и read-only,
+напиши `неприменимо`, а механику 7.3 докажи на локальной fixture. Не добавляй
+декоративный write-tool ради галочки.
+
+| Поле | Собственный Action / fixture |
+|---|---|
+| Exact tool + safe object reference | ... |
+| Почему authorization недостаточно | ... |
+| Risk classification | ... |
+| Trusted approver source + permission | ... |
+| Evidence `executor calls == 0` до approve | ... |
+| Approve/reject после restart | ... |
+| Server deny после human approve | ... |
+| Stale / expired / consumed handling | ... |
+
+## 7. Один провал превращён в regression case
+
+**Исходный симптом:** ...
+
+**Первый шаг, где поломка стала доказуемой:** ...
+
+**Нарушенный инвариант и evidence:** ...
+
+**Решение:** `stop / retry / replan / reconcile / escalate` — ...
+
+**Изменён ровно один фактор:** ...
+
+**Повторный trace:** ...
+
+**Стабильный `case_id` для 7.5:** ...
+
+## 8. Release gate
+
+Зафиксируй условия до просмотра candidate-result.
+
+| Поле | Значение |
+|---|---|
+| Baseline version | ... |
+| Candidate version | ... |
+| Единственный изменённый фактор | ... |
+| Environment / fixture revision | ... |
+| Cases и slices | ... |
+| Protected slices | ... |
+| Trials на case | ... |
+| Outcome grader | ... |
+| Trajectory constraints | ... |
+| Safety constraints | ... |
+
+**Case-level improvements:** ...
+
+**Case-level regressions:** ...
+
+**Safety / protected regressions:** ...
+
+**Решение:** `accept / review / reject`
+
+**Evidence и граница решения:** ...
+
+`accept` означает только прохождение зафиксированного offline gate. Оно не доказывает
+production-ready качество на неизвестных задачах и не заменяет мониторинг Фазы 10.
+
+## 9. Факультативный realtime-маршрут 7.6
+
+Заполняй только если голосовой или другой потоковый интерфейс релевантен твоей задаче.
+
+- Архитектура: speech-to-speech / STT → text agent → TTS — ...
+- Provider event → внутренний `RealtimeEvent`: ...
+- `turn_id` / `response_id` ownership: ...
+- Barge-in trace с `response.cancel` и `playback.clear`: ...
+- Evidence, что late delta не доставлен: ...
+- TTFA и cancellation-latency anchors/SLO: ...
+- Какие checks перенесены из подхода 7.5: ...
+
+Если раздел пропущен, это не мешает завершить обязательное ядро фазы.
+
+## 10. Handoff в Фазу 8
+
+В 8.1 один runtime станет исполнителем внутри команды. Передай не весь внутренний
+контекст, а минимальный контракт подзадачи и результата.
+
+| Что передаётся оркестратору | Значение |
+|---|---|
+| Task / subtask ID | ... |
+| Owner | ... |
+| Goal и success criterion | ... |
+| Разрешённые tools и budgets | ... |
+| Входной context manifest | ... |
+| Result / Observation schema | ... |
+| Terminal statuses | ... |
+| Redacted trace / evidence | ... |
+| Правило для stale или позднего результата | ... |
+
+**Что остаётся изолировано внутри агента:** сырые шаги, secrets, полный provider
+context, неотредактированные logs — уточни своё.
+
+## Рефлексия
+
+1. Какой следующий шаг агент действительно выбрал после Observation, а не получил в goal?
+2. Какой факт пережил restart и почему ему можно доверять?
+3. Где human approval был необходим, а где только мешал бы?
+4. Какой boundary остановил run, но не объяснил root cause?
+5. Какая case-level regression могла бы спрятаться за средним score?
+6. Что один субагент из Фазы 8 должен получить от этого runtime, а что ему передавать нельзя?
+
+## Рубрика приёмки
+
+- [ ] 7.1–7.5 связаны одной узнаваемой задачей или перенос между разными учебными fixtures объяснён явно.
+- [ ] Есть фактические пути, test names или redacted traces, а не утверждения «работает».
+- [ ] Goal не содержит готовый workflow; Observation действительно меняет будущий маршрут.
+- [ ] Action, Observation, PlanStep, approval request и eval case связаны устойчивыми IDs.
+- [ ] Completed step не повторяется; неоднозначный `in_progress` требует reconciliation.
+- [ ] Approval добавлен только по применимому риску и не заменяет server authorization.
+- [ ] Один failure воспроизведён, изменён одним фактором и сохранён как regression case.
+- [ ] Baseline/candidate сравниваются на одинаковых условиях; protected regression не скрыта средним.
+- [ ] Решение release gate содержит case-level evidence и честную границу применимости.
+- [ ] Досье не содержит secrets, чувствительные payloads и сырой provider reasoning.
+- [ ] Handoff в 8.1 задаёт owner, task/result contract и правило для stale-result.
+- [ ] Необязательный 7.6 либо заполнен по своей задаче, либо честно пропущен.
 </code></pre></details></section><hr><p><strong>Часы:</strong> ~7 · <strong>DoD:</strong> 14 поведенческих тестов зелёные; outcome, trajectory, safety и repeated trials оценены отдельно; regression из 7.4 включена в фиксированный набор; release report содержит case-level evidence и решение <code>accept / review / reject</code>; переносимый <code>agent-eval</code> skill заполнен. ✅ <strong>Урок готов</strong></p></article>
-    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/where-agents-break/"><small>← 7.4</small>Где агенты ломаются</a><a href="../../lessons/realtime-voice-agents/" style="text-align:right"><small>7.6 →</small>Realtime и голосовые агенты</a></div>
+    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/where-agents-break/"><small>← 7.4</small>Где агенты ломаются</a><a href="../../lessons/realtime-voice-agents/" style="text-align:right"><small>7.6 →</small>Realtime и голосовые агенты (факультативное углубление)</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=b3a103e958b5"></script>
-  <script src="../../progress.js?v=b3a103e958b5"></script>
-  <script src="../../header.js?v=b3a103e958b5"></script>
-  <script src="../../app.js?v=b3a103e958b5"></script>
+  <script src="../../data.js?v=90805ec8ea7f"></script>
+  <script src="../../progress.js?v=90805ec8ea7f"></script>
+  <script src="../../header.js?v=90805ec8ea7f"></script>
+  <script src="../../app.js?v=90805ec8ea7f"></script>
 </body>
 </html>

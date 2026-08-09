@@ -1,6 +1,6 @@
 # Урок 7.1 · Цикл reason → act → observe
 
-**Фаза 7 — Agent Engineering** · **Результат фазы:** Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.
+**Фаза 7 — Agent Engineering** · **Результат фазы:** Собрать и доказательно проверить ограниченного агента: loop, plan/state, применимый HITL, диагностика и offline release gate.
 <!-- exercise -->
 
 **Результат урока:** собрать ограниченный agent runtime, в котором decision policy

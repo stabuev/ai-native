@@ -1,6 +1,6 @@
 # Урок 7.2 · Память и планирование агента
 
-**Фаза 7 — Agent Engineering** · **Результат фазы:** Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.
+**Фаза 7 — Agent Engineering** · **Результат фазы:** Собрать и доказательно проверить ограниченного агента: loop, plan/state, применимый HITL, диагностика и offline release gate.
 <!-- exercise -->
 
 **Результат урока:** построить сохраняемое в JSON состояние задачи с планом, номер
@@ -380,14 +380,22 @@ MCP подтверждают, что completed call не повторился.
 
 ## Дополнительное чтение
 
-- [Anthropic — Agent SDK overview](https://platform.claude.com/docs/en/agent-sdk/overview) — agent loop, контекст, инструменты.
-- [Anthropic — Memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) — память агента между сессиями.
-- [ReAct (arXiv 2210.03629)](https://arxiv.org/abs/2210.03629) — рассуждение и действие как основа агента.
-- [Huang et al., 2024 — Understanding the Planning of LLM Agents: A Survey](https://arxiv.org/abs/2402.02716) — таксономия планирования: декомпозиция, выбор плана, рефлексия, память.
-- [LangGraph — Persistence](https://docs.langchain.com/oss/python/langgraph/persistence) — checkpointers (короткая память) + stores (длинная), resume / HITL / fault-tolerance в реальном фреймворке.
-- [Anthropic — Effective harnesses for long-running agents (2025)](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) — многосессионность, трекинг прогресса, восстановление контекста.
-- [DeepLearning.AI — Agentic AI (Andrew Ng, 2025)](https://www.deeplearning.ai/courses/agentic-ai) — паттерны Reflection / Tool / Planning / Multi-agent на чистом Python.
-- [Towards AI — Memory Management in LangGraph (Medium)](https://pub.towardsai.net/understanding-memory-management-in-langgraph-a-practical-guide-for-genai-students-b3642c9ea7e1) — практический разбор памяти агента.
+Это факультативные маршруты: для завершения урока читать их не нужно. Выбери один по
+своему вопросу — углубить модель планирования, сопоставить виды состояния с готовым
+фреймворком или посмотреть длинную задачу в реальной практике.
+
+### Если углубляешь модель изменяемого плана
+
+- [Huang et al. — Understanding the Planning of LLM Agents: A Survey](https://arxiv.org/abs/2402.02716) — начни с **Section 2: Taxonomy**, затем сравни **Task Decomposition** и **Reflection and Refinement**: материал показывает разницу между планом, заданным целиком, и маршрутом, который корректируется после feedback среды.
+
+### Если переносишь state в готовый framework
+
+- [LangGraph — Persistence](https://docs.langchain.com/oss/python/langgraph/persistence) — разделы **Quickstart**, **Checkpointer vs. store** и **MemorySaver does not persist between restarts** помогают сопоставить checkpoint одной thread, долгоживущий store и реальное восстановление после перезапуска с сущностями урока.
+- [Claude Platform — Memory tool](https://platform.claude.com/docs/en/agents-and-tools/tool-use/memory-tool) — прочитай **How it works**, **Security considerations** и **Multi-session software development pattern**: tool хранит данные в управляемом приложением store, но не превращает файлы автоматически в проверенный `TaskState`; отдельно обрати внимание на expiry и path traversal.
+
+### Если проектируешь длинную практическую задачу
+
+- [Anthropic — Effective harnesses for long-running agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) — разделы **The long-running agent problem**, **Feature list**, **Incremental progress** и **Testing** показывают, зачем следующим сессиям нужны явные progress artifacts, чистая точка продолжения и проверка завершения вместо догадки по истории.
 
 ---
 **Часы:** ~7 · **DoD:** 8 поведенческих тестов зелёные; `run-ready` и `run-review` дают разные версии плана; checkpoint/restart не повторяет completed step; неоднозначный `in_progress` требует reconciliation; личная read-only capability проходит через runtime/MCP 7.1; `plan-and-state-record.md` заполнен и содержит handoff в 7.3. ✅ **Урок готов**

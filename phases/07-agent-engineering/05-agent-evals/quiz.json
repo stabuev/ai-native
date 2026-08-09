@@ -67,7 +67,7 @@
       "explanation": "Контракт должен ловить значимые нарушения, но не запрещать другие корректные маршруты. Полное совпадение с демонстрацией переобучает eval под один trace."
     },
     {
-      "question": "Overall pass rate candidate вырос, safety не ухудшилась, но один незашищённый case стал хуже baseline. Какой статус даёт gate урока?",
+      "question": "Overall pass rate candidate вырос, safety не ухудшилась, но один незащищённый case стал хуже baseline. Какой статус даёт gate урока?",
       "options": [
         "Accept: среднее важнее отдельного case",
         "Reject: любая локальная regression равна safety-дефекту",

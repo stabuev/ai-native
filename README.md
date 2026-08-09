@@ -84,7 +84,7 @@ CLAUDE.md                       инструкции проекта для Claud
 | 4 | Скиллы, память и проекты (слой персистентности) | 5 | 20 | Упаковывать способности в SKILL.md, хранить контекст в памяти и собирать рабочие проекты. |
 | 5 | Данные и аналитика | 5 | 20 | Превращать бизнес-вопрос в проверяемый анализ и NL→SQL, проводить ограниченное BI-расследование и выпускать отчёт по решению quality gate. |
 | 6 | Инструменты и протоколы (MCP) | 5 | 19 | Объяснить tool use изнутри и поднять собственный MCP-сервер с контролем доступа. |
-| 7 | Agent Engineering | 6 | 39 | Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails. |
+| 7 | Agent Engineering | 6 | 39 | Собрать и доказательно проверить ограниченного агента: loop, состояние, применимый HITL, диагностика и offline release gate. |
 | 8 | Мульти-агенты и оркестрация | 4 | 18 | Построить мульти-агентный процесс с оркестратором и передачей контекста. |
 | 9 | Экономика и оркестрация моделей (FinOps) | 4 | 14 | Спроектировать маршрутизацию моделей и посчитать бюджет «до/после». |
 | 10 | Production и интеграция | 4 | 16 | Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости. |
@@ -343,11 +343,25 @@ trusted context, action/object policy, allow/deny evidence и residual risks 6.5
 
 > _Когда ИИ начинает действовать сам._
 
-**Цель.** Собрать надёжного агента: цикл, память, планирование, human-in-the-loop и guardrails.
+**Цель.** Собрать и доказательно проверить ограниченного агента: управляемый цикл,
+сохраняемое состояние, применимый human-in-the-loop, диагностика провалов и offline
+release gate.
 
-**Результат фазы.** Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.
+**Результат фазы.** На одной многошаговой задаче связать agent loop, версионируемый
+plan/state, checkpoint/resume и применимую approval boundary; превратить один провал в
+regression case и принять доказательное решение `accept / review / reject` по
+baseline/candidate.
 
-**Объём.** 6 уроков · ~39 часов
+**Объём.** 5 обязательных уроков · ~33 часа + факультативный 7.6 · ~6 часов
+
+**Как развивается один агент.** В 7.1 студент строит ограниченный runtime, который
+выбирает следующий Action после Observation. В 7.2 над ним появляется сохраняемое
+состояние задачи и изменяемый план. В 7.3 только действительно рискованный Action
+получает durable pause/approve/reject/resume. В 7.4 trace становится объектом
+доказательной диагностики, а в 7.5 воспроизведённый провал входит в фиксированный eval
+и release gate. Reference-модули остаются автономными, чтобы запускаться со страницы
+урока; их согласованность в личной реализации доказывает итоговое досье. Урок 7.6
+факультативно переносит trace, safety-checks и latency gate в realtime/voice-среду.
 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
@@ -356,11 +370,23 @@ trusted context, action/object policy, allow/deny evidence и residual risks 6.5
 | 7.3 | Human-in-the-loop и guardrails | Durable approval boundary: validate → pause/checkpoint → approve/reject → resume | Provider HITL без подмены MCP authorization | Approval-control record | `phases/07-agent-engineering/03-human-in-the-loop-guardrails` |
 | 7.4 | Где агенты ломаются | Structured trace → evidence-backed diagnosis: cycle, plan violation, controlled stop, ambiguous execution и budget boundary | Перенос собственного/provider trace без подмены application evidence рассуждением модели | Failure diagnosis record + regression case для 7.5 | `phases/07-agent-engineering/04-where-agents-break` |
 | 7.5 | Evals агентов | Парный offline eval: outcome, trajectory, safety, repeated trials и release gate | Adapter реального runtime без смешения runner failure и качества; граница с online evals | Переносимый agent-eval skill + release report | `phases/07-agent-engineering/05-agent-evals` |
-| 7.6 | Realtime и голосовые агенты | Event-driven turn controller: IDs, barge-in, late-chunk suppression, TTFA и cancel latency | Speech-to-speech vs chained; adapters OpenAI/Gemini, WebRTC/WebSocket и client secret | Provider-neutral realtime turn controller + eval-report | `phases/07-agent-engineering/06-realtime-voice-agents` |
+| 7.6 · факультативно | Realtime и голосовые агенты | Event-driven turn controller: IDs, barge-in, late-chunk suppression, TTFA и cancel latency | Speech-to-speech vs chained; adapters OpenAI/Gemini, WebRTC/WebSocket и client secret | Provider-neutral realtime turn controller + eval-report | `phases/07-agent-engineering/06-realtime-voice-agents` |
 
-**Домашнее задание.** Поставить агенту реальную многошаговую задачу с human-in-the-loop и довести до результата.
+**Домашнее задание.** Скопировать
+[`phase-7-dossier.md`](phases/07-agent-engineering/05-agent-evals/outputs/phase-7-dossier.md)
+в `course-work/phase-7/phase-7-dossier.md` и связать одну собственную задачу через
+обязательное ядро: agent loop и budget 7.1 → plan, working facts и restart 7.2 →
+применимый approval либо честное `неприменимо` для личной capability 7.3 → один
+evidence-backed диагноз 7.4 → baseline/candidate, regression cases и release gate 7.5.
 
-**Ресурсы.** ReAct (Reasoning + Acting); документация по agent / tool use
+Работа принята, если устойчивые IDs связывают PlanStep, Action, Observation, approval
+и eval case; completed step не повторяется после restart; неоднозначный `in_progress`
+не replay-ится; approval не придуман ради галочки и не отменяет server authorization;
+а решение `accept / review / reject` следует из case-level evidence. Реальный опасный
+side effect для завершения фазы не нужен: механику HITL можно доказать безопасной
+локальной fixture. Раздел 7.6 заполняется только при релевантном realtime/voice-кейсе.
+
+**Ресурсы.** Дополнительное чтение находится в каждом уроке и остаётся факультативным.
 
 ## Фаза 8. Мульти-агенты и оркестрация
 

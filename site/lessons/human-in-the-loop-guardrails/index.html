@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=b3a103e958b5">
+  <link rel="stylesheet" href="../../style.css?v=90805ec8ea7f">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,7 +31,7 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.3 · Human-in-the-loop и guardrails</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Результат урока:</strong> поставить конкретный рискованный tool action на паузу <strong>до</strong> побочного эффекта, сохранить запрос на подтверждение вместе с состоянием задачи, получить решение авторизованного человека через доверенный канал и после перезапуска либо выполнить ровно тот же action через runtime 7.1, либо вернуть агенту структурированный отказ. Завершённое approval нельзя применить к изменённому или повторному вызову.</p><p><strong>Опоры:</strong> validation, trusted context, authorization и audit из 6.5; контракт <code>Action → Observation</code> и ограниченный executor из 7.1; версионируемый <code>TaskState</code>, checkpoint и правило для неоднозначного <code>in_progress</code> из 7.2. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>; ключ провайдера нужен только для необязательного USE IT.</p><p>Открой два собственных результата. В <code>phase-6-dossier.md</code> найди handoff «В 7.3» с реальным действием, помеченным <code>approval_required</code>, если такое действие у тебя есть. В <code>plan-and-state-record.md</code> из 7.2 найди потенциально опасный шаг и доказательство checkpoint/resume. Теперь мы свяжем их: план сможет остановиться перед этим шагом, пережить ожидание человека и продолжиться из того же состояния.</p><blockquote><strong>Главная мысль.</strong> Approval — не вопрос «разрешить этот tool вообще?». Это одноразовое решение человека о <strong>точном вызове с точными аргументами в конкретный момент</strong>. До решения вызов не исполняется; после решения authorization всё равно проверяется на стороне server.</blockquote><h2>PROBLEM</h2><p>В 7.2 агент подготовил релиз и решил вызвать:</p><pre><code>Action(
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.3 · Human-in-the-loop и guardrails</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать и доказательно проверить ограниченного агента: loop, plan/state, применимый HITL, диагностика и offline release gate.</p><p><strong>Результат урока:</strong> поставить конкретный рискованный tool action на паузу <strong>до</strong> побочного эффекта, сохранить запрос на подтверждение вместе с состоянием задачи, получить решение авторизованного человека через доверенный канал и после перезапуска либо выполнить ровно тот же action через runtime 7.1, либо вернуть агенту структурированный отказ. Завершённое approval нельзя применить к изменённому или повторному вызову.</p><p><strong>Опоры:</strong> validation, trusted context, authorization и audit из 6.5; контракт <code>Action → Observation</code> и ограниченный executor из 7.1; версионируемый <code>TaskState</code>, checkpoint и правило для неоднозначного <code>in_progress</code> из 7.2. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>; ключ провайдера нужен только для необязательного USE IT.</p><p>Открой два собственных результата. В <code>phase-6-dossier.md</code> найди handoff «В 7.3» с реальным действием, помеченным <code>approval_required</code>, если такое действие у тебя есть. В <code>plan-and-state-record.md</code> из 7.2 найди потенциально опасный шаг и доказательство checkpoint/resume. Теперь мы свяжем их: план сможет остановиться перед этим шагом, пережить ожидание человека и продолжиться из того же состояния.</p><blockquote><strong>Главная мысль.</strong> Approval — не вопрос «разрешить этот tool вообще?». Это одноразовое решение человека о <strong>точном вызове с точными аргументами в конкретный момент</strong>. До решения вызов не исполняется; после решения authorization всё равно проверяется на стороне server.</blockquote><h2>PROBLEM</h2><p>В 7.2 агент подготовил релиз и решил вызвать:</p><pre><code>Action(
   action_id="publish-1",
   tool="publish_release",
   arguments={run_id: "run-ready", channel: "production"}
@@ -1340,9 +1340,9 @@ Fingerprint обнаруживает изменение action, но не явл
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=b3a103e958b5"></script>
-  <script src="../../progress.js?v=b3a103e958b5"></script>
-  <script src="../../header.js?v=b3a103e958b5"></script>
-  <script src="../../app.js?v=b3a103e958b5"></script>
+  <script src="../../data.js?v=90805ec8ea7f"></script>
+  <script src="../../progress.js?v=90805ec8ea7f"></script>
+  <script src="../../header.js?v=90805ec8ea7f"></script>
+  <script src="../../app.js?v=90805ec8ea7f"></script>
 </body>
 </html>
