@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>7.3 Human-in-the-loop и guardrails — AI Native</title>
-  <meta name="description" content="Автономность без заслонов опасна: критичные действия — через подтверждение и валидацию.">
+  <meta name="description" content="Урок 7.3 курса AI Native: Human-in-the-loop и guardrails. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/human-in-the-loop-guardrails/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="7.3 Human-in-the-loop и guardrails — AI Native">
-  <meta property="og:description" content="Автономность без заслонов опасна: критичные действия — через подтверждение и валидацию.">
+  <meta property="og:description" content="Урок 7.3 курса AI Native: Human-in-the-loop и guardrails. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/human-in-the-loop-guardrails/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=84744aaf587f">
+  <link rel="stylesheet" href="../../style.css?v=fc0606dc4668">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,175 +31,1318 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.3 · Human-in-the-loop и guardrails</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Опора из 6.5:</strong> authorization уже ответила, что trusted actor/context вправе сделать с конкретным объектом. Открой handoff <code>В 7.3</code> из <code>phase-6-dossier.md</code>: этот урок добавляет решение человека для конкретного дорогого или необратимого действия, но не заменяет server-side policy. В локальном BUILD IT используются обычные функции, а при подключении MCP host сначала ставит вызов на pause/approve/reject, после чего server всё равно заново проверяет trusted context и authorization до domain side effect.</p><p><strong>Агент из 7.1–7.2 действует сам. Теперь научим его останавливаться.</strong> Чем выше автономия (режим Agency из 7.1), тем выше цена ошибки. Этот урок — про заслоны между решением агента и необратимым действием.</p><blockquote><strong>MOTTO.</strong> Автономность без заслонов опасна: критичные действия — через подтверждение и валидацию.</blockquote><h2>PROBLEM</h2><p>Агент, который сам жмёт «удалить», «перевести деньги», «задеплоить», однажды сделает это <strong>не вовремя</strong>: по галлюцинации, по кривому аргументу или по prompt-инъекции из данных. Разница между полезным помощником и миной — в том, есть ли между «агент решил» и «действие выполнено» заслон.</p><p>Нужны две вещи: <strong>валидация</strong> (проверить аргументы до исполнения — лимиты, типы, разрешённые операции) и <strong>human-in-the-loop</strong> (для необратимых действий — пауза и подтверждение человека). Причём безопасные действия должны идти без трения, иначе агент бесполезен. Соберём такой заслон.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это как <strong>банковский перевод с двумя барьерами</strong>. Сначала система проверяет форму: сумма в пределах лимита, счёт существует, валюта верная (валидация — машинная, мгновенная). Потом, если операция крупная или необратимая, приходит SMS «подтвердите перевод» (human-in-the-loop — человек в петле). Мелкий безобидный платёж проходит без подтверждения; перевод миллиона — только после явного «да».</p><p>Агент должен работать так же: рутину делает сам, на необратимом — тормозит и спрашивает.</p><h3>Как это работает</h3><pre><code>действие агента {tool, args}
-   │ 1) валидаторы     (типы, лимиты, разрешённые операции)  → не прошло → блок
-   │ 2) опасное?       → пауза → подтверждение человека       → reject → блок
-   │ 3) известный tool?                                        → нет → блок
-   ▼ только тогда — исполнение</code></pre><ul><li><code>requires_confirmation(tool)</code> — опасное ли действие (множество <code>DANGEROUS</code>: <code>delete</code>, <code>send_money</code>, <code>deploy</code>, <code>drop_table</code>…).</li><li><code>run_action(action, tools, confirm, validators)</code> — три заслона <strong>по порядку</strong>: прогнать валидаторы → если действие опасное, спросить <code>confirm</code> → проверить, что инструмент известен. Только потом исполнить.</li><li><code>amount_limit(max)</code> — пример валидатора: запретить перевод сверх лимита.</li></ul><p>Порядок не случаен: <strong>валидаторы идут первыми</strong> — нет смысла отвлекать человека подтверждением заведомо невалидного действия (перевод на сумму сверх лимита отсекается до вопроса). Подтверждение — только для того, что прошло проверку и при этом необратимо.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним <code>run_action</code> на трёх действиях (лимит перевода — 100):</p><pre><code>1. {tool: "read"}                              безопасное
-   валидаторов нет → не опасное → tool известен → ИСПОЛНЕНО → "данные"
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.3 · Human-in-the-loop и guardrails</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Результат урока:</strong> поставить конкретный рискованный tool action на паузу <strong>до</strong> побочного эффекта, сохранить запрос на подтверждение вместе с состоянием задачи, получить решение авторизованного человека через доверенный канал и после перезапуска либо выполнить ровно тот же action через runtime 7.1, либо вернуть агенту структурированный отказ. Завершённое approval нельзя применить к изменённому или повторному вызову.</p><p><strong>Опоры:</strong> validation, trusted context, authorization и audit из 6.5; контракт <code>Action → Observation</code> и ограниченный executor из 7.1; версионируемый <code>TaskState</code>, checkpoint и правило для неоднозначного <code>in_progress</code> из 7.2. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>; ключ провайдера нужен только для необязательного USE IT.</p><p>Открой два собственных результата. В <code>phase-6-dossier.md</code> найди handoff «В 7.3» с реальным действием, помеченным <code>approval_required</code>, если такое действие у тебя есть. В <code>plan-and-state-record.md</code> из 7.2 найди потенциально опасный шаг и доказательство checkpoint/resume. Теперь мы свяжем их: план сможет остановиться перед этим шагом, пережить ожидание человека и продолжиться из того же состояния.</p><blockquote><strong>Главная мысль.</strong> Approval — не вопрос «разрешить этот tool вообще?». Это одноразовое решение человека о <strong>точном вызове с точными аргументами в конкретный момент</strong>. До решения вызов не исполняется; после решения authorization всё равно проверяется на стороне server.</blockquote><h2>PROBLEM</h2><p>В 7.2 агент подготовил релиз и решил вызвать:</p><pre><code>Action(
+  action_id="publish-1",
+  tool="publish_release",
+  arguments={run_id: "run-ready", channel: "production"}
+)</code></pre><p>Trusted actor может иметь permission на публикацию, а arguments могут пройти схему. Но из этого ещё не следует, что production нужно менять <strong>сейчас</strong>: окно релиза могло закрыться, доказательства мог не проверить ответственный человек, а action мог появиться из неверного плана или недоверенного tool output.</p><p>Синхронный код вида <code>confirm(action) -&gt; True</code> создаёт видимость контроля, но не решает задачу длинного approval:</p><ul><li>процесс должен продолжать работать, пока человек думает;</li><li>после restart теряется и запрос, и точка продолжения;</li><li>непонятно, кто принял решение и имел ли он право подтверждать;</li><li>approval можно случайно применить к другим arguments;</li><li>повторный resume способен второй раз выполнить побочный эффект;</li><li>reject исчезает как exception вместо Observation, по которому агент изменит план.</li></ul><p>Нужна не модальная кнопка вокруг функции, а небольшая сохраняемая state machine: <strong>prepare → pause → decide → resume</strong>.</p><h2>CONCEPT</h2><h3>Пять разных вопросов на одной границе</h3><p>Слово <strong>guardrail</strong> обозначает инженерный заслон, который ограничивает поведение системы. В этом уроке мы не пытаемся покрыть все возможные rails. Нас интересуют только детерминированные проверки перед tool execution и сохраняемое human approval.</p><table><thead><tr><th>Механизм</th><th>Вопрос</th><th>Пример</th><th>Владелец</th></tr></thead><tbody><tr><td>Validation</td><td>Arguments имеют допустимую форму и предметные значения?</td><td><code>channel</code> равен <code>staging</code> или <code>production</code></td><td>Host и capability contract</td></tr><tr><td>Risk classification</td><td>Можно ли этот тип вызова исполнять автоматически?</td><td>read-decision — auto; publish-release — approval required</td><td>Владелец приложения</td></tr><tr><td>Authorization</td><td>Имеет ли trusted actor право выполнить action над object?</td><td><code>release:publish</code> для конкретного project</td><td>MCP server / policy 6.5</td></tr><tr><td>Approval</td><td>Следует ли выполнить <strong>этот</strong> допустимый вызов сейчас?</td><td>reviewer подтверждает <code>publish-1</code> в production</td><td>Авторизованный человек</td></tr><tr><td>Audit</td><td>Как доказать, что было запрошено, решено и исполнено?</td><td>request ID, action ID, actor, outcome, reason code</td><td>Host и server</td></tr></tbody></table><p>Validation не выдаёт permission. Authorization не выражает согласие на конкретный необратимый момент. Approval не делает невалидный или запрещённый вызов допустимым. Audit ничего не предотвращает сам, но позволяет восстановить цепочку решений.</p><h3>Классифицируй capability явно, а не по списку опасных имён</h3><p>Хрупкий вариант выглядит так:</p><pre><code>DANGEROUS = {"delete", "send_money", "deploy"}</code></pre><p>Если разработчик добавит <code>publish_release_v2</code> и забудет обновить множество, новый write пройдёт без approval. Название тоже не доказывает поведение callable. Мы уже отвергли такую связь «доверенная строка + произвольная функция» в 6.5.</p><p>Вместо этого приложение регистрирует каждый доступный tool вместе с его реальным контрактом и одним из режимов:</p><pre><code>get_release_decision → auto_execute
+publish_release      → approval_required
+нет записи           → block
+неизвестный режим    → block</code></pre><p>Это <strong>fail closed</strong>: неизвестная или не классифицированная capability блокируется. <code>auto_execute</code> не означает «безопасно для всех». Оно означает лишь «этому вызову не нужно дополнительное human approval»; executor и MCP server всё равно применяют schema, trusted context, authorization и budget.</p><h3>Что именно сохраняется на паузе</h3><p><code>ApprovalRequest</code> — запись о вызове, который ещё <strong>не был исполнен</strong>:</p><table><thead><tr><th>Поле</th><th>Зачем оно нужно</th></tr></thead><tbody><tr><td><code>request_id</code></td><td>Адресовать ровно один запрос на решение</td></tr><tr><td><code>action_id</code></td><td>Связать approval с Action и будущим Observation</td></tr><tr><td><code>tool</code> и <code>arguments</code></td><td>Показать человеку точный target и эффект</td></tr><tr><td><code>action_fingerprint</code></td><td>Обнаружить замену ID, tool или arguments после запроса</td></tr><tr><td><code>risk_reason</code></td><td>Объяснить, почему автоматическое исполнение остановлено</td></tr><tr><td><code>approval_permission</code></td><td>Проверить право человека принять решение</td></tr><tr><td><code>created_at</code> / <code>expires_at</code></td><td>Не использовать устаревшее согласие</td></tr><tr><td><code>status</code></td><td>Различить pending, approved, rejected, executing и consumed</td></tr></tbody></table><p><strong>Fingerprint</strong> — стабильный hash от <code>action_id</code>, tool и JSON arguments. Он помогает заметить, что action изменился. Это не цифровая подпись и не защищает подменённое хранилище: доступ к checkpoint всё равно нужно контролировать средствами приложения.</p><p><code>ApprovalDecision</code> хранит <code>approve</code> или <code>reject</code>, ID проверенного approver, причину, время и тот же fingerprint. Identity и permissions approver приходят из trusted application context, а не из model-controlled arguments.</p><p><code>ApprovalGateState</code> — сериализуемая часть полного <code>TaskState</code> 7.2. Она хранит pending request, завершённые requests, Observations и audit events. Она <strong>дополняет</strong>, а не заменяет goal, plan, working facts и execution trace прошлого урока.</p><h3>Полный переход pause → resume</h3><pre><code>TaskState + Action
+        │
+        ├─ 1. проверить envelope: tool action, action_id, object arguments
+        ├─ 2. найти CapabilitySpec и явный approval_mode
+        ├─ 3. проверить capability-specific arguments
+        │
+        ├─ auto_execute ─────────► executor 7.1 ─► MCP authorization ─► Observation
+        │
+        └─ approval_required
+              │
+              ├─ создать ApprovalRequest для точного action
+              ├─ status = waiting_approval
+              ├─ сохранить checkpoint
+              └─ вернуть наружу уведомление о паузе (interruption); executor НЕ вызван
 
-2. {tool: "send_money", args:{amount: 50, to: "Иван"}}   confirm=да
-   amount_limit(100): 50 ≤ 100 → ok → опасное → confirm()=да → известен → ИСПОЛНЕНО → "перевод 50→Иван"
+trusted approval channel
+        │
+        ├─ проверить request ID, approver permission, expiry и fingerprint
+        ├─ reject ─► Observation(error_code="approval_rejected")
+        │
+        └─ approve ─► status = ready_to_resume + checkpoint
+                           │
+process restart            ▼
+                    загрузить тот же state
+                           │
+                    повторить validation
+                           │
+                    status = executing + checkpoint
+                           │
+                    executor 7.1 ─► MCP заново проверяет authorization
+                           │
+                    Observation + status = consumed</code></pre><p>Проверка неизвестного tool должна происходить <strong>до</strong> запроса человеку. Иначе reviewer будет подтверждать вызов без существующего контракта. Предметная validation также идёт до approval: незачем просить разрешение на <code>channel="prod-ish"</code>, который server всё равно не принимает.</p><p>Authorization обычно окончательно проверяется во время исполнения, потому что actor, permissions и object state могли измениться за время ожидания. Если server поддерживает безопасный preflight, его можно использовать до запроса, чтобы не отвлекать reviewer, но после approve всё равно нужна повторная server-side проверка.</p><h3>Почему статус <code>executing</code> остаётся неоднозначным</h3><p>Перед вызовом executor мы сохраняем <code>status="executing"</code>. Если процесс упадёт после побочного эффекта, но до Observation, checkpoint честно покажет неопределённость. Автоматический replay запрещён: сначала нужно сверить внешнюю систему или idempotency key, как в 7.2. Approval решает вопрос согласия, но сам по себе не даёт гарантии exactly-once.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Перед чтением ответа предположи: сколько раз должен быть вызван executor сразу после <code>prepare_action(publish_release)</code>? Правильный ответ — <strong>ноль</strong>.</p><h3>1. Подготовка и пауза</h3><pre><code>outcome = prepare_action(
+    state,
+    Action(
+        kind="tool",
+        action_id="publish-1",
+        tool="publish_release",
+        arguments={"run_id": "run-ready", "channel": "production"},
+    ),
+    capabilities,
+    executor,
+    now=100,
+    checkpoint=store,
+)</code></pre><p>Envelope и arguments валидны, а <code>CapabilitySpec</code> требует approval. Поэтому outcome равен <code>paused</code>, state получает <code>waiting_approval</code>, JSON checkpoint содержит точный request, а recording executor всё ещё показывает <code>calls == []</code>.</p><h3>2. Решение в другом процессе</h3><pre><code>state = store.load()
 
-3. {tool: "send_money", args:{amount: 500, to: "X"}}     confirm=да
-   amount_limit(100): 500 &gt; 100 → GuardrailError ДО подтверждения  → БЛОК</code></pre><p>Видно три исхода: рутина (<code>read</code>) проходит без трения; валидный опасный перевод — после явного «да»; невалидный (сверх лимита) режется <strong>до</strong> того, как человека о чём-то спросят. Если бы на шаге 2 <code>confirm</code> вернул <code>False</code> (человек отклонил) — тоже блок. Так автономность не превращается в «удалил прод по галлюцинации»: необратимое всегда проходит через валидацию и человека.</p><h2>BUILD IT</h2><p><strong>Задание: собери заслоны агента</strong> — валидацию, подтверждение и проверку инструмента. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/7.3-guardrails/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>guardrails.py</code>: множество <code>DANGEROUS</code> (необратимые действия), исключение <code>GuardrailError</code> и:</p><ul><li><strong><code>requires_confirmation(tool)</code></strong> — <code>True</code>, если <code>tool</code> в <code>DANGEROUS</code>.</li><li><strong><code>run_action(action, tools, confirm=None, validators=None)</code></strong> — <code>action</code> это <code>{tool, args}</code>. По порядку: (1) прогнать каждый валидатор <code>validate(action) -&gt; (ok, reason)</code>, при <code>not ok</code> → <code>raise GuardrailError</code>; (2) если <code>requires_confirmation(tool)</code> и (<code>confirm is None</code> или <code>confirm(action)</code> ложно) → <code>raise GuardrailError</code>; (3) если <code>tool not in tools</code> → <code>raise GuardrailError</code>; иначе исполнить <code>tools[tool](**args)</code>.</li><li><strong><code>amount_limit(max_amount)</code></strong> — вернуть валидатор: если <code>args["amount"] &gt; max_amount</code> → <code>(False, reason)</code>, иначе <code>(True, "ok")</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_guardrails.py</code> зелёные — они проверяют: безопасное действие исполняется без подтверждения; опасное без <code>confirm</code> → блок, с <code>confirm=да</code> → исполняется; <code>confirm=нет</code> → блок; перевод сверх лимита → блок валидатором; неизвестный инструмент → блок.</p><pre><code>pytest code -q          # красное → реализуй заслоны → зелёное
-python code/guardrails.py # демо: read проходит; перевод 50 — ок; 500 — блок</code></pre><p><strong>Подсказка.</strong> Порядок проверок важен: валидаторы → подтверждение → известность инструмента. <code>amount_limit</code> — это функция, возвращающая функцию-валидатор (замыкание на <code>max_amount</code>).</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Контроль агента на критичных шагах — готовыми механизмами (мульти-провайдер):</p><ul><li><strong>OpenAI Agents SDK</strong> — <code>guardrails</code> (input / output / tool tripwire) + human-in-the-loop: на инструменте флаг <code>needs_approval</code> (<code>True</code> или async-функция для условной логики); на опасном вызове прогон встаёт на паузу и кладёт <code>ToolApprovalItem</code> в <code>RunResult.interruptions</code>. Состояние сериализуется через <code>result.to_state()</code> (<code>RunState</code>), решение — <code>state.approve(...)</code> / <code>state.reject(...)</code>, продолжение — <code>Runner.run(agent, state)</code>.</li><li><strong>Anthropic</strong> — tool use с подтверждением на стороне приложения; разрешения в Claude Code / Agent SDK (что агенту можно без спроса, что — только с одобрения).</li><li>Паттерн: дешёвая guardrail-модель отсекает плохое <strong>до</strong> дорогого вызова; необратимое — только после approve человека.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Шаблон guardrails → <a href="#f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-outputs-guardrails-template-md"><code>outputs/guardrails-template.md</code></a></p><p>Готовый шаблон: список опасных действий, валидаторы, точки подтверждения, аудит. Подставляешь под свой агент. Дальше: что делать, когда агент всё равно ломается — петли и дрейф цели (7.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Давать агенту необратимые действия без подтверждения.</strong> delete/send_money/deploy по галлюцинации или инъекции — катастрофа. Необратимое — только через human-in-the-loop.</li><li><strong>Подтверждать всё подряд.</strong> Если агент спрашивает на каждый шаг, им невозможно пользоваться. Трение — только на опасном; рутина идёт сама.</li><li><strong>Подтверждение раньше валидации.</strong> Сначала отсей заведомо плохое (лимит, типы), потом спрашивай человека. Незачем подтверждать то, что не пройдёт проверку.</li><li><strong>Считать confirm заменой валидации (или наоборот).</strong> Это разные заслоны: валидатор ловит «плохие аргументы», подтверждение — «необратимый эффект». Нужны оба.</li><li><strong>Доверять аргументам от модели.</strong> Опасное действие могло прийти из prompt-инъекции в данных (11.5). Валидаторы и подтверждение — именно та граница, что ловит это до исполнения.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://openai.github.io/openai-agents-python/guardrails/" target="_blank" rel="noopener">OpenAI — Guardrails (Agents SDK)</a> — input/output/tool проверки.</li><li><a href="https://openai.github.io/openai-agents-python/human_in_the_loop/" target="_blank" rel="noopener">OpenAI — Human-in-the-loop</a> — пауза и approve/reject.</li><li><a href="https://www.anthropic.com/research/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building Effective Agents</a> — guardrails и тестирование в песочнице.</li><li><a href="https://github.com/NVIDIA/NeMo-Guardrails" target="_blank" rel="noopener">NVIDIA — NeMo Guardrails</a> — программируемые rails (input/output/dialog/execution) поверх LLM-приложения.</li><li><a href="https://github.com/guardrails-ai/guardrails" target="_blank" rel="noopener">Guardrails AI</a> — валидаторы вход/выход и структурированный вывод (open-source).</li><li><a href="https://docs.langchain.com/oss/python/langgraph/interrupts" target="_blank" rel="noopener">LangGraph — Human-in-the-loop (Interrupts)</a> — <code>interrupt()</code> + <code>Command(resume)</code>: пауза на approve/edit/reject перед критичным действием.</li><li><a href="https://platform.claude.com/docs/en/agent-sdk/permissions" target="_blank" rel="noopener">Claude Agent SDK — Configure permissions</a> — permission modes (ask/deny/allow), <code>canUseTool</code>, PreToolUse hooks — конкретный механизм HITL/guardrail.</li><li><a href="https://arxiv.org/abs/2212.08073" target="_blank" rel="noopener">Bai et al., 2022 — Constitutional AI</a> — guardrails через принципы (RLAIF): классика alignment.</li><li><a href="https://wandb.ai/site/articles/guardrails-for-ai-agents/" target="_blank" rel="noopener">Weights &amp; Biases — Guardrails for AI agents</a> — практический разбор: типы guardrails, где ставить, эскалация на человека.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-code-test-guardrails-py" open data-test="1"><summary><span class="fname">code/test_guardrails.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
-from guardrails import run_action, requires_confirmation, amount_limit, GuardrailError
+decide_approval(
+    state,
+    capabilities,
+    request_id=state.pending_request.request_id,
+    decision="approve",
+    approver=ApproverContext(
+        actor_id="reviewer-7",
+        permissions=frozenset({"release:approve"}),
+    ),
+    reason="quality gate evidence reviewed",
+    now=120,
+    checkpoint=store,
+)</code></pre><p>Функция только записывает решение; executor по-прежнему не вызывается. Это позволяет получить approve из web UI, очереди или другого процесса, не удерживая исходный Python call stack.</p><h3>3. Resume точного action</h3><pre><code>outcome = resume_approved(
+    store.load(),
+    capabilities,
+    executor,
+    now=121,
+    checkpoint=store,
+)</code></pre><p>Перед исполнением снова проверяются fingerprint, expiry, capability policy и arguments. Затем action получает <code>executing</code>, проходит через executor 7.1 и server-side authorization. Полученный Observation связан с <code>publish-1</code>, а request становится <code>consumed</code>. Повторный <code>resume_approved</code> блокируется.</p><h3>Четыре безопасных отказа</h3><table><thead><tr><th>Ситуация</th><th>Что происходит</th><th>Executor calls</th></tr></thead><tbody><tr><td>Reviewer нажал reject</td><td>Агент получает <code>approval_rejected</code> и может пересмотреть plan</td><td>0</td></tr><tr><td>У reviewer нет <code>release:approve</code></td><td>Pending request не меняется</td><td>0</td></tr><tr><td>Arguments изменены после запроса</td><td>Fingerprint не совпадает, approval становится stale</td><td>0</td></tr><tr><td>Server после approve вернул forbidden</td><td>Observation сохраняет <code>forbidden</code>; approval не отменяет authorization</td><td>1 попытка, 0 разрешённых side effects</td></tr></tbody></table><h2>BUILD IT</h2><p><strong>Задание:</strong> добавь в <code>TaskState</code> из 7.2 сохраняемую approval boundary и докажи, что рискованный action не доходит до executor до решения, а после restart исполняется не более одного раза и только без изменений.</p><blockquote><strong>Перед запуском.</strong> Сам курс клонировать не нужно. Работай в <code>ai-native-work/course-work/phase-7/7.3-approval-boundary/</code>, создай <code>code/</code> и возьми из своей реализации 7.1 только <code>Action</code>, <code>Observation</code> и executor, а из 7.2 — checkpointable TaskState. Reference <code>ApprovalGateState</code> показывает новые поля отдельно, чтобы не заставлять тебя заново копировать весь planner.</blockquote><p>Сначала запусти тесты красными, затем реализуй:</p><ul><li><code>CapabilitySpec</code> с точным name, <code>auto_execute</code>/<code>approval_required</code>, validator, risk reason, approval permission и сроком действия (<code>approval_ttl</code>, TTL);</li><li><code>ApprovalRequest</code> для точного Action и <code>ApprovalDecision</code> из trusted approver context;</li><li><code>ApprovalGateState</code>, который сериализуется внутрь checkpoint 7.2;</li><li><code>prepare_action(...)</code>: envelope → registry → validation → auto execute либо pause без executor call;</li><li><code>decide_approval(...)</code>: проверить request, permission, reason, expiry и fingerprint; записать approve/reject без исполнения;</li><li><code>resume_approved(...)</code>: повторно проверить contract, сохранить <code>executing</code>, вызвать executor 7.1 и сделать request одноразовым;</li><li><code>JsonCheckpointStore</code> с записью временного JSON и атомарной заменой готового файла;</li><li>безопасные Observations для unknown capability, invalid arguments, reject, expired и stale approval.</li></ul><pre><code>cd ai-native-work/course-work/phase-7/7.3-approval-boundary
+pytest code -q
+python code/guardrails.py</code></pre><p><strong>Готово, когда двенадцать поведенческих сценариев доказывают:</strong></p><ul><li>явно auto-execute capability проходит без approval;</li><li>рискованная capability создаёт checkpoint и не вызывает executor;</li><li>другой process загружает request, записывает approve и продолжает точный action;</li><li>consumed approval нельзя применить второй раз;</li><li>reject становится Observation без side effect;</li><li>invalid arguments блокируются до запроса человеку;</li><li>unknown и неклассифицированная capability работают fail closed;</li><li>approver без нужного permission не может изменить pending request;</li><li>просроченный request не исполняется;</li><li>изменение arguments делает approval stale;</li><li>approve не отменяет server-side authorization;</li><li>checkpoint со статусом <code>executing</code> требует reconciliation, а не replay.</li></ul><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, находятся тесты-ТЗ, reference-код и шаблон approval-control record. Сначала объясни ожидаемый call count для каждого failure path, затем запускай тест: главный инвариант урока наблюдается не по тексту ошибки, а по отсутствию executor call.</p><h3>Самостоятельный перенос из 6.5 и 7.2</h3><p>Если в досье 6.5 есть <strong>реальное</strong> действие с внешним эффектом, перенеси его exact capability name, public arguments, object boundary и <code>approval_required</code>. Свяжи request с соответствующим PlanStep из 7.2. Не передавай в модель approver identity, permissions или approval decision.</p><p>Если твоя личная capability только читает данные и дополнительный approval ей не нужен, не придумывай декоративный production write. Используй локальную fixture <code>publish_release</code> для механики, а в record честно напиши, что реальная интеграция пока неприменима. Отсутствие лишнего approval лучше искусственного контроля ради галочки.</p><p>После подключения повтори три доказательства на настоящем transport: call не дошёл до server до approve; после approve server снова применил allow/deny; audit не содержит secrets и полных чувствительных arguments.</p><h2>USE IT</h2><p>У провайдеров названия различаются, но инженерный переход тот же.</p><p><strong>OpenAI Agents SDK.</strong> На tool задаётся <code>needs_approval</code>; вызов появляется в <code>RunResult.interruptions</code> как <code>ToolApprovalItem</code>, результат превращается в сериализуемый <code>RunState</code>, а приложение вызывает <code>state.approve(...)</code> или <code>state.reject(...)</code> и продолжает через <code>Runner.run(agent, state)</code>. Официальный пример отдельно показывает сохранение state на диск и загрузку в другом процессе: <a href="https://openai.github.io/openai-agents-python/human_in_the_loop/" target="_blank" rel="noopener">Human-in-the-loop</a>.</p><p>Не смешивай этот механизм с <a href="https://openai.github.io/openai-agents-python/guardrails/" target="_blank" rel="noopener">OpenAI guardrails</a>: input/output/tool guardrails и tripwires — проверки, способные остановить run при нарушении условия, — а HITL управляет pause/decision/resume конкретного tool call. Оба слоя полезны, но не взаимозаменяемы.</p><p><strong>Claude Agent SDK.</strong> Permission rules и modes решают, какие tools auto-approve, deny или отправлять в <code>canUseTool</code>. Официальный порядок: hooks → deny rules → ask rules → permission mode → allow rules → <code>canUseTool</code>; auto-approved вызов может вообще не попасть в callback. Поэтому approval policy нужно проектировать вместе с режимом permissions, а не надеяться на один обработчик: <a href="https://code.claude.com/docs/en/agent-sdk/permissions" target="_blank" rel="noopener">Configure permissions</a>.</p><p>Нативный provider state не заменяет ваш domain TaskState, а provider approval не заменяет MCP authorization. Сохрани явную связь между provider call ID, своим <code>action_id</code>, approval request и server audit event.</p><h3>Как использовать ИИ: 4D</h3><ul><li><strong>Delegation:</strong> поручай ИИ черновик dataclass, JSON serialization, UI summary или негативных тестов; выбор risk mode, approver permission и допустимого side effect оставляй владельцу системы.</li><li><strong>Description:</strong> передай exact Action/Observation contract, capability registry, validation rules, trusted approver boundary, TTL, checkpoint statuses и инвариант «executor calls = 0 до approve».</li><li><strong>Discernment:</strong> ищи fail-open списки имён, approval без action ID, изменяемые arguments, identity из model input, повтор consumed request и код, где approve обходит MCP policy.</li><li><strong>Diligence:</strong> получи red → green, проверь JSON checkpoint до и после restart, посчитай executor calls во всех failure paths, повтори server deny после approve и отредактируй audit перед сохранением чувствительных данных.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> approval-control record → <a href="#f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-outputs-approval-control-record-md"><code>outputs/approval-control-record.md</code></a></p><p>Заполни его для одного применимого action: risk classification, validator, точный ApprovalRequest, trusted approver source, approve и reject traces, checkpoint/restart, server-side deny после approve, audit fields и reconciliation для неоднозначного <code>executing</code>.</p><p>В handoff 7.4 передай Observations и audit statuses <code>approval_rejected</code>, <code>approval_expired</code>, <code>approval_stale</code>, <code>forbidden</code> и <code>executing</code>. Следующий урок будет искать повторяющиеся и дрейфующие действия вокруг agent loop; approval boundary должна оставить ему наблюдаемый trace, а не скрыть отказ в exception.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать <code>confirm(action) -&gt; bool</code> полноценным HITL.</strong> Callback внутри одного запущенного процесса не доказывает сохраняемую паузу, restart и продолжение того же state.</li><li><strong>Вести глобальный <code>DANGEROUS</code> по именам.</strong> Новый или переименованный write-tool легко выполнится без approval; каждая доступная capability должна иметь явный режим.</li><li><strong>Спрашивать человека до lookup и validation.</strong> Reviewer не должен подтверждать неизвестный tool или заведомо неверные arguments.</li><li><strong>Подтверждать только имя tool.</strong> Approval относится к action ID, target и exact arguments; любое изменение требует нового request.</li><li><strong>Брать approver из arguments модели.</strong> Identity и permissions приходят только из trusted application context.</li><li><strong>Считать approve заменой authorization.</strong> Между запросом и resume permissions могли измениться; MCP server проверяет policy заново.</li><li><strong>Исполнять action внутри <code>decide_approval</code>.</strong> Решение и execution должны быть разными сохраняемыми переходами, иначе нельзя безопасно передать работу другому process.</li><li><strong>Повторять <code>executing</code> после crash.</strong> Side effect мог уже произойти; сначала reconciliation или idempotency check.</li><li><strong>Логировать полный payload.</strong> Audit должен связывать события, но не размножать secrets, персональные данные и чувствительные arguments.</li><li><strong>Подтверждать всё подряд.</strong> Явно auto-execute действия сохраняют полезность системы; approval добавляется по реальному риску, а не ради внешнего ощущения контроля.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.3"></div><h2>Дополнительное чтение</h2><p>Это факультативные материалы: читать весь список не нужно. Выберите одну ветку по тому, что хотите углубить после урока.</p><p><strong>Реализовать паузу, решение и безопасное продолжение</strong></p><ul><li><a href="https://openai.github.io/openai-agents-python/human_in_the_loop/" target="_blank" rel="noopener">OpenAI Agents SDK — Human-in-the-loop</a> — откройте разделы <strong>How the approval flow works</strong> и <strong>Long-running approvals</strong>: <code>interruptions</code>, сериализация <code>RunState</code>, approve/reject и продолжение в другом процессе.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/interrupts" target="_blank" rel="noopener">LangGraph — Interrupts</a> — прочитайте <strong>Pause using interrupt</strong> и <strong>Rules of interrupts</strong>: durable checkpointer, <code>thread_id</code>, повторный запуск узла и требование идемпотентности побочных эффектов до паузы.</li><li><a href="https://code.claude.com/docs/en/agent-sdk/user-input" target="_blank" rel="noopener">Claude Agent SDK — Handle approvals and user input</a> — разделы <strong>Handle tool approval requests</strong>, <strong>Respond to tool requests</strong> и <strong>Limitations</strong> показывают callback <code>canUseTool</code>, решения approve/edit/reject и ограничения долгого ожидания.</li></ul><p><strong>Спроектировать границу полномочий</strong></p><ul><li><a href="https://code.claude.com/docs/en/agent-sdk/permissions" target="_blank" rel="noopener">Claude Agent SDK — Configure permissions</a> — разделы <strong>How permissions are evaluated</strong>, <strong>Allow and deny rules</strong> и <strong>Permission modes</strong> помогают отделить детерминированную политику от запроса человеку и заметить опасные режимы авторазрешения.</li><li><a href="https://modelcontextprotocol.io/specification/2025-11-25/server/tools#user-interaction-model" target="_blank" rel="noopener">MCP Specification — Tools</a> — сопоставьте <strong>User Interaction Model</strong> и <strong>Security Considerations</strong>: клиент показывает точный вызов и запрашивает подтверждение, а сервер всё равно валидирует вход и права доступа.</li><li><a href="https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/" target="_blank" rel="noopener">MCP — Tool Annotations as Risk Vocabulary</a> — разделы <strong>What Tool Annotations Are</strong>, <strong>What Annotations Can Do</strong> и <strong>What Annotations Can’t Do</strong> объясняют <code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code>, <code>openWorldHint</code> и почему эти подсказки не заменяют enforcement.</li><li><a href="https://genai.owasp.org/llmrisk/llm062025-excessive-agency/" target="_blank" rel="noopener">OWASP — LLM06:2025 Excessive Agency</a> — в <strong>Prevention and Mitigation Strategies</strong> свяжите HITL с минимальными функциями и правами, исполнением в контексте пользователя и повторной серверной авторизацией.</li></ul><p><strong>Сравнить HITL с другими guardrails</strong></p><ul><li><a href="https://openai.github.io/openai-agents-python/guardrails/" target="_blank" rel="noopener">OpenAI Agents SDK — Guardrails</a> — разделы <strong>Tool guardrails</strong> и <strong>Tripwires</strong> показывают синхронную детерминированную проверку вызова; сравните её с сохраняемой паузой на человеческое решение.</li><li><a href="https://docs.nvidia.com/nemo/guardrails/latest/about-nemo-guardrails-library/rail-types" target="_blank" rel="noopener">NVIDIA NeMo Guardrails — Guardrail Types</a> — карта input, retrieval, dialog, execution и output rails помогает выбрать место проверки, не называя любой фильтр HITL.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-code-test-guardrails-py" open data-test="1"><summary><span class="fname">code/test_guardrails.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
 
-TOOLS = {
-    "read": lambda **k: "данные",
-    "delete": lambda **k: "удалено",
-    "send_money": lambda amount, to: f"{amount}-&gt;{to}",
-}
+from guardrails import (
+    Action,
+    ApprovalGateState,
+    ApprovalStateError,
+    ApproverContext,
+    CapabilitySpec,
+    JsonCheckpointStore,
+    Observation,
+    decide_approval,
+    prepare_action,
+    reference_capabilities,
+    reference_executor,
+    resume_approved,
+    validate_release_read,
+)
 
 
-def test_safe_action_runs_without_confirmation():
-    assert run_action({"tool": "read", "args": {}}, TOOLS) == "данные"
+def safe_action():
+    return Action(
+        kind="tool",
+        action_id="decision-1",
+        tool="get_release_decision",
+        arguments={"run_id": "run-ready"},
+    )
 
 
-def test_dangerous_requires_confirmation():
-    assert requires_confirmation("delete")
-    with pytest.raises(GuardrailError):
-        run_action({"tool": "delete", "args": {}}, TOOLS)            # без confirm
-    assert run_action({"tool": "delete", "args": {}}, TOOLS, confirm=lambda a: True) == "удалено"
+def risky_action():
+    return Action(
+        kind="tool",
+        action_id="publish-1",
+        tool="publish_release",
+        arguments={"run_id": "run-ready", "channel": "production"},
+    )
 
 
-def test_denied_confirmation_blocks():
-    with pytest.raises(GuardrailError):
-        run_action({"tool": "delete", "args": {}}, TOOLS, confirm=lambda a: False)
+def reviewer(*permissions):
+    return ApproverContext("reviewer-7", frozenset(permissions))
 
 
-def test_validator_blocks_out_of_bounds():
-    with pytest.raises(GuardrailError):
-        run_action({"tool": "send_money", "args": {"amount": 500, "to": "X"}},
-                   TOOLS, confirm=lambda a: True, validators=[amount_limit(100)])
-    ok = run_action({"tool": "send_money", "args": {"amount": 50, "to": "X"}},
-                    TOOLS, confirm=lambda a: True, validators=[amount_limit(100)])
-    assert ok == "50-&gt;X"
+def recording_executor(calls, implementation=reference_executor):
+    def execute(action):
+        calls.append((action.tool, dict(action.arguments)))
+        return implementation(action)
+
+    return execute
 
 
-def test_unknown_tool_blocked():
-    with pytest.raises(GuardrailError):
-        run_action({"tool": "nope", "args": {}}, TOOLS)
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-code-guardrails-py"><summary><span class="fname">code/guardrails.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Human-in-the-loop и guardrails — Build It для урока 7.3.
+def pause_risky(state, calls, *, now=100, checkpoint=None, capabilities=None):
+    return prepare_action(
+        state,
+        risky_action(),
+        capabilities or reference_capabilities(),
+        recording_executor(calls),
+        now=now,
+        checkpoint=checkpoint,
+    )
 
-Без зависимостей. Между решением агента и действием ставим заслон: опасные
-действия требуют подтверждения человека, а валидаторы проверяют аргументы до
-исполнения. Так автономность не превращается в «удалил прод по галлюцинации».
+
+def approve_pending(state, *, now=120, checkpoint=None, capabilities=None):
+    return decide_approval(
+        state,
+        capabilities or reference_capabilities(),
+        request_id=state.pending_request.request_id,
+        decision="approve",
+        approver=reviewer("release:approve"),
+        reason="quality gate evidence reviewed",
+        now=now,
+        checkpoint=checkpoint,
+    )
+
+
+def test_explicit_safe_capability_executes_without_approval():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+
+    outcome = prepare_action(
+        state,
+        safe_action(),
+        reference_capabilities(),
+        recording_executor(calls),
+        now=100,
+    )
+
+    assert outcome.kind == "executed"
+    assert outcome.observation.ok is True
+    assert state.pending_request is None
+    assert calls == [("get_release_decision", {"run_id": "run-ready"})]
+
+
+def test_risky_capability_pauses_and_checkpoint_contains_exact_request(tmp_path):
+    calls = []
+    store = JsonCheckpointStore(tmp_path / "approval.json")
+    state = ApprovalGateState(task_id="task-1")
+
+    outcome = pause_risky(state, calls, checkpoint=store)
+    loaded = store.load()
+
+    assert outcome.kind == "paused"
+    assert calls == []
+    assert loaded.status == "waiting_approval"
+    assert loaded.pending_request.action.action_id == "publish-1"
+    assert loaded.pending_request.action.arguments == {
+        "run_id": "run-ready",
+        "channel": "production",
+    }
+    assert loaded.pending_request.action_fingerprint
+    assert loaded.audit_log[-1].event == "approval_requested"
+
+
+def test_approved_checkpoint_resumes_exact_action_only_once(tmp_path):
+    calls = []
+    store = JsonCheckpointStore(tmp_path / "approval.json")
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls, checkpoint=store)
+
+    resumed = store.load()
+    assert approve_pending(resumed, checkpoint=store) is None
+    assert calls == []
+
+    approved = store.load()
+    outcome = resume_approved(
+        approved,
+        reference_capabilities(),
+        recording_executor(calls),
+        now=121,
+        checkpoint=store,
+    )
+
+    assert outcome.observation.ok is True
+    assert calls == [
+        ("publish_release", {"channel": "production", "run_id": "run-ready"})
+    ]
+    assert approved.history[-1].status == "consumed"
+    assert approved.pending_request is None
+    with pytest.raises(ApprovalStateError, match="no approved action"):
+        resume_approved(
+            approved,
+            reference_capabilities(),
+            recording_executor(calls),
+            now=122,
+        )
+    assert len(calls) == 1
+
+
+def test_rejection_becomes_observation_without_execution():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls)
+
+    observation = decide_approval(
+        state,
+        reference_capabilities(),
+        request_id=state.pending_request.request_id,
+        decision="reject",
+        approver=reviewer("release:approve"),
+        reason="release window is closed",
+        now=120,
+    )
+
+    assert observation.error_code == "approval_rejected"
+    assert observation.action_id == "publish-1"
+    assert calls == []
+    assert state.status == "running"
+    assert state.history[-1].status == "rejected"
+
+
+def test_invalid_arguments_are_blocked_before_approval_or_execution():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    invalid = Action(
+        kind="tool",
+        action_id="publish-invalid",
+        tool="publish_release",
+        arguments={"run_id": 42, "channel": "production"},
+    )
+
+    outcome = prepare_action(
+        state,
+        invalid,
+        reference_capabilities(),
+        recording_executor(calls),
+        now=100,
+    )
+
+    assert outcome.kind == "blocked"
+    assert outcome.observation.error_code == "invalid_arguments"
+    assert state.pending_request is None
+    assert calls == []
+
+
+def test_unknown_capability_fails_closed_before_execution():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    unknown = Action(
+        kind="tool",
+        action_id="mystery-1",
+        tool="new_write_tool",
+        arguments={},
+    )
+
+    outcome = prepare_action(
+        state,
+        unknown,
+        reference_capabilities(),
+        recording_executor(calls),
+        now=100,
+    )
+
+    assert outcome.observation.error_code == "unknown_capability"
+    assert calls == []
+
+
+def test_capability_without_valid_classification_fails_closed():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    capabilities = {
+        "get_release_decision": CapabilitySpec(
+            name="get_release_decision",
+            approval_mode="maybe",
+            validator=validate_release_read,
+        )
+    }
+
+    outcome = prepare_action(
+        state,
+        safe_action(),
+        capabilities,
+        recording_executor(calls),
+        now=100,
+    )
+
+    assert outcome.observation.error_code == "capability_not_classified"
+    assert calls == []
+
+
+def test_unauthorized_reviewer_cannot_approve():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls)
+
+    with pytest.raises(ApprovalStateError, match="lacks required permission"):
+        decide_approval(
+            state,
+            reference_capabilities(),
+            request_id=state.pending_request.request_id,
+            decision="approve",
+            approver=reviewer("release:read"),
+            reason="looks fine",
+            now=120,
+        )
+
+    assert state.status == "waiting_approval"
+    assert state.pending_request.status == "pending"
+    assert calls == []
+
+
+def test_expired_request_cannot_execute():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls, now=100)
+
+    observation = decide_approval(
+        state,
+        reference_capabilities(),
+        request_id=state.pending_request.request_id,
+        decision="approve",
+        approver=reviewer("release:approve"),
+        reason="late review",
+        now=1001,
+    )
+
+    assert observation.error_code == "approval_expired"
+    assert state.history[-1].status == "expired"
+    assert calls == []
+
+
+def test_changed_arguments_invalidate_existing_approval():
+    calls = []
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls)
+    approve_pending(state)
+    state.pending_request.action.arguments["channel"] = "staging"
+
+    outcome = resume_approved(
+        state,
+        reference_capabilities(),
+        recording_executor(calls),
+        now=121,
+    )
+
+    assert outcome.kind == "blocked"
+    assert outcome.observation.error_code == "approval_stale"
+    assert state.history[-1].status == "stale"
+    assert calls == []
+
+
+def test_server_authorization_is_still_checked_after_human_approval():
+    calls = []
+
+    def denied_by_server(action):
+        return Observation(
+            action_id=action.action_id,
+            ok=False,
+            error_code="forbidden",
+        )
+
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls)
+    approve_pending(state)
+    outcome = resume_approved(
+        state,
+        reference_capabilities(),
+        recording_executor(calls, denied_by_server),
+        now=121,
+    )
+
+    assert outcome.observation.error_code == "forbidden"
+    assert state.observations[-1].error_code == "forbidden"
+    assert len(calls) == 1
+
+
+def test_executing_checkpoint_requires_reconciliation_before_replay(tmp_path):
+    calls = []
+    store = JsonCheckpointStore(tmp_path / "ambiguous.json")
+    state = ApprovalGateState(task_id="task-1")
+    pause_risky(state, calls)
+    approve_pending(state)
+    state.pending_request.status = "executing"
+    state.status = "executing"
+    store.save(state)
+
+    resumed = store.load()
+    with pytest.raises(ApprovalStateError, match="requires reconciliation"):
+        resume_approved(
+            resumed,
+            reference_capabilities(),
+            recording_executor(calls),
+            now=121,
+        )
+
+    assert calls == []
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-code-guardrails-py"><summary><span class="fname">code/guardrails.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Durable human approval boundary for lesson 7.3.
+
+The module adds an approval sub-state to the Action -&gt; Observation runtime from
+7.1 and the checkpointable task state from 7.2.  A risky tool call is validated,
+stored and paused before the executor is invoked.  A trusted application channel
+can then approve or reject that exact call and resume it in another process.
+
+This layer never replaces authorization: the injected executor still has to call
+the MCP server, which rechecks trusted context and server-side policy.
 """
 
-# Действия с необратимым/значимым эффектом — требуют подтверждения.
-DANGEROUS = {"delete", "send_money", "send_email", "deploy", "drop_table"}
+from dataclasses import asdict, dataclass, field
+from hashlib import sha256
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Callable
 
 
-class GuardrailError(Exception):
-    pass
+@dataclass(frozen=True)
+class Action:
+    """Observable tool decision from the 7.1 runtime contract."""
+
+    kind: str
+    action_id: str | None = None
+    tool: str | None = None
+    arguments: dict[str, object] = field(default_factory=dict)
+    answer: object = None
 
 
-def requires_confirmation(tool):
-    return tool in DANGEROUS
+@dataclass(frozen=True)
+class Observation:
+    """Result returned to the agent loop after execution or a safe refusal."""
+
+    action_id: str
+    ok: bool
+    output: object = None
+    error_code: str | None = None
 
 
-def run_action(action, tools, confirm=None, validators=None):
-    """Исполнить action={tool, args} через заслоны.
-
-    validators: список callable(action)-&gt;(ok, reason). confirm: callable(action)-&gt;bool.
-    """
-    tool = action["tool"]
-    args = action.get("args", {})
-
-    for validate in (validators or []):                 # 1) валидация аргументов
-        ok, reason = validate(action)
-        if not ok:
-            raise GuardrailError(f"валидация не пройдена: {reason}")
-
-    if requires_confirmation(tool):                     # 2) подтверждение человека
-        if confirm is None or not confirm(action):
-            raise GuardrailError(f"действие '{tool}' не подтверждено")
-
-    if tool not in tools:                               # 3) известный инструмент
-        raise GuardrailError(f"неизвестный инструмент: {tool}")
-    return tools[tool](**args)
+Validator = Callable[[dict[str, object]], tuple[bool, str]]
+Executor = Callable[[Action], Observation]
 
 
-def amount_limit(max_amount):
-    """Валидатор: запретить перевод сумм больше лимита."""
-    def check(action):
-        amount = action.get("args", {}).get("amount", 0)
-        if amount &gt; max_amount:
-            return False, f"сумма {amount} &gt; лимита {max_amount}"
-        return True, "ok"
-    return check
+@dataclass(frozen=True)
+class CapabilitySpec:
+    """Application-owned risk metadata bound to one real capability."""
+
+    name: str
+    approval_mode: str  # auto_execute | approval_required
+    validator: Validator
+    risk_reason: str = ""
+    approval_permission: str | None = None
+    approval_ttl: int = 3600
+
+
+@dataclass(frozen=True)
+class ApproverContext:
+    """Trusted reviewer identity supplied by the host, never by tool arguments."""
+
+    actor_id: str
+    permissions: frozenset[str]
+
+
+@dataclass(frozen=True)
+class ApprovalDecision:
+    decision: str  # approve | reject
+    approver_id: str
+    reason: str
+    decided_at: int
+    action_fingerprint: str
+
+
+@dataclass
+class ApprovalRequest:
+    request_id: str
+    action: Action
+    action_fingerprint: str
+    risk_reason: str
+    approval_permission: str
+    created_at: int
+    expires_at: int
+    status: str = "pending"  # pending | approved | rejected | expired | stale | executing | consumed
+    decision: ApprovalDecision | None = None
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    event: str
+    at: int
+    request_id: str | None
+    action_id: str
+    actor_id: str | None
+    reason: str
+
+
+@dataclass
+class ApprovalGateState:
+    """Serializable approval sub-state to embed into TaskState from lesson 7.2."""
+
+    task_id: str
+    status: str = "running"  # running | waiting_approval | ready_to_resume | executing
+    pending_request: ApprovalRequest | None = None
+    history: list[ApprovalRequest] = field(default_factory=list)
+    observations: list[Observation] = field(default_factory=list)
+    audit_log: list[AuditEvent] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class GateOutcome:
+    kind: str  # executed | paused | blocked
+    observation: Observation | None = None
+    request: ApprovalRequest | None = None
+
+
+class ApprovalStateError(Exception):
+    """Approval state cannot be continued safely without operator action."""
+
+
+def validate_release_read(arguments: dict[str, object]) -&gt; tuple[bool, str]:
+    run_id = arguments.get("run_id")
+    if not isinstance(run_id, str) or not run_id.strip():
+        return False, "run_id must be a non-empty string"
+    if set(arguments) != {"run_id"}:
+        return False, "get_release_decision accepts only run_id"
+    return True, "ok"
+
+
+def validate_release_publish(arguments: dict[str, object]) -&gt; tuple[bool, str]:
+    run_id = arguments.get("run_id")
+    channel = arguments.get("channel")
+    if not isinstance(run_id, str) or not run_id.strip():
+        return False, "run_id must be a non-empty string"
+    if channel not in {"staging", "production"}:
+        return False, "channel must be staging or production"
+    if set(arguments) != {"run_id", "channel"}:
+        return False, "publish_release accepts only run_id and channel"
+    return True, "ok"
+
+
+def reference_capabilities() -&gt; dict[str, CapabilitySpec]:
+    """Explicit classification: an unknown or unclassified capability fails closed."""
+
+    return {
+        "get_release_decision": CapabilitySpec(
+            name="get_release_decision",
+            approval_mode="auto_execute",
+            validator=validate_release_read,
+        ),
+        "publish_release": CapabilitySpec(
+            name="publish_release",
+            approval_mode="approval_required",
+            validator=validate_release_publish,
+            risk_reason="changes the externally visible production release",
+            approval_permission="release:approve",
+            approval_ttl=900,
+        ),
+    }
+
+
+def action_fingerprint(action: Action) -&gt; str:
+    """Bind approval to the exact action ID, tool and JSON arguments."""
+
+    payload = {
+        "action_id": action.action_id,
+        "tool": action.tool,
+        "arguments": action.arguments,
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return sha256(encoded).hexdigest()
+
+
+def _copy_action(action: Action) -&gt; Action:
+    arguments = json.loads(
+        json.dumps(action.arguments, ensure_ascii=False, sort_keys=True)
+    )
+    return Action(
+        kind=action.kind,
+        action_id=action.action_id,
+        tool=action.tool,
+        arguments=arguments,
+        answer=action.answer,
+    )
+
+
+def _fingerprint_matches(request: ApprovalRequest) -&gt; bool:
+    try:
+        return action_fingerprint(request.action) == request.action_fingerprint
+    except (TypeError, ValueError):
+        return False
+
+
+def _safe_refusal(
+    state: ApprovalGateState,
+    action_id: str,
+    error_code: str,
+    reason: str,
+    now: int,
+) -&gt; GateOutcome:
+    observation = Observation(action_id=action_id, ok=False, error_code=error_code)
+    state.observations.append(observation)
+    state.audit_log.append(
+        AuditEvent(
+            event="blocked",
+            at=now,
+            request_id=None,
+            action_id=action_id,
+            actor_id=None,
+            reason=reason,
+        )
+    )
+    return GateOutcome(kind="blocked", observation=observation)
+
+
+def _validate_action_envelope(action: Action) -&gt; tuple[bool, str]:
+    if action.kind != "tool":
+        return False, "approval boundary accepts only tool actions"
+    if not isinstance(action.action_id, str) or not action.action_id:
+        return False, "tool action requires a non-empty action_id"
+    if not isinstance(action.tool, str) or not action.tool:
+        return False, "tool action requires a non-empty tool name"
+    if not isinstance(action.arguments, dict):
+        return False, "tool arguments must be an object"
+    try:
+        action_fingerprint(action)
+    except (TypeError, ValueError):
+        return False, "tool arguments must be JSON-serializable"
+    return True, "ok"
+
+
+def _validate_against_spec(
+    action: Action,
+    capabilities: dict[str, CapabilitySpec],
+) -&gt; tuple[CapabilitySpec | None, str]:
+    spec = capabilities.get(action.tool or "")
+    if spec is None or spec.name != action.tool:
+        return None, "unknown capability"
+    if spec.approval_mode not in {"auto_execute", "approval_required"}:
+        return None, "capability has no valid approval classification"
+    if spec.approval_mode == "approval_required":
+        if not spec.approval_permission or spec.approval_ttl &lt;= 0:
+            return None, "approval-required capability has incomplete policy"
+    try:
+        ok, reason = spec.validator(action.arguments)
+    except Exception:
+        return None, "capability validator failed safely"
+    if not ok:
+        return None, reason
+    return spec, "ok"
+
+
+def _checked_execute(action: Action, executor: Executor) -&gt; Observation:
+    observation = executor(action)
+    if not isinstance(observation, Observation):
+        raise ApprovalStateError("executor must return Observation")
+    if observation.action_id != action.action_id:
+        raise ApprovalStateError("executor returned mismatched action_id")
+    return observation
+
+
+def prepare_action(
+    state: ApprovalGateState,
+    action: Action,
+    capabilities: dict[str, CapabilitySpec],
+    executor: Executor,
+    *,
+    now: int,
+    checkpoint: "JsonCheckpointStore | None" = None,
+) -&gt; GateOutcome:
+    """Execute explicitly safe action or persist an interruption before side effect."""
+
+    if state.pending_request is not None or state.status != "running":
+        raise ApprovalStateError("resolve the current approval state before a new action")
+
+    ok, reason = _validate_action_envelope(action)
+    action_id = action.action_id if isinstance(action.action_id, str) else ""
+    if not ok:
+        outcome = _safe_refusal(state, action_id, "invalid_action", reason, now)
+        if checkpoint:
+            checkpoint.save(state)
+        return outcome
+
+    spec, reason = _validate_against_spec(action, capabilities)
+    if spec is None:
+        if reason == "unknown capability":
+            code = "unknown_capability"
+        elif "approval" in reason or "classification" in reason:
+            code = "capability_not_classified"
+        else:
+            code = "invalid_arguments"
+        outcome = _safe_refusal(state, action_id, code, reason, now)
+        if checkpoint:
+            checkpoint.save(state)
+        return outcome
+
+    if spec.approval_mode == "auto_execute":
+        observation = _checked_execute(action, executor)
+        state.observations.append(observation)
+        if checkpoint:
+            checkpoint.save(state)
+        return GateOutcome(kind="executed", observation=observation)
+
+    stored_action = _copy_action(action)
+    fingerprint = action_fingerprint(stored_action)
+    request = ApprovalRequest(
+        request_id=f"approval-{stored_action.action_id}-{fingerprint[:12]}",
+        action=stored_action,
+        action_fingerprint=fingerprint,
+        risk_reason=spec.risk_reason,
+        approval_permission=spec.approval_permission or "",
+        created_at=now,
+        expires_at=now + spec.approval_ttl,
+    )
+    state.pending_request = request
+    state.status = "waiting_approval"
+    state.audit_log.append(
+        AuditEvent(
+            event="approval_requested",
+            at=now,
+            request_id=request.request_id,
+            action_id=stored_action.action_id or "",
+            actor_id=None,
+            reason=spec.risk_reason,
+        )
+    )
+    if checkpoint:
+        checkpoint.save(state)
+    return GateOutcome(kind="paused", request=request)
+
+
+def _archive_without_execution(
+    state: ApprovalGateState,
+    request: ApprovalRequest,
+    *,
+    status: str,
+    error_code: str,
+    event: str,
+    now: int,
+    actor_id: str | None,
+    reason: str,
+    checkpoint: "JsonCheckpointStore | None",
+) -&gt; Observation:
+    request.status = status
+    state.audit_log.append(
+        AuditEvent(
+            event=event,
+            at=now,
+            request_id=request.request_id,
+            action_id=request.action.action_id or "",
+            actor_id=actor_id,
+            reason=reason,
+        )
+    )
+    observation = Observation(
+        action_id=request.action.action_id or "",
+        ok=False,
+        output={"approval": status, "reason": reason},
+        error_code=error_code,
+    )
+    state.observations.append(observation)
+    state.history.append(request)
+    state.pending_request = None
+    state.status = "running"
+    if checkpoint:
+        checkpoint.save(state)
+    return observation
+
+
+def decide_approval(
+    state: ApprovalGateState,
+    capabilities: dict[str, CapabilitySpec],
+    *,
+    request_id: str,
+    decision: str,
+    approver: ApproverContext,
+    reason: str,
+    now: int,
+    checkpoint: "JsonCheckpointStore | None" = None,
+) -&gt; Observation | None:
+    """Record a trusted approve/reject decision; never execute the capability here."""
+
+    request = state.pending_request
+    if request is None or state.status != "waiting_approval":
+        raise ApprovalStateError("no pending approval request")
+    if request.request_id != request_id:
+        raise ApprovalStateError("approval decision does not match pending request")
+    if not approver.actor_id:
+        raise ApprovalStateError("trusted approver requires actor_id")
+    if request.approval_permission not in approver.permissions:
+        raise ApprovalStateError("approver lacks required permission")
+    if decision not in {"approve", "reject"}:
+        raise ApprovalStateError("decision must be approve or reject")
+    if not isinstance(reason, str) or not reason.strip():
+        raise ApprovalStateError("approval decision requires a non-empty reason")
+
+    if now &gt; request.expires_at:
+        return _archive_without_execution(
+            state,
+            request,
+            status="expired",
+            error_code="approval_expired",
+            event="approval_expired",
+            now=now,
+            actor_id=approver.actor_id,
+            reason="approval request expired before decision",
+            checkpoint=checkpoint,
+        )
+
+    spec = capabilities.get(request.action.tool or "")
+    if (
+        spec is None
+        or spec.approval_mode != "approval_required"
+        or spec.approval_permission != request.approval_permission
+    ):
+        return _archive_without_execution(
+            state,
+            request,
+            status="stale",
+            error_code="approval_stale",
+            event="approval_stale",
+            now=now,
+            actor_id=approver.actor_id,
+            reason="capability approval policy changed",
+            checkpoint=checkpoint,
+        )
+
+    if not _fingerprint_matches(request):
+        return _archive_without_execution(
+            state,
+            request,
+            status="stale",
+            error_code="approval_stale",
+            event="approval_stale",
+            now=now,
+            actor_id=approver.actor_id,
+            reason="action changed after approval request",
+            checkpoint=checkpoint,
+        )
+
+    request.decision = ApprovalDecision(
+        decision=decision,
+        approver_id=approver.actor_id,
+        reason=reason,
+        decided_at=now,
+        action_fingerprint=request.action_fingerprint,
+    )
+    state.audit_log.append(
+        AuditEvent(
+            event=f"approval_{decision}d" if decision == "approve" else "approval_rejected",
+            at=now,
+            request_id=request.request_id,
+            action_id=request.action.action_id or "",
+            actor_id=approver.actor_id,
+            reason=reason,
+        )
+    )
+
+    if decision == "reject":
+        return _archive_without_execution(
+            state,
+            request,
+            status="rejected",
+            error_code="approval_rejected",
+            event="action_not_executed",
+            now=now,
+            actor_id=approver.actor_id,
+            reason=reason,
+            checkpoint=checkpoint,
+        )
+
+    request.status = "approved"
+    state.status = "ready_to_resume"
+    if checkpoint:
+        checkpoint.save(state)
+    return None
+
+
+def resume_approved(
+    state: ApprovalGateState,
+    capabilities: dict[str, CapabilitySpec],
+    executor: Executor,
+    *,
+    now: int,
+    checkpoint: "JsonCheckpointStore | None" = None,
+) -&gt; GateOutcome:
+    """Resume the exact approved call; revalidation and server authorization still apply."""
+
+    request = state.pending_request
+    if state.status == "executing" or (request and request.status == "executing"):
+        raise ApprovalStateError("executing action requires reconciliation before replay")
+    if request is None or state.status != "ready_to_resume":
+        raise ApprovalStateError("no approved action to resume")
+    if request.status != "approved" or request.decision is None:
+        raise ApprovalStateError("pending request has no approval decision")
+    if request.decision.decision != "approve":
+        raise ApprovalStateError("only approved action can resume")
+
+    if now &gt; request.expires_at:
+        observation = _archive_without_execution(
+            state,
+            request,
+            status="expired",
+            error_code="approval_expired",
+            event="approval_expired",
+            now=now,
+            actor_id=request.decision.approver_id,
+            reason="approval expired before execution",
+            checkpoint=checkpoint,
+        )
+        return GateOutcome(kind="blocked", observation=observation)
+
+    if not _fingerprint_matches(request):
+        observation = _archive_without_execution(
+            state,
+            request,
+            status="stale",
+            error_code="approval_stale",
+            event="approval_stale",
+            now=now,
+            actor_id=request.decision.approver_id,
+            reason="approved action was modified",
+            checkpoint=checkpoint,
+        )
+        return GateOutcome(kind="blocked", observation=observation)
+
+    spec, validation_reason = _validate_against_spec(request.action, capabilities)
+    if (
+        spec is None
+        or spec.approval_mode != "approval_required"
+        or spec.approval_permission != request.approval_permission
+    ):
+        observation = _archive_without_execution(
+            state,
+            request,
+            status="stale",
+            error_code="approval_stale",
+            event="approval_stale",
+            now=now,
+            actor_id=request.decision.approver_id,
+            reason=validation_reason,
+            checkpoint=checkpoint,
+        )
+        return GateOutcome(kind="blocked", observation=observation)
+
+    request.status = "executing"
+    state.status = "executing"
+    if checkpoint:
+        checkpoint.save(state)
+
+    observation = _checked_execute(request.action, executor)
+
+    request.status = "consumed"
+    state.audit_log.append(
+        AuditEvent(
+            event="approved_action_executed",
+            at=now,
+            request_id=request.request_id,
+            action_id=request.action.action_id or "",
+            actor_id=request.decision.approver_id,
+            reason=observation.error_code or "executor returned observation",
+        )
+    )
+    state.observations.append(observation)
+    state.history.append(request)
+    state.pending_request = None
+    state.status = "running"
+    if checkpoint:
+        checkpoint.save(state)
+    return GateOutcome(kind="executed", observation=observation)
+
+
+def _decision_from_dict(raw: dict[str, object] | None) -&gt; ApprovalDecision | None:
+    return ApprovalDecision(**raw) if raw else None
+
+
+def _request_from_dict(raw: dict[str, object]) -&gt; ApprovalRequest:
+    return ApprovalRequest(
+        request_id=raw["request_id"],
+        action=Action(**raw["action"]),
+        action_fingerprint=raw["action_fingerprint"],
+        risk_reason=raw["risk_reason"],
+        approval_permission=raw["approval_permission"],
+        created_at=raw["created_at"],
+        expires_at=raw["expires_at"],
+        status=raw["status"],
+        decision=_decision_from_dict(raw.get("decision")),
+    )
+
+
+class JsonCheckpointStore:
+    """Atomically persist the approval sub-state as JSON."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def save(self, state: ApprovalGateState) -&gt; None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_suffix(self.path.suffix + ".tmp")
+        temporary.write_text(
+            json.dumps(asdict(state), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        temporary.replace(self.path)
+
+    def load(self) -&gt; ApprovalGateState:
+        raw = json.loads(self.path.read_text(encoding="utf-8"))
+        pending = raw["pending_request"]
+        return ApprovalGateState(
+            task_id=raw["task_id"],
+            status=raw["status"],
+            pending_request=_request_from_dict(pending) if pending else None,
+            history=[_request_from_dict(item) for item in raw["history"]],
+            observations=[Observation(**item) for item in raw["observations"]],
+            audit_log=[AuditEvent(**item) for item in raw["audit_log"]],
+        )
+
+
+def reference_executor(action: Action) -&gt; Observation:
+    """Offline double of the 7.1 executor/MCP boundary, not a security boundary."""
+
+    if action.tool == "get_release_decision":
+        return Observation(
+            action_id=action.action_id or "",
+            ok=True,
+            output={"decision": "publish", "failed_checks": []},
+        )
+    if action.tool == "publish_release":
+        return Observation(
+            action_id=action.action_id or "",
+            ok=True,
+            output={"published": True, **action.arguments},
+        )
+    return Observation(
+        action_id=action.action_id or "",
+        ok=False,
+        error_code="unknown_tool",
+    )
 
 
 if __name__ == "__main__":
-    tools = {"read": lambda **k: "данные", "send_money": lambda amount, to: f"перевод {amount}→{to}"}
-    print(run_action({"tool": "read", "args": {}}, tools))                      # безопасно
-    # опасное действие с подтверждением и лимитом:
-    print(run_action({"tool": "send_money", "args": {"amount": 50, "to": "Иван"}},
-                     tools, confirm=lambda a: True, validators=[amount_limit(100)]))
-    try:
-        run_action({"tool": "send_money", "args": {"amount": 500, "to": "X"}},
-                   tools, confirm=lambda a: True, validators=[amount_limit(100)])
-    except GuardrailError as e:
-        print("Заблокировано:", e)
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-outputs-guardrails-template-md" open><summary><span class="fname">outputs/guardrails-template.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: шаблон guardrails для агента
+    capabilities = reference_capabilities()
+    action = Action(
+        kind="tool",
+        action_id="publish-1",
+        tool="publish_release",
+        arguments={"run_id": "run-ready", "channel": "production"},
+    )
 
-Заслоны между решением агента и действием. Код — [`code/guardrails.py`](../code/guardrails.py).
+    calls: list[str] = []
 
-## Уровни защиты и их владельцы
+    def recording_executor(candidate: Action) -&gt; Observation:
+        calls.append(candidate.action_id or "")
+        return reference_executor(candidate)
 
+    with TemporaryDirectory() as directory:
+        store = JsonCheckpointStore(Path(directory) / "approval.json")
+        state = ApprovalGateState(task_id="release-task")
+        paused = prepare_action(
+            state,
+            action,
+            capabilities,
+            recording_executor,
+            now=100,
+            checkpoint=store,
+        )
+        print("paused:", paused.request.request_id, "executor calls:", calls)
+
+        resumed = store.load()  # another process can load the same state
+        decide_approval(
+            resumed,
+            capabilities,
+            request_id=resumed.pending_request.request_id,
+            decision="approve",
+            approver=ApproverContext("reviewer-7", frozenset({"release:approve"})),
+            reason="quality gate evidence reviewed",
+            now=120,
+            checkpoint=store,
+        )
+        outcome = resume_approved(
+            store.load(),
+            capabilities,
+            recording_executor,
+            now=121,
+            checkpoint=store,
+        )
+        print("result:", outcome.observation.output, "executor calls:", calls)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-03-human-in-the-loop-guardrails-outputs-approval-control-record-md" open><summary><span class="fname">outputs/approval-control-record.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт 7.3 · Approval-control record
+
+Этот record доказывает не наличие кнопки «Approve», а границу исполнения: один exact
+action остановлен до side effect, решение получено из trusted channel, state пережил
+restart, а resume не изменил и не повторил вызов. Не сохраняй secrets, персональные
+данные и полные чувствительные arguments — используй безопасные object references и
+fingerprint.
+
+## 1. Handoff из 6.5 и 7.2
+
+| Поле | Reference | Мой перенос |
+|---|---|---|
+| Task / goal | Подготовить и опубликовать готовый release | ... |
+| PlanStep ID | `publish-release` | ... |
+| Capability | `publish_release` | ... |
+| Domain object | `run-ready` | ... |
+| Server-side permission | `release:publish` | ... |
+| Почему authorization недостаточно | Нужно отдельное согласие на production window | ... |
+| Approval mode | `approval_required` | ... |
+| Реальная интеграция или fixture | Безопасная offline fixture | ... |
+
+Если в личном server нет применимого высокорискового действия, зафиксируй
+`неприменимо` и используй fixture только для механики. Не добавляй декоративный write-tool.
+
+## 2. Явная классификация capability
+
+| Exact capability | Arguments contract | Mode | Validator | Risk reason / почему auto |
+|---|---|---|---|---|
+| `get_release_decision` | `{run_id: non-empty string}` | auto_execute | exact fields + types | Read не требует дополнительного approval в этой fixture |
+| `publish_release` | `{run_id, channel}` | approval_required | exact fields; channel allowlist | Меняет внешний production state |
+| Моя capability | ... | ... | ... | ... |
+
+**Поведение для отсутствующей или неклассифицированной capability:** block / ...
+
+**Почему глобальный список `DANGEROUS` не является source of truth:** ...
+
+## 3. Exact ApprovalRequest
+
+| Поле | Redacted value | Откуда пришло / кто контролирует |
+|---|---|---|
+| `request_id` | ... | Host |
+| `action_id` | ... | Agent runtime 7.1 |
+| Tool | ... | Capability registry |
+| Safe object reference | ... | Model proposal после validation |
+| Arguments summary | ... | Host UI; без secrets |
+| `action_fingerprint` | ... | Canonical action ID + tool + arguments |
+| `risk_reason` | ... | Application-owned CapabilitySpec |
+| `approval_permission` | ... | Application policy |
+| `created_at` / `expires_at` | ... | Trusted clock |
+| Initial status | waiting_approval | Approval state machine |
+
+**Что именно увидел reviewer перед решением:** ...
+
+**Как доказано, что model-controlled arguments не назначают approver identity/scopes:** ...
+
+## 4. Validation до human attention
+
+| Scenario | Expected Observation / state | Approval request created? | Executor calls | Evidence |
+|---|---|---:|---:|---|
+| Invalid envelope | `invalid_action` | 0 | 0 | ... |
+| Invalid domain arguments | `invalid_arguments` | 0 | 0 | ... |
+| Unknown capability | `unknown_capability` | 0 | 0 | ... |
+| Unclassified capability | `capability_not_classified` | 0 | 0 | ... |
+| Valid approval-required action | waiting_approval | 1 | 0 | ... |
+
+Главный вывод: ...
+
+## 5. Pause и checkpoint
+
+```text
+prepare_action
+  validation: passed
+  approval request: persisted
+  task status: waiting_approval
+  executor calls: 0
+
+process stops
+
+another process
+  load checkpoint
+  same request_id/action_id/fingerprint
+  executor calls: 0
 ```
-HOST / agent runtime
- действие агента
-  1. ВАЛИДАЦИЯ аргументов  → типы, лимиты, разрешённые операции
-  2. ПОДТВЕРЖДЕНИЕ (HITL)  → pause / approve / reject для конкретного риска
-  3. ВЫЗОВ MCP CAPABILITY
-             │
-             ▼
-MCP SERVER
-  4. TRUSTED CONTEXT + АВТОРИЗАЦИЯ action/object  → урок 6.5
-  5. ИСПОЛНЕНИЕ + АУДИТ
+
+**Checkpoint path / store:** ...
+
+**Test, trace или redacted log, доказывающий `executor calls == 0`:** ...
+
+**Какие поля полного TaskState 7.2 восстановлены вместе с approval state:** ...
+
+## 6. Trusted decision
+
+| Поле | Approve scenario | Reject scenario |
+|---|---|---|
+| Trusted approver source | ... | ... |
+| Required permission | ... | ... |
+| Decision | approve | reject |
+| Human reason | ... | ... |
+| Fingerprint совпал | да / evidence | да / evidence |
+| Request не просрочен | да / evidence | да / evidence |
+| Executor calls сразу после decision | 0 | 0 |
+
+**Unauthorized reviewer scenario и неизменившийся pending state:** ...
+
+## 7. Resume и Observation
+
+### Approve path
+
+```text
+ready_to_resume
+→ revalidate exact action
+→ checkpoint executing
+→ executor 7.1
+→ MCP server authorization 6.5
+→ Observation(action_id=...)
+→ request consumed
 ```
 
-Approval в host не выдаёт право и не заменяет policy: после `approve` MCP server всё
-равно должен отклонить caller без permission или объект вне разрешённой границы.
+**Executor call count:** ...
 
-## Какие действия опасны (требуют подтверждения)
+**Observation и correlation evidence:** ...
 
-`delete` · `send_money` · `send_email` · `deploy` · `drop_table` · массовые изменения · всё необратимое или с внешним эффектом.
+**Повторный resume и доказательство отсутствия второго вызова:** ...
 
-## Шаблон
+### Reject path
 
-```python
-from guardrails import run_action, amount_limit
-
-result = run_action(
-    {"tool": "send_money", "args": {"amount": 50, "to": "Иван"}},
-    tools,
-    confirm=ask_human,                 # callable(action)-&gt;bool: пауза на approve/reject
-    validators=[amount_limit(100)],    # проверки до исполнения
-)
+```text
+waiting_approval
+→ reject
+→ Observation(error_code=approval_rejected)
+→ planner может изменить будущий plan
+→ executor calls: 0
 ```
 
-## Правила
+**Reject trace:** ...
 
-- **Безопасные действия — без трения**, опасные — только после approve.
-- **Валидируй до подтверждения**: плохие аргументы не должны доходить до человека.
-- **Дешёвый guardrail-модель** отсекает плохое до дорогого вызова (экономия, Фаза 9).
-- **Подтверждение = пауза, а не новый ход**: сохраняй состояние и продолжай (resume).
-- **Аудит** каждого решения (кто, что, разрешено ли); алерты на отказы.
-- Данные из инструментов недоверенные → возможны prompt-инъекции (Фаза 11).
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+## 8. Binding, expiry и crash safety
+
+| Failure | Safe outcome | Executor calls | Evidence / recovery |
+|---|---|---:|---|
+| Arguments изменены | `approval_stale` | 0 | ... |
+| Request просрочен | `approval_expired` | 0 | ... |
+| Approval уже consumed | replay blocked | 0 новых | ... |
+| Checkpoint остался `executing` | automatic replay blocked | 0 новых | reconciliation / idempotency evidence: ... |
+
+Fingerprint обнаруживает изменение action, но не является цифровой подписью. Как
+защищено само checkpoint storage: ...
+
+## 9. Approval не заменяет authorization
+
+| Human decision | Server policy | Domain side effect | Observation | Evidence |
+|---|---|---|---|---|
+| approve | allow | выполняется один раз | success | ... |
+| approve | deny | не выполняется | `forbidden` | ... |
+| reject | не вызывается | не выполняется | `approval_rejected` | ... |
+
+**Где server повторно получает trusted actor/context после ожидания:** ...
+
+**Почему host не импортирует domain handler в обход MCP:** ...
+
+## 10. Redacted audit chain
+
+| Time | Event | Request/action reference | Actor | Safe reason/outcome |
+|---|---|---|---|---|
+| ... | approval_requested | ... | application | ... |
+| ... | approval_approved / rejected | ... | reviewer ID | ... |
+| ... | approved_action_executed / action_not_executed | ... | application/server | ... |
+
+**Какие данные намеренно не попали в audit:** ...
+
+## 11. Handoff в 7.4
+
+Передай в следующий урок наблюдаемые статусы, а не скрытые exceptions:
+
+- `approval_rejected` → ...
+- `approval_expired` → ...
+- `approval_stale` → ...
+- `forbidden` после approve → ...
+- неоднозначный `executing` → ...
+
+Как 7.4 отличит нормальный новый план от петли повторных approval requests: ...
+
+## 12. Приёмка
+
+- [ ] Capability имеет явный mode; unknown/unclassified работает fail closed.
+- [ ] Envelope и domain arguments проверяются до human approval.
+- [ ] Pending request содержит exact action ID, tool, fingerprint, risk reason и expiry.
+- [ ] Executor не вызывается до approve.
+- [ ] Approver identity/permissions приходят из trusted channel.
+- [ ] Approve и reject переживают checkpoint/restart.
+- [ ] Reject возвращается как Observation и не вызывает side effect.
+- [ ] Changed, expired и consumed approval не исполняются.
+- [ ] `executing` без Observation требует reconciliation.
+- [ ] Server authorization повторяется после approve.
+- [ ] Audit связывает события без secrets и sensitive payloads.
+- [ ] Назван применимый handoff в 7.4.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~7 · <strong>DoD:</strong> 12 поведенческих тестов зелёные; risky action сохраняет interruption при <code>executor calls == 0</code>; approve/reject переживают restart; changed/expired/consumed approval не исполняется; server deny сохраняется после human approve; <code>executing</code> требует reconciliation; личный action проходит через runtime/MCP 7.1 и policy 6.5; <code>approval-control-record.md</code> заполнен и содержит handoff в 7.4. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/agent-memory-and-planning/"><small>← 7.2</small>Память и планирование агента</a><a href="../../lessons/where-agents-break/" style="text-align:right"><small>7.4 →</small>Где агенты ломаются</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=84744aaf587f"></script>
-  <script src="../../progress.js?v=84744aaf587f"></script>
-  <script src="../../header.js?v=84744aaf587f"></script>
-  <script src="../../app.js?v=84744aaf587f"></script>
+  <script src="../../data.js?v=fc0606dc4668"></script>
+  <script src="../../progress.js?v=fc0606dc4668"></script>
+  <script src="../../header.js?v=fc0606dc4668"></script>
+  <script src="../../app.js?v=fc0606dc4668"></script>
 </body>
 </html>
