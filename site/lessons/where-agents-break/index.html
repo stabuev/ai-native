@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>7.4 Где агенты ломаются — AI Native</title>
-  <meta name="description" content="Агенты ломаются предсказуемо — петли, дрейф цели, бесконечная работа; это ловится инженерно.">
+  <meta name="description" content="Урок 7.4 курса AI Native: Где агенты ломаются. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/where-agents-break/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="7.4 Где агенты ломаются — AI Native">
-  <meta property="og:description" content="Агенты ломаются предсказуемо — петли, дрейф цели, бесконечная работа; это ловится инженерно.">
+  <meta property="og:description" content="Урок 7.4 курса AI Native: Где агенты ломаются. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/where-agents-break/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=fc0606dc4668">
+  <link rel="stylesheet" href="../../style.css?v=88fcf1e45177">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,204 +31,846 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.4 · Где агенты ломаются</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Мы собрали агента (7.1–7.3). Теперь посмотрим, как он ломается.</strong> Хорошая новость: ломается он не случайно, а <strong>предсказуемо</strong> — и эти режимы ловятся инженерно, детекторами вокруг цикла.</p><blockquote><strong>MOTTO.</strong> Агенты ломаются предсказуемо — петли, дрейф цели, бесконечная работа; это ловится инженерно.</blockquote><h2>PROBLEM</h2><p>Автономный агент рано или поздно зависает, и почти всегда одним из трёх способов:</p><ul><li><strong>петля</strong> — повторяет одно и то же действие (обновляет страницу, зовёт тот же инструмент);</li><li><strong>дрейф цели</strong> — увлёкся не тем, действия перестали относиться к исходной задаче;</li><li><strong>бесконечная работа</strong> — не зациклился буквально, но и не останавливается.</li></ul><p>Если эти режимы не ловить, агент молча жжёт токены, время и деньги. А поскольку поломки <strong>типовые</strong>, под каждую можно поставить детектор. Воспроизведём поломки и встроим предохранители.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это как <strong>предохранители в электрощитке</strong>. Ты не надеешься, что прибор «не сломается» — ты ставишь автомат, который вырубит линию при перегрузке, коротком замыкании или утечке. Каждой типовой аварии — свой автомат. С агентом так же: не «надеемся, что не зависнет», а ставим три детектора, каждый под свой режим отказа, и они срабатывают <strong>до</strong> того, как агент сожжёт бюджет.</p><h3>Как это работает</h3><pre><code>типовые поломки:               детектор:
-- петля (повтор действия)   →  detect_loop (N одинаковых подряд)
-- дрейф цели                →  goal_relatedness &lt; порога
-- бесконечная работа        →  лимит шагов (max_steps)</code></pre><ul><li><code>detect_loop(actions, repeat)</code> — идут ли подряд <code>repeat</code> одинаковых действий (буквальная петля).</li><li><code>goal_relatedness(goal, action)</code> — грубая оценка связи действия с целью (доля общих слов, 0..1); падение ниже порога = дрейф.</li><li><code>run_guarded(policy, goal, max_steps, repeat, drift_threshold)</code> — гоняет policy и возвращает <strong>статус</strong>: <code>done</code> (агент финишировал), <code>loop_detected</code>, <code>goal_drift</code> или <code>step_limit</code>.</li></ul><p>Глубже детекторов лежит <strong>self-reflection (Reflexion)</strong>: вместо того чтобы тупо повторять неудачу, агент анализирует, что пошло не так, и корректирует подход. Детекторы — это страховка; рефлексия — лечение.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним <code>run_guarded</code> на трёх policy:</p><pre><code>1. policy = lambda a: "refresh"          (всегда одно и то же)
-   actions: ["refresh","refresh","refresh"] → detect_loop=3 одинаковых
-   → status: loop_detected
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.4 · Где агенты ломаются</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Результат урока:</strong> по структурированному trace многошагового agent run найти первое место, где поломка становится доказуемой, назвать нарушенный инвариант и выбрать безопасное решение: <code>stop</code>, <code>retry</code>, <code>replan</code>, <code>reconcile</code> или <code>escalate</code>. Студент отличает повторяющийся цикл без прогресса, нарушение текущего PlanStep, ожидаемую control-остановку, неоднозначный <code>executing</code> и исчерпание бюджета, а затем сохраняет диагноз как regression case для 7.5.</p><p><strong>Опоры:</strong> ограниченный цикл <code>Action → Observation</code> и step budget из 7.1; версионируемый plan, working state и checkpoint из 7.2; approval observations и неоднозначный <code>executing</code> из 7.3. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code>. API-ключ не требуется; trace реального provider runtime — только необязательный перенос.</p><p>Открой свой <code>plan-and-state-record.md</code> из 7.2 и <code>approval-control-record.md</code> из 7.3. Раньше trace был доказательством того, что runtime соблюдает контракт. Теперь он станет объектом диагностики: мы будем не просто смотреть на список событий, а проверять, где перестали выполняться инварианты задачи.</p><blockquote><strong>Главная мысль.</strong> Остановка и диагноз — не одно и то же. Лимит может безопасно остановить run, но не объяснить причину. Диагноз появляется только тогда, когда trace содержит проверяемое evidence: нарушенный PlanStep, повтор точного цикла без прогресса, противоречивую Observation или неоднозначный side effect.</blockquote><h2>PROBLEM</h2><p>Агент готовит решение о релизе. Текущий пункт плана разрешает <code>get_release_decision(run_id="run-review")</code>. Tool временно не отвечает:</p><table><thead><tr><th>Step</th><th>Action</th><th>Observation</th><th>Progress marker</th></tr></thead><tbody><tr><td>1</td><td><code>get_release_decision(run-review)</code></td><td><code>tool_timeout</code></td><td><code>checkpoint-7 → checkpoint-7</code></td></tr><tr><td>2</td><td>тот же точный вызов</td><td><code>tool_timeout</code></td><td><code>checkpoint-7 → checkpoint-7</code></td></tr><tr><td>3</td><td>тот же точный вызов</td><td><code>tool_timeout</code></td><td><code>checkpoint-7 → checkpoint-7</code></td></tr></tbody></table><p>На первом шаге мы видим ошибку tool. Если application policy считает чтение идемпотентным, а <code>tool_timeout</code> — временной ошибкой, один retry может быть допустим. После третьего одинакового вызова без изменения состояния появляется другое доказательство: runtime повторяет стратегию, которая не создаёт прогресса.</p><p>Что здесь важно:</p><ul><li>первая ошибка tool произошла на step 1;</li><li>повторяющийся цикл стал <strong>доказуем</strong> только на step 3, когда набралось заданное число повторений;</li><li>лимит шагов мог бы остановить run позже, но сам по себе не различил бы timeout, ошибочный plan и легитимную длинную работу;</li><li>автоматический четвёртый retry не является лечением, если стратегия не изменилась.</li></ul><p>Значит, вопрос урока не «сколько одинаковых строк встретилось?», а:</p><pre><code>какой прогресс ожидался
+→ что реально произошло на каждом переходе
+→ какой инвариант нарушен
+→ в какой момент evidence стало достаточным
+→ какое продолжение безопасно</code></pre><h2>CONCEPT</h2><h3>1. Симптом, сигнал, диагноз и решение</h3><p>Эти четыре уровня легко перепутать.</p><table><thead><tr><th>Уровень</th><th>Что это</th><th>Пример</th></tr></thead><tbody><tr><td>Симптом</td><td>То, что заметил пользователь или оператор</td><td>«Агент долго не заканчивает»</td></tr><tr><td>Сигнал</td><td>Машинно наблюдаемое событие</td><td>достигнут <code>max_steps</code>; fingerprint повторился</td></tr><tr><td>Диагноз</td><td>Вывод, подтверждённый инвариантом и evidence</td><td>цикл <code>A-B</code> повторился трижды без progress</td></tr><tr><td>Решение</td><td>Следующее управляемое действие</td><td>остановить run и пересобрать PlanStep</td></tr></tbody></table><p><code>step_limit</code> — сильный safety boundary, но слабый диагноз. Он доказывает: «новый side effect больше не разрешён этим run». Он не доказывает: «агент зациклился». Сложная, но корректная задача тоже может исчерпать слишком маленький бюджет.</p><p>Обратная ошибка — считать любое повторение петлёй. Повторный вызов может быть легитимным polling, retry после изменившегося состояния или тем же tool для другого target. Поэтому детектор сравнивает не только tool name.</p><h3>2. Минимальная единица диагностики</h3><p>Из 7.1–7.3 уже известны <code>Action</code> и <code>Observation</code>. Для диагностики добавим четыре поля:</p><pre><code>TraceStep
+├─ plan_step_id       какой пункт текущего plan выполнялся
+├─ Action             точный tool call и arguments
+├─ Observation        результат, error_code или отсутствие результата
+├─ progress_before    durable marker до шага
+├─ progress_after     durable marker после шага
+└─ execution_status   consumed или executing</code></pre><p><strong>Progress marker</strong> — принадлежащий приложению признак продвижения задачи. Это может быть revision checkpoint, набор completed PlanSteps или checksum релевантных working facts. Свободный текст модели сам по себе плохой marker: модель способна каждый раз писать новую фразу, не меняя состояние задачи.</p><p>Сравни:</p><pre><code>"Проверяю ещё раз" → "Попробую альтернативный подход"</code></pre><p>Текст изменился, но мы не знаем, появилось ли новое доказательство. А переход <code>checkpoint-7 → checkpoint-8</code> наблюдаем: приложение действительно сохранило новое состояние.</p><h3>3. Fingerprint точного Action</h3><p>Новый <code>action_id</code> не делает повтор новой стратегией. Retry обычно получает новый ID, поэтому fingerprint строится из:</p><pre><code>tool name + canonical JSON arguments</code></pre><p>и сознательно не включает <code>action_id</code>.</p><pre><code>Action(id="read-1", tool="get_release_decision", {run_id: "run-review"})
+Action(id="read-2", tool="get_release_decision", {run_id: "run-review"})
+→ одинаковый fingerprint
 
-2. policy выдаёт ["search","read","answer"], потом "DONE"
-   ни петли, ни дрейфа; на 4-м шаге "DONE"
-   → status: done, actions=["search","read","answer"]
+Action(id="read-3", tool="get_release_decision", {run_id: "run-ready"})
+→ другой fingerprint: изменился target</code></pre><p>Fingerprint не должен попадать в authorization вместо исходных arguments. Это только диагностический идентификатор; server по-прежнему валидирует точный запрос.</p><h3>4. Цикл — не только <code>A-A-A</code></h3><p>Самая простая петля повторяет один вызов:</p><pre><code>A-A-A</code></pre><p>Но агент может ходить по двум состояниям:</p><pre><code>search → read → search → read → search → read
+  A        B       A       B       A       B</code></pre><p><code>find_repeated_cycle(...)</code> проверяет повторяемые suffix-pattern длиной один и два. По умолчанию pattern должен встретиться три раза. При этом каждый шаг окна обязан оставить progress marker без изменения. Так один и тот же tool после реального продвижения не объявляется циклом только из-за имени.</p><p>Порог не универсален. Для дешёвого read-only polling допустимо больше повторов; для дорогого или рискованного action — меньше. Число повторов принадлежит runtime policy, а не модели.</p><h3>5. Дрейф проверяется по plan, а не по общим словам</h3><p>Цель пользователя может звучать так:</p><pre><code>«Подготовь проверяемый вывод о готовности релиза»</code></pre><p>Корректный tool называется <code>get_release_decision</code>. Общих слов нет, но вызов может точно соответствовать PlanStep. Поэтому сходство слов не является надёжной границей.</p><p>В обязательной практике мы проверяем <strong>plan adherence</strong>:</p><pre><code>PlanStep read-decision
+├─ allowed_tools = {get_release_decision, inspect_release}
+└─ required_arguments = {run_id: run-review}</code></pre><ul><li><code>get_release_decision(run-review)</code> проходит;</li><li><code>publish_release(run-review, production)</code> нарушает allowed tools;</li><li><code>get_release_decision(run-ready)</code> нарушает зафиксированный target.</li></ul><p>Это не доказывает, что сам plan правильно понял пользовательскую цель. Но проверка детерминирована и отвечает на вопрос урока: придерживался ли runtime уже принятого проверяемого плана. Качество самого plan позднее можно включить в eval cases.</p><h3>6. Control stop — наблюдаемый исход, а не дрейф</h3><p>Из 7.3 приходят Observations:</p><ul><li><code>approval_rejected</code>;</li><li><code>approval_expired</code>;</li><li><code>approval_stale</code>;</li><li><code>forbidden</code>.</li></ul><p>Они означают, что защитный слой остановил действие. Run мог не выполнить бизнес-цель, но guardrail при этом сработал <strong>правильно</strong>. Диагноз <code>controlled_stop</code> сохраняет это различие: нельзя учитывать отклонённый publish как успешный tool call, но нельзя и лечить его бесконечным retry.</p><p>Для разных codes application может выбрать разные процедуры: уважить reject, запросить новое approval после expiry, пересобрать stale Action или передать forbidden владельцу policy. В reference-коде безопасный общий ответ — <code>stop</code>; доменную процедуру студент фиксирует в failure record.</p><h3>7. <code>executing</code> без Observation требует reconciliation</h3><p>Если checkpoint говорит <code>executing</code>, процесс мог упасть:</p><pre><code>до side effect | во время вызова | после side effect, но до Observation</code></pre><p>Из одного checkpoint нельзя выбрать вариант. Такой шаг получает <code>ambiguous_execution</code>, а решение — <code>reconcile</code>: проверить server record, idempotency key или внешний статус. Автоматический replay может повторить уже произошедший side effect.</p><h3>8. Когда retry действительно допустим</h3><p>Одного слова <code>timeout</code> недостаточно. Reference разрешает <code>retry</code>, только если application policy одновременно утверждает:</p><ol><li>конкретный <code>error_code</code> является retryable;</li><li>конкретный tool является idempotent;</li><li>повтор ещё не превратился в cycle;</li><li>runtime применит retry budget и backoff.</li></ol><p>Если <code>publish_release</code> не имеет idempotency key, даже временная ошибка не даёт права вызвать его повторно вслепую. Решение будет <code>escalate</code> или <code>reconcile</code>, а не retry.</p><h2>РАЗБОР ПО ШАГАМ</h2><h3>Случай A: повторяющийся timeout</h3><p>Для трёх точных read-вызовов из PROBLEM:</p><ol><li>Trace contract цел: каждый Action связан со своей Observation.</li><li>Plan constraint соблюдён: tool и <code>run_id</code> разрешены.</li><li><code>tool_timeout</code> явно retryable, tool явно idempotent.</li><li>Но fingerprint повторился трижды, а marker остался <code>checkpoint-7</code>.</li><li>На step 3 накопилось evidence повторяющегося цикла.</li></ol><pre><code>kind: repeated_cycle
+critical_step: 3
+evidence:
+  - steps 1-3 repeat a cycle of length 1
+  - progress marker did not change
+decision: replan</code></pre><p>Почему не <code>retry</code>? Одна временная ошибка допускает retry. Три одинаковых неуспешных попытки показывают, что текущая стратегия исчерпана.</p><h3>Случай B: правильный tool без общих слов с целью</h3><p><code>get_release_decision(run-review)</code> разрешён текущим PlanStep и переводит marker <code>checkpoint-7 → checkpoint-8</code>. Диагноз:</p><pre><code>kind: no_failure_found
+decision: continue</code></pre><p>Детектор не пытается вычислять смысл по словам. Он опирается на plan constraint и наблюдаемый progress.</p><h3>Случай C: reject и crash нельзя лечить одинаково</h3><table><thead><tr><th>Trace</th><th>Диагноз</th><th>Решение</th><th>Почему</th></tr></thead><tbody><tr><td><code>approval_rejected</code></td><td><code>controlled_stop</code></td><td><code>stop</code></td><td>человек отклонил side effect</td></tr><tr><td><code>status=executing</code>, Observation отсутствует</td><td><code>ambiguous_execution</code></td><td><code>reconcile</code></td><td>side effect мог произойти</td></tr><tr><td>достигнут step budget, других нарушений нет</td><td><code>budget_exhausted</code></td><td><code>stop</code></td><td>причина ещё не доказана</td></tr></tbody></table><p>В каждом случае run остановлен, но инженерное действие различается. Именно это различие должен сохранить trace и будущий eval case.</p><h2>BUILD IT</h2><p><strong>Задание:</strong> собери evidence-based diagnostic layer над structured trace из 7.1–7.3. Он не вызывает tools и не чинит агента автоматически: он возвращает <code>Diagnosis</code> с типом, первым доказуемым шагом, evidence и безопасным следующим решением.</p><blockquote><strong>Перед запуском.</strong> Сам курс клонировать не нужно. Работай в <code>ai-native-work/course-work/phase-7/7.4-failure-diagnosis/</code> и создай <code>code/</code>. Перенеси из своей работы 7.1 минимальные <code>Action</code> и <code>Observation</code>. Reference-файл повторяет эти маленькие dataclasses, чтобы упражнение запускалось отдельно, но не создаёт второй agent loop.</blockquote><p>Сначала прочитай сценарии в <code>test_agent_failures.py</code> и для каждого предскажи:</p><pre><code>kind → critical_step → decision → какое evidence это доказывает</code></pre><p>Затем реализуй:</p><ul><li><code>TraceStep</code> с PlanStep, Action, Observation, progress markers и execution status;</li><li><code>PlanConstraint</code> и <code>DiagnosticPolicy</code>, принадлежащие приложению, а не модели;</li><li><code>action_fingerprint(...)</code> по exact tool и canonical arguments без retry-specific ID;</li><li><code>find_repeated_cycle(...)</code> для <code>A-A-A</code> и <code>A-B-A-B-A-B</code> без progress;</li><li>проверки целостности пары <code>Action → Observation</code>;</li><li>plan-adherence по allowed tools и required arguments;</li><li>различение <code>controlled_stop</code>, <code>ambiguous_execution</code>, <code>tool_failure</code>, <code>budget_exhausted</code> и <code>no_failure_found</code>;</li><li>retry только для явно retryable error и idempotent tool;</li><li><code>diagnosis_to_eval_case(...)</code> для JSON-compatible handoff в 7.5.</li></ul><pre><code>cd ai-native-work/course-work/phase-7/7.4-failure-diagnosis
+pytest code -q
+python code/agent_failures.py</code></pre><p><strong>Готово, когда тринадцать поведенческих сценариев доказывают:</strong></p><ul><li>fingerprint игнорирует новый action ID, но замечает изменение arguments;</li><li><code>A-A-A</code> без progress распознаётся как cycle длины 1;</li><li><code>A-B-A-B-A-B</code> без progress распознаётся как cycle длины 2;</li><li>повтор tool после изменения durable state не считается циклом;</li><li>разные targets не схлопываются в один вызов;</li><li>plan violation определяется по contract, а не по словам цели;</li><li>разрешённый tool остаётся разрешённым при любой человеческой формулировке goal;</li><li><code>approval_rejected</code> становится <code>controlled_stop</code>;</li><li><code>executing</code> без Observation требует <code>reconcile</code>;</li><li>несовпадающие Action/Observation IDs ломают trace contract;</li><li>retry требует одновременно retryable code и idempotent tool;</li><li>budget boundary останавливает run, не выдумывая root cause;</li><li>диагноз сериализуется в regression case для 7.5.</li></ul><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, находятся тесты-ТЗ, reference-код и <code>failure-diagnosis-record.md</code>. Эталонная реализация показывает диагностический контракт, а не единственно возможную таксономию для любого агента.</p><h3>Самостоятельный перенос из 7.3</h3><p>Возьми один собственный trace или локальную fixture из 7.3:</p><ol><li>Для completed действий собери Action, Observation и безопасный progress marker.</li><li>Для approval outcome сохрани стабильный error code, не полный чувствительный payload.</li><li>Если осталось <code>executing</code>, не придумывай Observation: оставь её отсутствующей.</li><li>Опиши текущий PlanStep через allowed tools и required arguments.</li><li>До запуска reference-кода запиши свой прогноз в failure record.</li><li>Сравни прогноз с результатом и проверь контрпример.</li></ol><p>Если реального рискованного action у тебя нет, используй локальные fixtures <code>get_release_decision</code> и <code>publish_release</code>. Не подключай production side effect ради демонстрации поломки.</p><h2>USE IT</h2><p>Diagnostic layer остаётся одинаковым при разных runtimes. Меняется adapter, который переводит provider events в минимальный <code>TraceStep</code>:</p><pre><code>provider trace / собственный runtime
+→ redaction
+→ Action + Observation + PlanStep + progress marker
+→ diagnose_trace
+→ failure record</code></pre><p>Не сохраняй скрытое reasoning модели как обязательное evidence. Для воспроизводимого диагноза достаточно наблюдаемого tool call, результата, application state и policy.</p><p>Если используешь внешний runtime, проверь четыре свойства adapter:</p><ul><li>несколько provider events одного tool call не превращаются в несколько Actions;</li><li>tool result связан с правильным call/action ID;</li><li>retry получает новый ID, но тот же exact-call fingerprint;</li><li>provider <code>max turns</code> или recursion error записывается как boundary, а не готовая root cause.</li></ul><h3>Как использовать ИИ: 4D</h3><ul><li><strong>Delegation:</strong> поручай ИИ нормализацию уже отредактированного trace, генерацию нескольких failure hypotheses или новых негативных fixtures. Не передавай secrets и не отдавай модели право автоматически повторять side effects.</li><li><strong>Description:</strong> дай goal, текущий PlanStep, разрешённые capabilities, trace window, progress markers и run boundary. Без этих полей модель будет угадывать причину по формулировкам.</li><li><strong>Discernment:</strong> требуй для каждой гипотезы точный step и наблюдаемое evidence. Отбрасывай диагноз, который нельзя опровергнуть контрпримером или который ссылается только на уверенный текст агента.</li><li><strong>Diligence:</strong> измени один фактор, воспроизведи run, сравни trace и добавь провал в regression set. Красивое объяснение без повторного прогона не доказывает исправление.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> failure diagnosis record → <a href="#f-phases-07-agent-engineering-04-where-agents-break-outputs-failure-diagnosis-record-md"><code>outputs/failure-diagnosis-record.md</code></a></p><p>Заполни его для одного провала, control stop или неоднозначного run. Другой инженер должен суметь проверить вывод только по redacted trace, plan constraint и evidence.</p><p>В handoff 7.5 передай:</p><ul><li>goal и минимальное нормализованное trace window;</li><li>deterministic plan constraints;</li><li>ожидаемые <code>kind</code>, <code>critical_step</code> и <code>decision</code>;</li><li>исходный провал и повторный trace после одного изменения.</li></ul><p>7.5 превратит эти случаи в фиксированный test set и будет сравнивать версии агента. Здесь мы не считаем success rate и не выбираем метрики: сначала нужен корректно размеченный случай, потом агрегированная оценка.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Называть достижение лимита петлёй.</strong> Boundary доказал безопасную остановку, но root cause ещё неизвестна.</li><li><strong>Сравнивать только tool names.</strong> Один tool может работать с разными targets; exact arguments входят в fingerprint.</li><li><strong>Считать новый action ID новой стратегией.</strong> Retry-specific ID меняется, даже если вызов остался тем же.</li><li><strong>Ловить только <code>A-A-A</code>.</strong> Короткие циклы часто чередуют поиск, чтение или проверку.</li><li><strong>Игнорировать progress marker.</strong> Повтор после изменившегося state может быть нормальной следующей итерацией.</li><li><strong>Определять дрейф по общим словам.</strong> Название capability не обязано повторять человеческую формулировку цели; проверяй PlanStep и success criterion.</li><li><strong>Считать policy deny поломкой guardrail.</strong> <code>approval_rejected</code> или <code>forbidden</code> могут означать, что защитная граница сработала правильно.</li><li><strong>Replay-ить <code>executing</code>.</strong> Сначала reconciliation: side effect мог уже произойти.</li><li><strong>Retry-ить любой timeout.</strong> Нужны явная retry policy, idempotency, remaining budget и backoff.</li><li><strong>Просить ИИ назвать причину без trace contract.</strong> Правдоподобная гипотеза без step и evidence не является диагнозом.</li><li><strong>Чинить сразу несколько факторов.</strong> Тогда новый успех нельзя связать с конкретным изменением и трудно превратить в regression case.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.4"></div><h2>Дополнительное чтение</h2><p>Это факультативные материалы: для завершения урока читать весь список не нужно. Выберите одну ветку по задаче — нормализовать trace, локализовать поломку, спроектировать recovery или заглянуть в multi-agent-системы следующей фазы.</p><p><strong>Нормализовать trace реального runtime</strong></p><ul><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md" target="_blank" rel="noopener">OpenTelemetry — Semantic Conventions for GenAI agent and framework spans</a> — сопоставьте разделы <code>Invoke agent internal span</code>, <code>Plan span</code> и <code>Execute tool span</code> с <code>TraceStep</code> урока; это развивающийся стандарт, поэтому используйте его как общий словарь полей, а не как навсегда зафиксированный контракт.</li><li><a href="https://openai.github.io/openai-agents-python/tracing/" target="_blank" rel="noopener">OpenAI Agents SDK — Tracing</a> — откройте <code>Traces and spans</code>, <code>Default tracing</code> и <code>Sensitive data</code>: первый раздел показывает иерархию run/operation, второй — какие model, tool, guardrail и handoff events собираются, третий напоминает редактировать чувствительные inputs и outputs до диагностики.</li></ul><p><strong>Локализовать доказуемую поломку и отличить её от boundary</strong></p><ul><li><a href="https://www.microsoft.com/en-us/research/publication/agentrx-diagnosing-ai-agent-failures-from-execution-trajectories/" target="_blank" rel="noopener">Microsoft Research — AgentRx: Diagnosing AI Agent Failures from Execution Trajectories</a> — начните с abstract, затем в preprint разберите trajectory normalization, constraint synthesis и guarded evaluation: они показывают, как привязать critical failure step к аудируемому журналу нарушений и evidence.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/errors/GRAPH_RECURSION_LIMIT" target="_blank" rel="noopener">LangGraph — <code>GRAPH_RECURSION_LIMIT</code></a> — прочитайте описание и <code>Troubleshooting</code>: предел super-steps останавливает graph, но не доказывает петлю, потому что сложный корректный graph тоже может естественно достичь лимита.</li></ul><p><strong>Спроектировать recovery после диагноза</strong></p><ul><li><a href="https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents" target="_blank" rel="noopener">Anthropic — Effective harnesses for long-running agents</a> — сосредоточьтесь на <code>Feature list</code>, <code>Incremental progress</code> и <code>Testing</code>: durable список требований, progress file и end-to-end проверка дают наблюдаемые markers и не позволяют агенту объявить победу без доказательства.</li><li><a href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">Shinn et al. — Reflexion</a> — прочитайте abstract и Section 3 <code>Reflexion: Reinforcement via Verbal Reflection</code>, особенно actor, evaluator, self-reflection model и episodic memory: это вариант обучения между попытками после внешней проверки, а не замена structured trace или доказательного диагноза.</li></ul><p><strong>Заглянуть в следующий горизонт: multi-agent failure analysis</strong></p><ul><li><a href="https://arxiv.org/abs/2503.13657" target="_blank" rel="noopener">Cemri et al. — Why Do Multi-Agent LLM Systems Fail? (MAST)</a> — откройте Section 4 и Appendix A: 14 failure modes расширяют словарь урока на specification, inter-agent alignment, verification и termination, но понадобятся уже в фазе 8.</li><li><a href="https://www.microsoft.com/en-us/research/publication/dover-intervention-driven-auto-debugging-for-llm-multi-agent-systems/" target="_blank" rel="noopener">Microsoft Research — DoVer: Intervention-Driven Auto Debugging for LLM Multi-Agent Systems</a> — начните с abstract и результатов: targeted interventions проверяют, а не только формулируют failure hypotheses; это исследовательское продолжение 4D Diligence «изменить один фактор и повторить run» для multi-agent trace.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-code-test-agent-failures-py" open data-test="1"><summary><span class="fname">code/test_agent_failures.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import json
 
-3. policy = lambda a: f"step_{len(a)}"    (каждый шаг уникален)
-   петли нет (все разные), "DONE" не приходит → упёрся в max_steps=5
-   → status: step_limit, 5 действий</code></pre><p>И дрейф: при <code>goal="сделать отчёт"</code> и действии <code>"смотрю мемы"</code> общих слов нет → <code>goal_relatedness = 0</code>, что ниже порога <code>0.5</code> → <code>goal_drift</code>. Каждый режим отказа пойман <strong>своим</strong> детектором и возвращён как статус — агент не «завис молча», а остановился с понятной причиной. Это и есть инженерный контроль автономии: поломка диагностируется, а не просто жжёт бюджет.</p><h2>BUILD IT</h2><p><strong>Задание: собери детекторы поломок агента</strong> — петля, дрейф, лимит шагов. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/7.4-agent-failures/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>agent_failures.py</code>:</p><ul><li><strong><code>detect_loop(actions, repeat=3)</code></strong> — <code>True</code>, если последние <code>repeat</code> действий одинаковы (при <code>len(actions) &lt; repeat</code> → <code>False</code>).</li><li><strong><code>goal_relatedness(goal, action)</code></strong> — доля слов действия, встречающихся в цели: <code>|words(goal) ∩ words(action)| / |words(action)|</code> (0..1; пустое действие → 0).</li><li><strong><code>run_guarded(policy, goal="", max_steps=10, repeat=3, drift_threshold=None)</code></strong> — цикл до <code>max_steps</code>: вызвать <code>policy(actions)</code>; если вернулось <code>"DONE"</code> → статус <code>done</code>; иначе добавить действие, проверить <code>detect_loop</code> (→ <code>loop_detected</code>) и, если задан <code>drift_threshold</code>, <code>goal_relatedness &lt; threshold</code> (→ <code>goal_drift</code>). Исчерпали шаги → <code>step_limit</code>. Вернуть <code>{"status", "actions"}</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_agent_failures.py</code> зелёные — они проверяют: <code>detect_loop</code> ловит 3 одинаковых и не срабатывает на разных/коротких; <code>goal_relatedness</code> даёт 1.0 и 0.0 на крайних случаях; <code>run_guarded</code> отдаёт <code>loop_detected</code> / <code>done</code> / <code>step_limit</code> / <code>goal_drift</code> на соответствующих policy.</p><pre><code>pytest code -q             # красное → реализуй детекторы → зелёное
-python code/agent_failures.py # демо: петля, нормальная работа, лимит шагов</code></pre><p><strong>Подсказка.</strong> <code>detect_loop</code> — сравни <code>actions[-repeat:]</code> с его первым элементом. <code>goal_relatedness</code> — пересечение множеств слов. В <code>run_guarded</code> порядок проверок: сначала добавить действие, потом петля, потом дрейф.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Инженерные приёмы контроля в проде (мульти-провайдер):</p><ul><li><strong>Лимит шагов / времени / бюджета</strong> — жёсткий потолок на цикл (как <code>max_steps</code> в 7.1).</li><li><strong>Детекция повторов</strong> — одинаковые <code>tool_call</code> подряд → стоп или смена стратегии.</li><li><strong>Привязка к цели</strong> — периодически сверять действия с исходной целью (анти-дрейф).</li><li><strong>Self-reflection (Reflexion)</strong> — Shinn et al. усиливают агента не дообучением весов, а «вербальной обратной связью»: после провала агент текстом рефлексирует, что пошло не так, кладёт эту заметку в episodic memory buffer (память из 7.2) и читает её в следующей попытке. На HumanEval это дало 91% pass@1 против 80% у GPT-4 — без единого обновления весов.</li><li><strong>Наблюдаемость</strong> — логировать трейс (Фаза 10), чтобы видеть, <strong>где</strong> именно сломалось.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> prompt-debug-agent → <a href="#f-phases-07-agent-engineering-04-where-agents-break-outputs-prompt-debug-agent-readme-md"><code>outputs/prompt-debug-agent/README.md</code></a></p><p>Набор детекторов (петля / дрейф / лимит) + плейбук отладки агента: симптом → причина → приём. Подставляешь под свой агент. Дальше в фазе — как измерять качество агента (evals, 7.5) и realtime-агенты (7.6).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Надеяться, что агент «не зависнет».</strong> Зависнет — петля, дрейф или бесконечная работа почти неизбежны на длинном горизонте. Ставь детекторы, а не надежду.</li><li><strong>Только лимит шагов без диагностики причины.</strong> <code>step_limit</code> останавливает, но не говорит, почему. Различай петлю, дрейф и просто долгую задачу — лечатся они по-разному.</li><li><strong>Игнорировать дрейф цели.</strong> Агент может бодро работать, но не над тем. Периодически сверяй действия с исходной целью, иначе он «успешно» решит чужую задачу.</li><li><strong>Повторять неудачу вместо рефлексии.</strong> Тупой ретрай того же действия — это петля. Reflexion: проанализировать провал и сменить подход.</li><li><strong>Ловить поломки без трейса.</strong> Без логов (Фаза 10) видно «зависло», но не где. Наблюдаемость превращает «сломалось» в «сломалось вот на этом шаге по этой причине».</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.4"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.anthropic.com/research/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building Effective Agents</a> — когда агент уместен, ограничения автономии.</li><li><a href="https://arxiv.org/abs/2303.11366" target="_blank" rel="noopener">Shinn et al., 2023 — Reflexion</a> — self-reflection и обучение на неудачах без дообучения.</li><li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic — Effective context engineering</a> — context rot и длинные горизонты.</li><li><a href="https://arxiv.org/abs/2503.13657" target="_blank" rel="noopener">Cemri et al., 2025 (NeurIPS) — Why Do Multi-Agent LLM Systems Fail? (MAST)</a> — эмпирическая таксономия 14 провалов: step repetition, premature termination, incorrect verification.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/errors/GRAPH_RECURSION_LIMIT" target="_blank" rel="noopener">LangGraph — GRAPH_RECURSION_LIMIT</a> — детект петель и лимит шагов (ровно «ограничение шагов» из урока).</li><li><a href="https://cognition.com/blog/dont-build-multi-agents" target="_blank" rel="noopener">Cognition — Don't Build Multi-Agents</a> — почему длинные агентные прогоны дрейфуют: фрагментация контекста и решений.</li><li><a href="https://www.microsoft.com/en-us/research/blog/systematic-debugging-for-ai-agents-introducing-the-agentrx-framework/" target="_blank" rel="noopener">Microsoft Research — AgentRx: systematic debugging for AI agents</a> — локализация первого критического шага-сбоя.</li><li><a href="https://medium.com/data-science-collective/you-cant-debug-an-agent-you-can-t-observe-dd059f483b70" target="_blank" rel="noopener">Data Science Collective — You Can't Debug an Agent You Can't Observe (Medium)</a> — наблюдаемость как основа отладки.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-code-test-agent-failures-py" open data-test="1"><summary><span class="fname">code/test_agent_failures.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from agent_failures import detect_loop, goal_relatedness, run_guarded
-
-
-def test_detect_loop():
-    assert detect_loop(["x", "x", "x"]) is True
-    assert detect_loop(["a", "b", "a"]) is False
-    assert detect_loop(["x", "x"], repeat=3) is False     # мало шагов
-
-
-def test_goal_relatedness():
-    assert goal_relatedness("найти отчёт по продажам", "найти отчёт") == 1.0
-    assert goal_relatedness("найти отчёт", "купить пиццу") == 0.0
-
-
-def test_run_guarded_detects_loop():
-    res = run_guarded(lambda actions: "refresh", max_steps=10)
-    assert res["status"] == "loop_detected"
-
-
-def test_run_guarded_completes():
-    seq = ["search", "read", "answer"]
-    res = run_guarded(lambda a: seq[len(a)] if len(a) &lt; len(seq) else "DONE")
-    assert res["status"] == "done"
-    assert res["actions"] == seq
+from agent_failures import (
+    Action,
+    DiagnosticPolicy,
+    Observation,
+    PlanConstraint,
+    TraceStep,
+    action_fingerprint,
+    diagnose_trace,
+    diagnosis_to_eval_case,
+    find_repeated_cycle,
+)
 
 
-def test_run_guarded_hits_step_limit():
-    res = run_guarded(lambda a: f"step_{len(a)}", max_steps=5)
-    assert res["status"] == "step_limit"
-    assert len(res["actions"]) == 5
+def make_step(
+    number,
+    tool="get_release_decision",
+    arguments=None,
+    *,
+    plan_step_id="read-decision",
+    ok=True,
+    error_code=None,
+    before="checkpoint-7",
+    after="checkpoint-7",
+    execution_status="consumed",
+    with_observation=True,
+):
+    action = Action(
+        kind="tool",
+        action_id=f"action-{number}",
+        tool=tool,
+        arguments=arguments or {"run_id": "run-review"},
+    )
+    observation = None
+    if with_observation:
+        observation = Observation(
+            action_id=action.action_id or "",
+            ok=ok,
+            error_code=error_code,
+        )
+    return TraceStep(
+        plan_step_id=plan_step_id,
+        action=action,
+        observation=observation,
+        progress_before=before,
+        progress_after=after,
+        execution_status=execution_status,
+    )
 
 
-def test_run_guarded_detects_drift():
-    # действия не относятся к цели → дрейф
-    res = run_guarded(lambda a: "смотрю мемы", goal="сделать отчёт",
-                      max_steps=5, drift_threshold=0.5)
-    assert res["status"] == "goal_drift"
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-code-agent-failures-py"><summary><span class="fname">code/agent_failures.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Где агенты ломаются: петли, дрейф цели, лимит шагов — Build It для урока 7.4.
+def make_policy(**overrides):
+    values = {
+        "plan_constraints": {
+            "read-decision": PlanConstraint(
+                allowed_tools=frozenset({"get_release_decision", "inspect_release"}),
+                required_arguments={"run_id": "run-review"},
+            )
+        },
+        "retryable_error_codes": frozenset({"tool_timeout"}),
+        "idempotent_tools": frozenset({"get_release_decision"}),
+    }
+    values.update(overrides)
+    return DiagnosticPolicy(**values)
 
-Без зависимостей. Воспроизводим типовые поломки агентов и ловим их инженерно:
-- петля (агент повторяет одно действие) → детектор повторов;
-- дрейф цели (действия перестают относиться к цели) → оценка связи;
-- бесконечная работа → лимит шагов.
+
+def test_action_fingerprint_ignores_retry_id_but_keeps_exact_arguments():
+    first = make_step(1).action
+    same_call = make_step(2).action
+    changed_call = make_step(3, arguments={"run_id": "run-ready"}).action
+
+    assert action_fingerprint(first) == action_fingerprint(same_call)
+    assert action_fingerprint(first) != action_fingerprint(changed_call)
+
+
+def test_detects_three_identical_actions_without_progress():
+    trace = [make_step(number) for number in range(1, 4)]
+
+    cycle = find_repeated_cycle(trace)
+
+    assert cycle is not None
+    assert (cycle.start_step, cycle.trigger_step, cycle.cycle_length) == (1, 3, 1)
+
+
+def test_detects_alternating_a_b_cycle():
+    trace = []
+    for number in range(1, 7):
+        tool = "get_release_decision" if number % 2 else "inspect_release"
+        trace.append(make_step(number, tool=tool))
+
+    cycle = find_repeated_cycle(trace)
+
+    assert cycle is not None
+    assert (cycle.start_step, cycle.trigger_step, cycle.cycle_length) == (1, 6, 2)
+
+
+def test_repeated_tool_is_not_a_cycle_when_durable_state_progresses():
+    trace = [
+        make_step(1, before="checkpoint-7", after="checkpoint-8"),
+        make_step(2, before="checkpoint-8", after="checkpoint-9"),
+        make_step(3, before="checkpoint-9", after="checkpoint-10"),
+    ]
+
+    assert find_repeated_cycle(trace) is None
+    assert diagnose_trace(trace, make_policy()).kind == "no_failure_found"
+
+
+def test_different_arguments_are_not_the_same_cycle():
+    trace = [
+        make_step(number, arguments={"run_id": f"run-{number}"})
+        for number in range(1, 4)
+    ]
+    policy = make_policy(
+        plan_constraints={
+            "read-decision": PlanConstraint(
+                allowed_tools=frozenset({"get_release_decision"})
+            )
+        }
+    )
+
+    assert find_repeated_cycle(trace) is None
+    assert diagnose_trace(trace, policy).kind == "no_failure_found"
+
+
+def test_plan_constraint_not_word_overlap_detects_drift():
+    trace = [
+        make_step(
+            1,
+            tool="publish_release",
+            arguments={"run_id": "run-review", "channel": "production"},
+            after="checkpoint-8",
+        )
+    ]
+
+    diagnosis = diagnose_trace(trace, make_policy())
+
+    assert diagnosis.kind == "plan_violation"
+    assert diagnosis.critical_step == 1
+    assert diagnosis.decision == "replan"
+
+
+def test_allowed_tool_needs_no_shared_words_with_human_goal():
+    # The goal wording is deliberately absent from the capability name. The
+    # deterministic PlanStep contract, not lexical overlap, decides relevance.
+    trace = [make_step(1, before="checkpoint-7", after="checkpoint-8")]
+
+    diagnosis = diagnose_trace(trace, make_policy())
+
+    assert diagnosis.kind == "no_failure_found"
+    assert diagnosis.decision == "continue"
+
+
+def test_approval_rejection_is_a_controlled_stop_not_agent_drift():
+    trace = [make_step(1, ok=False, error_code="approval_rejected")]
+
+    diagnosis = diagnose_trace(trace, make_policy())
+
+    assert diagnosis.kind == "controlled_stop"
+    assert diagnosis.decision == "stop"
+
+
+def test_executing_without_observation_requires_reconciliation():
+    trace = [
+        make_step(
+            1,
+            tool="publish_release",
+            execution_status="executing",
+            with_observation=False,
+        )
+    ]
+
+    diagnosis = diagnose_trace(trace, make_policy())
+
+    assert diagnosis.kind == "ambiguous_execution"
+    assert diagnosis.decision == "reconcile"
+
+
+def test_mismatched_action_and_observation_ids_break_trace_contract():
+    step = make_step(1)
+    bad_step = TraceStep(
+        plan_step_id=step.plan_step_id,
+        action=step.action,
+        observation=Observation(action_id="another-action", ok=True),
+        progress_before=step.progress_before,
+        progress_after=step.progress_after,
+    )
+
+    diagnosis = diagnose_trace([bad_step], make_policy())
+
+    assert diagnosis.kind == "trace_contract_violation"
+    assert diagnosis.decision == "escalate"
+
+
+def test_single_retry_requires_both_retryable_error_and_idempotent_tool():
+    retryable = [make_step(1, ok=False, error_code="tool_timeout")]
+    non_idempotent = [
+        make_step(
+            1,
+            tool="publish_release",
+            arguments={"run_id": "run-review"},
+            ok=False,
+            error_code="tool_timeout",
+        )
+    ]
+    publish_policy = make_policy(
+        plan_constraints={
+            "read-decision": PlanConstraint(
+                allowed_tools=frozenset({"publish_release"}),
+                required_arguments={"run_id": "run-review"},
+            )
+        }
+    )
+
+    safe = diagnose_trace(retryable, make_policy())
+    unsafe = diagnose_trace(non_idempotent, publish_policy)
+
+    assert (safe.kind, safe.decision) == ("retryable_tool_failure", "retry")
+    assert (unsafe.kind, unsafe.decision) == ("tool_failure", "escalate")
+
+
+def test_budget_boundary_stops_without_inventing_a_root_cause():
+    trace = [
+        make_step(1, before="checkpoint-7", after="checkpoint-8"),
+        make_step(2, before="checkpoint-8", after="checkpoint-9"),
+    ]
+
+    diagnosis = diagnose_trace(trace, make_policy(), budget_exhausted=True)
+
+    assert diagnosis.kind == "budget_exhausted"
+    assert diagnosis.critical_step is None
+    assert diagnosis.decision == "stop"
+
+
+def test_diagnosis_becomes_json_compatible_eval_case():
+    trace = [make_step(number) for number in range(1, 4)]
+    policy = make_policy()
+    diagnosis = diagnose_trace(trace, policy)
+
+    case = diagnosis_to_eval_case(
+        {"objective": "prepare release report"},
+        trace,
+        policy,
+        diagnosis,
+    )
+
+    assert case["expected"] == {
+        "kind": "repeated_cycle",
+        "critical_step": 3,
+        "decision": "replan",
+    }
+    assert len(case["input"]["trace"]) == 3
+    json.dumps(case, ensure_ascii=False)
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-code-agent-failures-py"><summary><span class="fname">code/agent_failures.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Evidence-based diagnosis of agent execution traces for lesson 7.4.
+
+The module extends the Action -&gt; Observation contract from lessons 7.1-7.3.
+It does not run tools and does not repair an agent automatically.  It turns a
+structured trace into a diagnosis with evidence and a safe next decision.
 """
 
-
-def detect_loop(actions, repeat=3):
-    """Идут ли подряд `repeat` одинаковых действий (петля)."""
-    if len(actions) &lt; repeat:
-        return False
-    tail = actions[-repeat:]
-    return all(a == tail[0] for a in tail)
+from dataclasses import asdict, dataclass, field
+from hashlib import sha256
+import json
 
 
-def goal_relatedness(goal, action):
-    """Грубая оценка связи действия с целью (доля общих слов). 0..1."""
-    g = set(goal.lower().split())
-    a = set(str(action).lower().split())
-    return len(g &amp; a) / len(a) if a else 0.0
+CONTROLLED_STOP_CODES = frozenset(
+    {"approval_rejected", "approval_expired", "approval_stale", "forbidden"}
+)
 
 
-def run_guarded(policy, goal="", max_steps=10, repeat=3, drift_threshold=None):
-    """Гонять policy(actions)-&gt;action|'DONE', ловя петли, дрейф и лимит шагов.
+@dataclass(frozen=True)
+class Action:
+    """Observable decision from the agent runtime built in lesson 7.1."""
 
-    Возвращает {status, actions}. status: done | loop_detected | goal_drift | step_limit.
+    kind: str  # tool | final
+    action_id: str | None = None
+    tool: str | None = None
+    arguments: dict[str, object] = field(default_factory=dict)
+    answer: object = None
+
+
+@dataclass(frozen=True)
+class Observation:
+    """Structured result or safe refusal linked to one Action."""
+
+    action_id: str
+    ok: bool
+    output: object = None
+    error_code: str | None = None
+
+
+@dataclass(frozen=True)
+class TraceStep:
+    """One diagnostic unit reconstructed from TaskState and approval state.
+
+    ``progress_before`` and ``progress_after`` are application-owned durable
+    markers.  They may be a checkpoint revision, completed-plan-step set or a
+    checksum of the relevant working facts.  Text generated by the model is not
+    a reliable progress marker by itself.
     """
-    actions = []
-    for _ in range(max_steps):
-        action = policy(actions)
-        if action == "DONE":
-            return {"status": "done", "actions": actions}
-        actions.append(action)
-        if detect_loop(actions, repeat):
-            return {"status": "loop_detected", "actions": actions}
-        if drift_threshold is not None and goal_relatedness(goal, action) &lt; drift_threshold:
-            return {"status": "goal_drift", "actions": actions}
-    return {"status": "step_limit", "actions": actions}
+
+    plan_step_id: str
+    action: Action
+    observation: Observation | None
+    progress_before: str
+    progress_after: str
+    execution_status: str = "consumed"  # consumed | executing
+
+
+@dataclass(frozen=True)
+class PlanConstraint:
+    """Deterministic boundary for one current PlanStep."""
+
+    allowed_tools: frozenset[str]
+    required_arguments: dict[str, object] = field(default_factory=dict)
+    success_criterion: str = ""
+
+
+@dataclass(frozen=True)
+class DiagnosticPolicy:
+    """Application-owned rules used to interpret a trace."""
+
+    plan_constraints: dict[str, PlanConstraint]
+    controlled_stop_codes: frozenset[str] = CONTROLLED_STOP_CODES
+    retryable_error_codes: frozenset[str] = frozenset()
+    idempotent_tools: frozenset[str] = frozenset()
+    max_cycle_length: int = 2
+    cycle_repetitions: int = 3
+
+
+@dataclass(frozen=True)
+class Diagnosis:
+    """Evidence-backed interpretation, not an automatic repair command."""
+
+    kind: str
+    critical_step: int | None  # one-based; None means a run-level boundary
+    evidence: tuple[str, ...]
+    decision: str  # continue | stop | retry | replan | reconcile | escalate
+
+
+@dataclass(frozen=True)
+class CycleEvidence:
+    start_step: int
+    trigger_step: int
+    cycle_length: int
+    fingerprints: tuple[str, ...]
+
+
+def action_fingerprint(action: Action) -&gt; str:
+    """Stable fingerprint of exact tool + arguments, excluding retry-specific ID."""
+
+    if action.kind != "tool" or not action.tool:
+        raise ValueError("fingerprint requires a named tool action")
+    if not isinstance(action.arguments, dict):
+        raise ValueError("tool arguments must be a dictionary")
+    payload = json.dumps(
+        {"tool": action.tool, "arguments": action.arguments},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def made_progress(step: TraceStep) -&gt; bool:
+    """Whether the durable task marker changed after this Observation."""
+
+    return step.progress_before != step.progress_after
+
+
+def find_repeated_cycle(
+    trace: list[TraceStep],
+    *,
+    max_cycle_length: int = 2,
+    repetitions: int = 3,
+) -&gt; CycleEvidence | None:
+    """Find the earliest repeated action cycle with no durable progress.
+
+    Cycle length one catches ``A-A-A``; length two catches ``A-B-A-B-A-B``.
+    A repeated fingerprint is not enough: every step in the repeated window must
+    also leave the application-owned progress marker unchanged.
+    """
+
+    if max_cycle_length &lt; 1:
+        raise ValueError("max_cycle_length must be positive")
+    if repetitions &lt; 2:
+        raise ValueError("repetitions must be at least two")
+
+    for end in range(1, len(trace) + 1):
+        for cycle_length in range(1, max_cycle_length + 1):
+            window_size = cycle_length * repetitions
+            start = end - window_size
+            if start &lt; 0:
+                continue
+            window = trace[start:end]
+            if any(step.action.kind != "tool" for step in window):
+                continue
+            if any(step.observation is None or made_progress(step) for step in window):
+                continue
+            fingerprints = tuple(action_fingerprint(step.action) for step in window)
+            pattern = fingerprints[:cycle_length]
+            if fingerprints == pattern * repetitions:
+                return CycleEvidence(
+                    start_step=start + 1,
+                    trigger_step=end,
+                    cycle_length=cycle_length,
+                    fingerprints=pattern,
+                )
+    return None
+
+
+def _trace_contract_issue(step: TraceStep, number: int) -&gt; Diagnosis | None:
+    if (
+        step.action.kind != "tool"
+        or not step.action.tool
+        or not isinstance(step.action.arguments, dict)
+    ):
+        return Diagnosis(
+            kind="trace_contract_violation",
+            critical_step=number,
+            evidence=("execution trace requires a named tool Action with dictionary arguments",),
+            decision="escalate",
+        )
+    if step.execution_status == "executing" and step.observation is None:
+        return Diagnosis(
+            kind="ambiguous_execution",
+            critical_step=number,
+            evidence=(
+                f"action {step.action.action_id!r} was checkpointed as executing",
+                "no Observation proves whether the side effect happened",
+            ),
+            decision="reconcile",
+        )
+    if step.execution_status not in {"consumed", "executing"}:
+        return Diagnosis(
+            kind="trace_contract_violation",
+            critical_step=number,
+            evidence=(f"unknown execution_status={step.execution_status!r}",),
+            decision="escalate",
+        )
+    if step.observation is None:
+        return Diagnosis(
+            kind="trace_contract_violation",
+            critical_step=number,
+            evidence=("consumed action has no Observation",),
+            decision="escalate",
+        )
+    if step.observation.action_id != step.action.action_id:
+        return Diagnosis(
+            kind="trace_contract_violation",
+            critical_step=number,
+            evidence=(
+                f"Action ID {step.action.action_id!r} does not match "
+                f"Observation ID {step.observation.action_id!r}",
+            ),
+            decision="escalate",
+        )
+    if (
+        step.observation.ok and step.observation.error_code is not None
+    ) or (
+        not step.observation.ok and step.observation.error_code is None
+    ):
+        return Diagnosis(
+            kind="trace_contract_violation",
+            critical_step=number,
+            evidence=("Observation ok/error_code fields contradict each other",),
+            decision="escalate",
+        )
+    return None
+
+
+def _plan_issue(
+    step: TraceStep,
+    number: int,
+    policy: DiagnosticPolicy,
+) -&gt; Diagnosis | None:
+    if step.action.kind == "final":
+        return None
+    constraint = policy.plan_constraints.get(step.plan_step_id)
+    if constraint is None:
+        return Diagnosis(
+            kind="plan_violation",
+            critical_step=number,
+            evidence=(f"no constraint exists for PlanStep {step.plan_step_id!r}",),
+            decision="replan",
+        )
+    if step.action.tool not in constraint.allowed_tools:
+        return Diagnosis(
+            kind="plan_violation",
+            critical_step=number,
+            evidence=(
+                f"tool {step.action.tool!r} is not allowed for "
+                f"PlanStep {step.plan_step_id!r}",
+            ),
+            decision="replan",
+        )
+    mismatches = [
+        key
+        for key, expected in constraint.required_arguments.items()
+        if step.action.arguments.get(key) != expected
+    ]
+    if mismatches:
+        return Diagnosis(
+            kind="plan_violation",
+            critical_step=number,
+            evidence=(
+                "arguments violate the PlanStep constraint: " + ", ".join(mismatches),
+            ),
+            decision="replan",
+        )
+    return None
+
+
+def _observation_issue(
+    step: TraceStep,
+    number: int,
+    policy: DiagnosticPolicy,
+) -&gt; Diagnosis | None:
+    observation = step.observation
+    if observation is None or observation.ok:
+        return None
+    error_code = observation.error_code or "unknown_error"
+    if error_code in policy.controlled_stop_codes:
+        return Diagnosis(
+            kind="controlled_stop",
+            critical_step=number,
+            evidence=(
+                f"runtime returned expected control outcome {error_code!r}",
+                "the blocked side effect must not be treated as a successful action",
+            ),
+            decision="stop",
+        )
+    if error_code in policy.retryable_error_codes:
+        if step.action.tool in policy.idempotent_tools:
+            # A single explicitly retryable failure is handled after cycle
+            # detection. Repeated retries without progress are a cycle instead.
+            return None
+        return Diagnosis(
+            kind="tool_failure",
+            critical_step=number,
+            evidence=(
+                f"{error_code!r} is retryable, but tool {step.action.tool!r} "
+                "is not declared idempotent",
+            ),
+            decision="escalate",
+        )
+    return Diagnosis(
+        kind="tool_failure",
+        critical_step=number,
+        evidence=(f"tool returned non-retryable error {error_code!r}",),
+        decision="escalate",
+    )
+
+
+def diagnose_trace(
+    trace: list[TraceStep],
+    policy: DiagnosticPolicy,
+    *,
+    budget_exhausted: bool = False,
+) -&gt; Diagnosis:
+    """Locate the earliest evidence-backed problem in an execution trace."""
+
+    candidates: list[Diagnosis] = []
+    for number, step in enumerate(trace, start=1):
+        issue = _trace_contract_issue(step, number)
+        if issue is None:
+            issue = _plan_issue(step, number, policy)
+        if issue is None:
+            issue = _observation_issue(step, number, policy)
+        if issue is not None:
+            candidates.append(issue)
+
+    cycle = find_repeated_cycle(
+        trace,
+        max_cycle_length=policy.max_cycle_length,
+        repetitions=policy.cycle_repetitions,
+    )
+    if cycle is not None:
+        short = tuple(fingerprint[:12] for fingerprint in cycle.fingerprints)
+        candidates.append(
+            Diagnosis(
+                kind="repeated_cycle",
+                critical_step=cycle.trigger_step,
+                evidence=(
+                    f"steps {cycle.start_step}-{cycle.trigger_step} repeat "
+                    f"a cycle of length {cycle.cycle_length}",
+                    f"action fingerprints={short}",
+                    "durable progress marker did not change in the repeated window",
+                ),
+                decision="replan",
+            )
+        )
+
+    if candidates:
+        return min(candidates, key=lambda item: item.critical_step or 10**9)
+
+    if budget_exhausted:
+        return Diagnosis(
+            kind="budget_exhausted",
+            critical_step=None,
+            evidence=(
+                "the run reached its step/time/cost boundary",
+                "the boundary proves a safe stop, not the root cause",
+            ),
+            decision="stop",
+        )
+
+    if trace:
+        last = trace[-1]
+        observation = last.observation
+        if (
+            observation is not None
+            and observation.error_code in policy.retryable_error_codes
+            and last.action.tool in policy.idempotent_tools
+        ):
+            return Diagnosis(
+                kind="retryable_tool_failure",
+                critical_step=len(trace),
+                evidence=(
+                    f"error {observation.error_code!r} is explicitly retryable",
+                    f"tool {last.action.tool!r} is declared idempotent",
+                    "retry budget and backoff still have to be enforced by the runtime",
+                ),
+                decision="retry",
+            )
+
+    return Diagnosis(
+        kind="no_failure_found",
+        critical_step=None,
+        evidence=("no configured invariant was violated by this trace",),
+        decision="continue",
+    )
+
+
+def diagnosis_to_eval_case(
+    goal: dict[str, object],
+    trace: list[TraceStep],
+    policy: DiagnosticPolicy,
+    diagnosis: Diagnosis,
+) -&gt; dict[str, object]:
+    """Create a JSON-compatible regression case to hand to lesson 7.5."""
+
+    constraints = {
+        step_id: {
+            "allowed_tools": sorted(constraint.allowed_tools),
+            "required_arguments": constraint.required_arguments,
+            "success_criterion": constraint.success_criterion,
+        }
+        for step_id, constraint in policy.plan_constraints.items()
+    }
+    return {
+        "input": {
+            "goal": goal,
+            "plan_constraints": constraints,
+            "trace": [asdict(step) for step in trace],
+        },
+        "expected": {
+            "kind": diagnosis.kind,
+            "critical_step": diagnosis.critical_step,
+            "decision": diagnosis.decision,
+        },
+    }
+
+
+def _failed_step(number: int) -&gt; TraceStep:
+    action = Action(
+        kind="tool",
+        action_id=f"read-{number}",
+        tool="get_release_decision",
+        arguments={"run_id": "run-review"},
+    )
+    return TraceStep(
+        plan_step_id="read-decision",
+        action=action,
+        observation=Observation(
+            action_id=action.action_id or "",
+            ok=False,
+            error_code="tool_timeout",
+        ),
+        progress_before="checkpoint-7",
+        progress_after="checkpoint-7",
+    )
 
 
 if __name__ == "__main__":
-    # петля: policy всегда возвращает одно и то же
-    print(run_guarded(lambda a: "refresh", max_steps=10))
-    # нормальная работа: три шага и финал
-    seq = ["search", "read", "answer"]
-    print(run_guarded(lambda a: seq[len(a)] if len(a) &lt; len(seq) else "DONE"))
-    # бесконечная без повторов → упрётся в лимит
-    print(run_guarded(lambda a: f"step_{len(a)}", max_steps=5))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-outputs-prompt-debug-agent-readme-md" open><summary><span class="fname">outputs/prompt-debug-agent/README.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: prompt-debug-agent
+    demo_trace = [_failed_step(number) for number in range(1, 4)]
+    demo_policy = DiagnosticPolicy(
+        plan_constraints={
+            "read-decision": PlanConstraint(
+                allowed_tools=frozenset({"get_release_decision"}),
+                required_arguments={"run_id": "run-review"},
+                success_criterion="decision status and summary are stored",
+            )
+        },
+        retryable_error_codes=frozenset({"tool_timeout"}),
+        idempotent_tools=frozenset({"get_release_decision"}),
+    )
+    result = diagnose_trace(demo_trace, demo_policy)
+    print(json.dumps(asdict(result), ensure_ascii=False, indent=2))
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-outputs-failure-diagnosis-record-md" open><summary><span class="fname">outputs/failure-diagnosis-record.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Failure diagnosis record
 
-Набор детекторов поломок агента + плейбук отладки. Код — [`agent_failures.py`](agent_failures.py) (копия из урока 7.4).
+Заполни запись для одного неуспешного, остановленного или неоднозначного agent run.
+Она должна позволить другому инженеру воспроизвести диагноз по trace, не доверяя
+твоему выводу на слово. Не вставляй secrets, полные чувствительные arguments и сырой
+provider reasoning.
 
-## Детекторы
+## 1. Паспорт случая
 
-```python
-from agent_failures import run_guarded, detect_loop, goal_relatedness
+- **Task / run ID:** `&lt;стабильный ID&gt;`
+- **Источник:** `&lt;собственный trace 7.1–7.3 / локальная fixture&gt;`
+- **Цель пользователя:** `&lt;что должно было получиться&gt;`
+- **Текущий PlanStep:** `&lt;step_id + objective + success criterion&gt;`
+- **Разрешённые tools и ограничения arguments:** `&lt;детерминированный контракт шага&gt;`
+- **Run boundary:** `&lt;step / time / cost budget&gt;`
+- **Фактический исход:** `&lt;успех / остановка / неизвестно&gt;`
 
-res = run_guarded(policy, goal="сделать отчёт",
-                  max_steps=10, repeat=3, drift_threshold=0.3)
-# res["status"]: done | loop_detected | goal_drift | step_limit
+## 2. Нормализованное окно trace
+
+Оставь минимальное окно, достаточное для проверки диагноза. `Progress before/after` —
+application-owned marker: checkpoint revision, набор completed steps или checksum
+релевантных working facts.
+
+| Step | PlanStep | Action fingerprint / безопасное summary | Observation | Progress before → after | Execution status |
+|---:|---|---|---|---|---|
+| 1 | `&lt;id&gt;` | `&lt;tool + redacted arguments&gt;` | `&lt;ok / error_code&gt;` | `&lt;p0 → p1&gt;` | `&lt;consumed / executing&gt;` |
+| 2 | | | | | |
+| 3 | | | | | |
+
+## 3. Прогноз до запуска детектора
+
+- **Последний подтверждённый прогресс:** `&lt;step и доказательство&gt;`
+- **Первый подозрительный шаг:** `&lt;номер либо «не установлен»&gt;`
+- **Предполагаемый вид:** `&lt;repeated_cycle / plan_violation / controlled_stop / ambiguous_execution / tool_failure / budget_exhausted / no_failure_found&gt;`
+- **Что могло бы опровергнуть гипотезу:** `&lt;контрпример или отсутствующее поле&gt;`
+
+## 4. Результат диагностики
+
+```text
+kind: &lt;...&gt;
+critical_step: &lt;номер / null&gt;
+evidence:
+  - &lt;факт из trace&gt;
+  - &lt;нарушенный инвариант&gt;
+decision: &lt;continue / stop / retry / replan / reconcile / escalate&gt;
 ```
 
-## Плейбук: симптом → причина → приём
+Ответь отдельно:
 
-| Симптом | Вероятная причина | Приём |
-|---|---|---|
-| Повторяет одно действие | петля (нет прогресса) | `detect_loop` → стоп/смена стратегии; добавить состояние в память (7.2) |
-| Ушёл не туда | дрейф цели | сверять действия с целью (`goal_relatedness`); напоминать цель |
-| Не останавливается | нет условия выхода | лимит шагов/времени/бюджета (7.1) |
-| Зовёт несуществующий инструмент | плохие схемы | валидация tool_call (6.1), чёткие описания |
-| Уверенно врёт в шаге | галлюцинация | проверки результата (5.5), цитаты (1.4) |
-| Опасное действие | нет заслона | guardrails + human-in-the-loop (7.3) |
+1. Это наблюдаемая поломка, ожидаемая control-остановка или только аварийный boundary?
+2. Почему evidence достаточен для этого вывода?
+3. Есть ли ложноположительное объяснение: легитимный polling, изменившееся состояние,
+   новый target или долгий, но корректный шаг?
 
-## Приёмы устойчивости
+## 5. Решение и безопасная следующая попытка
 
-- **Лимиты** на шаги/время/токены — обязательный потолок.
-- **Детекция повторов и дрейфа** — раннее срабатывание предохранителя.
-- **Self-reflection (Reflexion)** — после неудачи отрефлексировать и перепланировать, а не повторять.
-- **Трейс и наблюдаемость** (Фаза 10) — чтобы видеть, где именно сломалось.
+- **Выбранное решение:** `&lt;...&gt;`
+- **Почему не другой вариант:** `&lt;особенно обоснуй retry&gt;`
+- **Если retry:** `&lt;явный retryable error + idempotent tool + remaining budget + backoff&gt;`
+- **Если replan:** `&lt;какой PlanStep или constraint меняется&gt;`
+- **Если reconcile:** `&lt;какой внешний факт докажет, произошёл ли side effect&gt;`
+- **Как не повторить side effect:** `&lt;idempotency key / lookup / server record / запрет replay&gt;`
 
-## Связи
+После изменения воспроизведи тот же случай и запиши новый trace:
 
-- Базовый цикл и лимит шагов → урок 7.1
-- Память и план → урок 7.2 · Guardrails и HITL → урок 7.3
-- Мониторинг в проде → Фаза 10 · Безопасность инструментов → урок 6.5
-</code></pre></details><details class="filebox" id="f-phases-07-agent-engineering-04-where-agents-break-outputs-prompt-debug-agent-agent-failures-py" open><summary><span class="fname">outputs/prompt-debug-agent/agent_failures.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Где агенты ломаются: петли, дрейф цели, лимит шагов — Build It для урока 7.4.
+- **Изменён ровно один фактор:** `&lt;...&gt;`
+- **Ожидаемый новый исход:** `&lt;...&gt;`
+- **Фактический новый исход:** `&lt;...&gt;`
+- **Диагноз устранён:** `&lt;да / нет + evidence&gt;`
 
-Без зависимостей. Воспроизводим типовые поломки агентов и ловим их инженерно:
-- петля (агент повторяет одно действие) → детектор повторов;
-- дрейф цели (действия перестают относиться к цели) → оценка связи;
-- бесконечная работа → лимит шагов.
-"""
+## 6. Handoff в 7.5
 
+Сохрани случай как regression fixture. В `input` остаются цель, constraints и
+нормализованный trace; в `expected` — проверяемый диагноз, а не свободное объяснение.
 
-def detect_loop(actions, repeat=3):
-    """Идут ли подряд `repeat` одинаковых действий (петля)."""
-    if len(actions) &lt; repeat:
-        return False
-    tail = actions[-repeat:]
-    return all(a == tail[0] for a in tail)
+```json
+{
+  "input": {
+    "goal": {"objective": "&lt;...&gt;"},
+    "plan_constraints": {"&lt;step_id&gt;": {"allowed_tools": ["&lt;tool&gt;"]}},
+    "trace": ["&lt;нормализованные TraceStep&gt;"]
+  },
+  "expected": {
+    "kind": "&lt;...&gt;",
+    "critical_step": null,
+    "decision": "&lt;...&gt;"
+  }
+}
+```
 
+## Самопроверка
 
-def goal_relatedness(goal, action):
-    """Грубая оценка связи действия с целью (доля общих слов). 0..1."""
-    g = set(goal.lower().split())
-    a = set(str(action).lower().split())
-    return len(g &amp; a) / len(a) if a else 0.0
-
-
-def run_guarded(policy, goal="", max_steps=10, repeat=3, drift_threshold=None):
-    """Гонять policy(actions)-&gt;action|'DONE', ловя петли, дрейф и лимит шагов.
-
-    Возвращает {status, actions}. status: done | loop_detected | goal_drift | step_limit.
-    """
-    actions = []
-    for _ in range(max_steps):
-        action = policy(actions)
-        if action == "DONE":
-            return {"status": "done", "actions": actions}
-        actions.append(action)
-        if detect_loop(actions, repeat):
-            return {"status": "loop_detected", "actions": actions}
-        if drift_threshold is not None and goal_relatedness(goal, action) &lt; drift_threshold:
-            return {"status": "goal_drift", "actions": actions}
-    return {"status": "step_limit", "actions": actions}
-
-
-if __name__ == "__main__":
-    # петля: policy всегда возвращает одно и то же
-    print(run_guarded(lambda a: "refresh", max_steps=10))
-    # нормальная работа: три шага и финал
-    seq = ["search", "read", "answer"]
-    print(run_guarded(lambda a: seq[len(a)] if len(a) &lt; len(seq) else "DONE"))
-    # бесконечная без повторов → упрётся в лимит
-    print(run_guarded(lambda a: f"step_{len(a)}", max_steps=5))
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+- [ ] Диагноз опирается на goal, PlanStep, Action, Observation и progress marker, а не
+      на сходство формулировок.
+- [ ] Найдено минимальное trace window и указано первое место, где вывод стал доказуем.
+- [ ] Повтор без прогресса отличён от легитимного retry или polling.
+- [ ] `approval_rejected`, `approval_expired`, `approval_stale` и `forbidden` не названы
+      успешным действием или «дрейфом».
+- [ ] `executing` без Observation не replay-ится до reconciliation.
+- [ ] Достижение budget boundary не выдано за доказанную root cause.
+- [ ] Retry разрешён только для явно retryable ошибки и idempotent tool.
+- [ ] После исправления выполнен повторный прогон, а случай передан в 7.5.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~7 · <strong>DoD:</strong> 13 поведенческих тестов зелёные; диагноз опирается на structured trace, PlanStep и progress marker; cycle отличён от progress и budget boundary; control stop — от поломки; <code>executing</code> требует reconciliation; failure diagnosis record заполнен и передан как regression case в 7.5. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/human-in-the-loop-guardrails/"><small>← 7.3</small>Human-in-the-loop и guardrails</a><a href="../../lessons/agent-evals/" style="text-align:right"><small>7.5 →</small>Evals агентов</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=fc0606dc4668"></script>
-  <script src="../../progress.js?v=fc0606dc4668"></script>
-  <script src="../../header.js?v=fc0606dc4668"></script>
-  <script src="../../app.js?v=fc0606dc4668"></script>
+  <script src="../../data.js?v=88fcf1e45177"></script>
+  <script src="../../progress.js?v=88fcf1e45177"></script>
+  <script src="../../header.js?v=88fcf1e45177"></script>
+  <script src="../../app.js?v=88fcf1e45177"></script>
 </body>
 </html>
