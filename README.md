@@ -6,7 +6,7 @@
 
 - **Формат:** self-paced, без видео. Материалы текстовые и кодовые.
 - **Аудитория:** техническая (нужно уметь хотя бы немного программировать).
-- **Объём:** 13 фаз · 59 уроков · ~234 часа.
+- **Объём:** 13 фаз · 59 уроков · ~247 часов.
 
 ## Конструктор урока
 
@@ -84,7 +84,7 @@ CLAUDE.md                       инструкции проекта для Claud
 | 4 | Скиллы, память и проекты (слой персистентности) | 5 | 20 | Упаковывать способности в SKILL.md, хранить контекст в памяти и собирать рабочие проекты. |
 | 5 | Данные и аналитика | 5 | 20 | Превращать бизнес-вопрос в проверяемый анализ и NL→SQL, проводить ограниченное BI-расследование и выпускать отчёт по решению quality gate. |
 | 6 | Инструменты и протоколы (MCP) | 5 | 19 | Объяснить tool use изнутри и поднять собственный MCP-сервер с контролем доступа. |
-| 7 | Agent Engineering | 6 | 26 | Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails. |
+| 7 | Agent Engineering | 6 | 39 | Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails. |
 | 8 | Мульти-агенты и оркестрация | 4 | 18 | Построить мульти-агентный процесс с оркестратором и передачей контекста. |
 | 9 | Экономика и оркестрация моделей (FinOps) | 4 | 14 | Спроектировать маршрутизацию моделей и посчитать бюджет «до/после». |
 | 10 | Production и интеграция | 4 | 16 | Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости. |
@@ -347,7 +347,7 @@ trusted context, action/object policy, allow/deny evidence и residual risks 6.5
 
 **Результат фазы.** Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.
 
-**Объём.** 6 уроков · ~26 часов
+**Объём.** 6 уроков · ~39 часов
 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
@@ -355,8 +355,8 @@ trusted context, action/object policy, allow/deny evidence и residual risks 6.5
 | 7.2 | Память и планирование агента | Версионируемый план + working state + checkpoint/resume | Model planner и реальная capability без подмены task state историей чата | Plan-and-state record | `phases/07-agent-engineering/02-agent-memory-and-planning` |
 | 7.3 | Human-in-the-loop и guardrails | Durable approval boundary: validate → pause/checkpoint → approve/reject → resume | Provider HITL без подмены MCP authorization | Approval-control record | `phases/07-agent-engineering/03-human-in-the-loop-guardrails` |
 | 7.4 | Где агенты ломаются | Structured trace → evidence-backed diagnosis: cycle, plan violation, controlled stop, ambiguous execution и budget boundary | Перенос собственного/provider trace без подмены application evidence рассуждением модели | Failure diagnosis record + regression case для 7.5 | `phases/07-agent-engineering/04-where-agents-break` |
-| 7.5 | Evals агентов | Offline eval-harness агента на тест-сете + метрики | Online-evals в проде, регрессии | agent-eval skill | `phases/07-agent-engineering/05-agent-evals` |
-| 7.6 | Realtime и голосовые агенты | Турновый streaming-цикл агента (события вход/выход) с нуля | OpenAI Realtime / Gemini Live: голос и низкая задержка | Голосовой/realtime агент-демо | `phases/07-agent-engineering/06-realtime-voice-agents` |
+| 7.5 | Evals агентов | Парный offline eval: outcome, trajectory, safety, repeated trials и release gate | Adapter реального runtime без смешения runner failure и качества; граница с online evals | Переносимый agent-eval skill + release report | `phases/07-agent-engineering/05-agent-evals` |
+| 7.6 | Realtime и голосовые агенты | Event-driven turn controller: IDs, barge-in, late-chunk suppression, TTFA и cancel latency | Speech-to-speech vs chained; adapters OpenAI/Gemini, WebRTC/WebSocket и client secret | Provider-neutral realtime turn controller + eval-report | `phases/07-agent-engineering/06-realtime-voice-agents` |
 
 **Домашнее задание.** Поставить агенту реальную многошаговую задачу с human-in-the-loop и довести до результата.
 

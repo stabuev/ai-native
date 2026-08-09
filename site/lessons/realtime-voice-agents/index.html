@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>7.6 Realtime и голосовые агенты — AI Native</title>
-  <meta name="description" content="Голосовой агент — это поток и право перебить: ответ идёт по чанкам, пользователь может вмешаться.">
+  <meta name="description" content="Урок 7.6 курса AI Native: Realtime и голосовые агенты. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/realtime-voice-agents/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="7.6 Realtime и голосовые агенты — AI Native">
-  <meta property="og:description" content="Голосовой агент — это поток и право перебить: ответ идёт по чанкам, пользователь может вмешаться.">
+  <meta property="og:description" content="Урок 7.6 курса AI Native: Realtime и голосовые агенты. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/realtime-voice-agents/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=88fcf1e45177">
+  <link rel="stylesheet" href="../../style.css?v=b3a103e958b5">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,144 +31,1087 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.6 · Realtime и голосовые агенты</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ Realtime/Live (OpenAI/Gemini). BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Это финал Фазы 7 — агент, который говорит.</strong> Текстовый агент отвечает «целиком», голосовой устроен иначе: он стримит ответ и его можно перебить. Разберём, что меняется в цикле, когда агент выходит в реальное время.</p><blockquote><strong>MOTTO.</strong> Голосовой агент — это поток и право перебить: ответ идёт по чанкам, пользователь может вмешаться.</blockquote><h2>PROBLEM</h2><p>В чате агент думает, потом выдаёт ответ блоком — задержка в пару секунд незаметна. В голосе так нельзя: пауза в две секунды звучит как «агент завис», а ответ, который нельзя перебить, ощущается как глухой автоответчик, не дающий вставить слово.</p><p>Голосовой агент меняет две вещи в цикле: ответ идёт <strong>потоком</strong> (по аудио-чанкам, чтобы начать говорить как можно раньше — метрика <strong>TTFT</strong>, время до первого токена), и пользователь может <strong>перебить</strong> (barge-in) — тогда текущий ответ надо <strong>оборвать</strong> и слушать. Смоделируем этот турновый цикл, чтобы понять управление «кто сейчас говорит».</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Разница как между <strong>письмом и живым разговором</strong>. В переписке ты дочитываешь сообщение целиком. В разговоре собеседник начинает отвечать сразу (не ждёт, пока сформулирует всё), и ты можешь его перебить на полуслове — он замолкает и слушает. Голосовой агент должен вести себя как живой собеседник: говорить сразу и уметь замолчать, когда заговорили с ним.</p><p>Отсюда две новые механики поверх цикла 7.1: <strong>стриминг вывода</strong> (начать отвечать рано) и <strong>прерываемость</strong> (бросить текущий ответ на barge-in). Сердце realtime — управление турами, кто держит слово.</p><h3>Как это работает</h3><pre><code>аудио пользователя ──► VAD (детект речи) ──► агент
-                                              │ стримит ответ по токенам/чанкам
-       barge-in (пользователь заговорил) ──► отменить текущий ответ
-                                              │
-                              TTFT — ключевая метрика (время до 1-го токена)</code></pre><ul><li><code>StreamingAgent.respond(tokens, interrupt_after)</code> — «произносит» ответ потоком, токен за токеном; если <code>interrupt_after=N</code> (пользователь перебил после N токенов) — обрывает турн, ставит состояние <code>interrupted</code> и возвращает только сказанную часть.</li><li>состояния турна: <code>idle</code> (молчит) → <code>speaking</code> (говорит) → <code>idle</code> (договорил) или <code>interrupted</code> (перебили).</li><li><code>first_token_latency(timeline)</code> — TTFT, время до первого токена: в голосе важнее средней скорости, потому что определяет, как быстро агент «отзовётся».</li></ul><p>В проде роль «пользователь заговорил» играет <strong>VAD</strong> (voice activity detection), а стрим идёт по WebSocket/WebRTC. Но логика турна — та же, что в нашей модели.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним два турна <code>StreamingAgent</code>:</p><pre><code>1. respond(["при","вет","как","дела"])              без перебивания
-   state: speaking → токены идут по одному → дошли до конца
-   → said = ["при","вет","как","дела"];  state = idle
-   transcript += {said:[...], interrupted: False}
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 7.6 · Realtime и голосовые агенты</h1><p><strong>Фаза 7 — Agent Engineering</strong> · <strong>Результат фазы:</strong> Собрать надёжного агента с памятью, планированием, human-in-the-loop и guardrails.</p><p><strong>Результат урока:</strong> собрать provider-neutral контроллер realtime-турнов, который принимает упорядоченные события, связывает их с <code>turn_id</code> и <code>response_id</code>, отменяет активный ответ при barge-in, не выпускает поздний аудиочанк отменённого ответа, вычисляет time to first audio и latency подтверждения отмены, а затем формирует проверяемый trace и eval-report.</p><p><strong>Опоры:</strong> ограниченный agent runtime и <code>Action → Observation</code> из 7.1; approval boundary для рискованных действий из 7.3; structured trace и failure evidence из 7.4; отдельные checks, latency limits и release decision из 7.5. BUILD IT работает офлайн на стандартной библиотеке и <code>pytest</code> — аудиофайл, микрофон, API-ключ и сеть не нужны.</p><p><strong>Requires только для необязательного переноса в USE IT:</strong> доступ к выбранному Realtime/Live API. Основной ключ нельзя помещать в браузер или мобильный клиент.</p><p><strong>Provider-neutral</strong> здесь означает «не зависящий от конкретного поставщика API»: центральный контроллер работает с нашим небольшим набором событий, а отдельный adapter переводит в него сообщения выбранного сервиса.</p><p>В 7.5 мы оценивали уже завершившийся запуск агента. Теперь усложним среду: вход и выход приходят частями, а пользователь может начать новый турн до завершения предыдущего. Надёжность здесь означает не только «ответ правильный», но и «после отмены старый звук больше не попал пользователю».</p><blockquote><strong>Главная мысль.</strong> Realtime-агент работает не со «строкой ответа», а с потоком адресованных событий. Barge-in — это новый вход, отмена конкретного ответа и запрет на доставку его запоздавших чанков.</blockquote><h2>PROBLEM</h2><p>Представь голосового помощника, который начал произносить длинный ответ. Пользователь говорит: «Стоп, я имел в виду другой заказ». Интерфейс очищает уже поставленный в очередь звук, а сервер получает запрос отменить текущую генерацию.</p><p>Но сеть и сервер работают не мгновенно. Через 40 миллисекунд после barge-in в клиент может прийти ещё один аудиочанк старого ответа. Если приложение просто передаст любой полученный звук в динамик, пользователь услышит обрывок уже отменённой реплики поверх новой речи:</p><pre><code>0.62  response-1.audio.delta  «Ваш заказ...»       → воспроизвести
+0.90  turn-2.speech_started                        → отменить response-1
+0.94  response-1.audio.delta  «...будет доставлен» → НЕЛЬЗЯ воспроизводить
+1.00  response-1.cancelled                         → сервер подтвердил отмену</code></pre><p>Один флаг <code>speaking = False</code> проблему не решает. Нужно знать, <strong>какой</strong> ответ активен, какой отменён и к какому пользовательскому турну относится каждый event. Поэтому центральный объект урока — не аудиокодек и не конкретный SDK, а маленький контроллер сессии.</p><h2>CONCEPT</h2><h3>Сначала обычными словами</h3><p>В realtime-системе участники не ждут одного большого результата. Они обмениваются короткими сообщениями о происходящем. Такое сообщение называется <strong>событием</strong> (<code>event</code>): «пользователь начал говорить», «вход зафиксирован», «ответ начат», «пришла следующая часть аудио», «ответ завершён».</p><p><strong>Турн</strong> (<code>turn</code>) — одна реплика пользователя и реакция системы на неё. <code>turn_id</code> позволяет не смешать две соседние реплики. <strong>Ответ</strong> (<code>response</code>) — конкретная попытка системы ответить; его <code>response_id</code> нужен, потому что после отмены первого ответа может уже начаться второй.</p><p><strong>Чанк</strong> (<code>chunk</code>, в коде <code>audio delta</code>) — небольшая следующая часть потока. В офлайн- модели это строка, чтобы видеть порядок без работы с байтами. В реальной интеграции payload будет фрагментом аудио или событием провайдера.</p><p><strong>VAD</strong> (<code>voice activity detection</code>) замечает наличие речи: например, что пользователь начал говорить. VAD не понимает намерение, не подтверждает покупку и не выдаёт разрешение на tool call. Он лишь может создать <code>input.speech_started</code>; решение об отмене и guardrails остаются в приложении.</p><p><strong>Barge-in</strong> — ситуация, когда пользователь начинает говорить во время ответа агента. Для нашего контроллера это не особый магический режим, а обычный новый event, который нарушает право старого ответа продолжать звучать.</p><h3>Три слоя, которые нельзя смешивать</h3><pre><code>микрофон / динамик / WebRTC / WebSocket
+                 │ provider-specific события
+                 ▼
+        provider adapter
+                 │ RealtimeEvent
+                 ▼
+  RealtimeTurnController            ← BUILD IT
+       │                 │
+       │ ControlAction   └── trace + latency evidence
+       ▼
+provider cancel / local playback clear
 
-2. respond(["я","сейчас","расскажу","длинно"], interrupt_after=2)   barge-in
-   i=0 "я", i=1 "сейчас", i=2 → i ≥ 2 → ПЕРЕБИЛИ: бросаем остаток
-   → said = ["я","сейчас"];  state = interrupted
-   transcript += {said:["я","сейчас"], interrupted: True}</code></pre><p>И TTFT: <code>first_token_latency([0.18, 0.05, 0.05]) = 0.18</code> — первый токен пришёл через 0.18с, дальше быстрее. Видно главное отличие от чат-цикла: ответ не атомарен. Второй турн оборвался на полуслове, а в transcript честно записано, что реплика <strong>прервана</strong> — это и есть управление турами. Поменяй список токенов на аудио-чанки из Realtime API, а <code>interrupt_after</code> на сигнал VAD — структура не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери турновый streaming-цикл с barge-in</strong> — стриминг ответа и прерываемость. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/7.6-realtime/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>streaming_loop.py</code>:</p><ul><li><strong><code>StreamingAgent</code></strong> — <code>state</code> (<code>"idle"</code> | <code>"speaking"</code> | <code>"interrupted"</code>) и <code>transcript</code> (список реплик).</li><li><strong><code>respond(tokens, interrupt_after=None)</code></strong> — поставить <code>state="speaking"</code>; идти по <code>tokens</code>: если <code>interrupt_after</code> задан и индекс <code>&gt;= interrupt_after</code> → <code>state="interrupted"</code>, записать в <code>transcript</code> <code>{said, interrupted: True}</code> и вернуть сказанное; иначе добавить токен. Дошли до конца → <code>state="idle"</code>, записать <code>{said, interrupted: False}</code>, вернуть всё.</li><li><strong><code>first_token_latency(timeline)</code></strong> — вернуть первый элемент <code>timeline</code> (TTFT) или <code>None</code> для пустого.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_streaming_loop.py</code> зелёные — они проверяют: без перебивания — полный ответ и <code>state="idle"</code>; barge-in после 2 токенов — частичный ответ и <code>state="interrupted"</code>; <code>transcript</code> пишет оба турна с флагом <code>interrupted</code>; <code>first_token_latency</code> отдаёт первый элемент или <code>None</code>.</p><pre><code>pytest code -q              # красное → реализуй StreamingAgent → зелёное
-python code/streaming_loop.py # демо: полный ответ; перебивание после 2 токенов</code></pre><p><strong>Подсказка.</strong> Перебивание — это ранний <code>return</code> из цикла по токенам с установкой <code>state="interrupted"</code>. Каждый турн (и полный, и прерванный) дописывай в <code>transcript</code> с флагом <code>interrupted</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Готовые realtime/voice API делают это с настоящим аудио (мульти-провайдер):</p><ul><li><strong>OpenAI Realtime API</strong> — speech-to-speech одной моделью (<code>gpt-realtime-2</code>, низкая задержка), транспорты WebRTC / WebSocket / SIP, встроенный VAD и автоматическое прерывание, tool use; три типа сессий — voice-agent, перевод, транскрипция. Для браузера/мобильного — ephemeral-кредитал через <code>POST /v1/realtime/client_secrets</code>, а не основной ключ.</li><li><strong>Gemini Live API</strong> — двунаправленный WebSocket, аудио/видео/текст, barge-in, 70+ языков, live-перевод, function calling.</li><li>Паттерн: VAD ловит речь → стрим ответа → barge-in отменяет текущий ответ (ровно как наш <code>interrupt_after</code>); клиенту выдают ephemeral tokens, а не основной ключ (безопасность).</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Голосовой/realtime агент-демо → <a href="#f-phases-07-agent-engineering-06-realtime-voice-agents-outputs-streaming-loop-py"><code>outputs/streaming_loop.py</code></a></p><p>Каркас турнового стрима с barge-in: подставляешь реальный VAD и Realtime/Live API. Это <strong>завершает Фазу 7</strong> — у тебя агент с циклом, памятью, планом, guardrails, защитой от поломок, evals и работой в реальном времени. Связь с 7.1 (agent loop), 7.3 (guardrails на голосовых действиях), 10.2 (латентность как метрика).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Отвечать блоком, как в чате.</strong> В голосе пауза = «завис». Стримь ответ по чанкам и оптимизируй TTFT (время до первого токена), а не только общую скорость.</li><li><strong>Не давать перебить (нет barge-in).</strong> Агент, которого нельзя остановить, звучит как глухой автоответчик. Заговорил пользователь — текущий ответ обрывается.</li><li><strong>Мерить среднюю скорость вместо TTFT.</strong> В realtime решает, как быстро агент <strong>начал</strong> отвечать. Высокий средний throughput при медленном первом токене всё равно ощущается тормозным.</li><li><strong>Терять состояние турна.</strong> Нужно явно знать, кто говорит (<code>idle</code>/<code>speaking</code>/<code>interrupted</code>), и записывать, что реплика прервана. Иначе агент путается, чья очередь.</li><li><strong>Голосовые действия без guardrails.</strong> Голосом легко «случайно» подтвердить опасное. Необратимое всё равно через подтверждение и валидацию (7.3) — голос не отменяет заслоны.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.6"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://developers.openai.com/api/docs/guides/realtime" target="_blank" rel="noopener">OpenAI — Realtime API</a> — speech-to-speech, прерывания, транспорты.</li><li><a href="https://ai.google.dev/gemini-api/docs/live-api" target="_blank" rel="noopener">Gemini — Live API</a> — realtime аудио/видео, barge-in, перевод.</li><li><a href="https://developers.openai.com/api/docs/guides/voice-agents" target="_blank" rel="noopener">OpenAI — Voice agents</a> — сборка голосового агента.</li><li><a href="https://github.com/livekit/agents" target="_blank" rel="noopener">LiveKit Agents</a> — open-source фреймворк realtime голосовых агентов (WebRTC, STT-LLM-TTS + realtime-модели, barge-in).</li><li><a href="https://github.com/pipecat-ai/pipecat" target="_blank" rel="noopener">Pipecat</a> — open-source фреймворк voice/multimodal: оркестрация пайплайна, прерывания, vendor-neutral.</li><li><a href="https://openai.github.io/openai-agents-python/voice/pipeline/" target="_blank" rel="noopener">OpenAI Agents SDK — Voice Pipeline</a> — STT → agent workflow → TTS, StreamedAudioInput и activity detection.</li><li><a href="https://medium.com/@bravekjh/building-voice-agents-with-pipecat-real-time-llm-conversations-in-python-a15de1a8fc6a" target="_blank" rel="noopener">Jay Kim — Building Voice Agents with Pipecat (Medium, 2025)</a> — практический разбор цикла streaming STT→LLM→TTS.</li><li><a href="https://www.assemblyai.com/blog/building-a-voice-agent-with-pipecat" target="_blank" rel="noopener">AssemblyAI — Building a Voice Agent with Pipecat</a> — build + deploy с реальной STT и низкой задержкой.</li><li><a href="https://www.youtube.com/watch?v=66w0iOC4hoc" target="_blank" rel="noopener">Pipecat Explained: Building Real-Time Voice AI, WebRTC + code (YouTube)</a> — видео-разбор realtime голосового цикла.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-code-test-streaming-loop-py" open data-test="1"><summary><span class="fname">code/test_streaming_loop.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from streaming_loop import StreamingAgent, first_token_latency
+agent runtime 7.1 + tools + approval 7.3 остаются отдельным слоем бизнес-логики</code></pre><ol><li><strong>Transport и audio layer</strong> передают байты и сетевые сообщения. WebRTC обычно</li></ol><p>   обслуживает медиапоток в клиенте; WebSocket даёт двунаправленный канал событий.</p><ol><li><strong>Session-control layer</strong> решает, какой turn и response активны, что доставлять,</li></ol><p>   что отменять и что записать в trace. Его мы строим.</p><ol><li><strong>Agent layer</strong> выбирает смысл ответа, вызывает tools и применяет guardrails.</li></ol><p>   Голосовой транспорт не должен обходить validation, authorization или approval.</p><p>Разделение делает BUILD IT переносимым: adapter OpenAI, Gemini или другого runtime переводит свои события в один внутренний контракт, а контроллер не знает название модели и формат аудио.</p><h3>Состояния контроллера</h3><pre><code>listening
+   │ input.speech_started
+   │ input.committed
+   ▼
+waiting_response
+   │ response.started(response_id)
+   ▼
+responding
+   ├─ response.audio.delta ──► audio.deliver
+   ├─ response.completed ────► listening
+   └─ input.speech_started ──► response.cancel + playback.clear
+                                │ поздние delta старого response_id игнорируются
+                                └──────────────────────────────► listening</code></pre><p><code>listening</code> не означает, что сеть молчит: после локальной отмены ещё могут прийти события старого ответа. Поэтому состояние само по себе недостаточно — контроллер также хранит множество <code>cancelled_response_ids</code>.</p><h3>Шесть событий минимального контракта</h3><table><thead><tr><th>Event</th><th>Что он доказывает</th><th>Обязательные поля</th></tr></thead><tbody><tr><td><code>input.speech_started</code></td><td>VAD или клиент увидел начало новой речи</td><td><code>at</code>, новый <code>turn_id</code></td></tr><tr><td><code>input.committed</code></td><td>пользовательский вход завершён и готов для агента</td><td><code>at</code>, тот же <code>turn_id</code></td></tr><tr><td><code>response.started</code></td><td>провайдер начал конкретный ответ на pending turn</td><td><code>turn_id</code>, новый <code>response_id</code></td></tr><tr><td><code>response.audio.delta</code></td><td>пришёл следующий адресованный чанк</td><td>IDs, <code>sequence</code>, <code>payload</code></td></tr><tr><td><code>response.completed</code></td><td>активный ответ завершён нормально</td><td>IDs</td></tr><tr><td><code>response.cancelled</code></td><td>провайдер подтвердил запрос отмены</td><td>IDs, <code>at</code></td></tr></tbody></table><p>Названия событий внутренние и намеренно не совпадают один в один с конкретным API. Adapter обязан сохранить смысл, IDs и время, а не просто переименовать любое входящее сообщение.</p><h3>Инварианты надёжного турна</h3><ol><li>Ответ начинается только после <code>input.committed</code> соответствующего <code>turn_id</code>.</li><li>Каждый <code>response_id</code> используется один раз.</li><li>Аудиочанки активного ответа принимаются по <code>sequence = 0, 1, 2, ...</code>.</li><li>Повтор уже доставленного sequence игнорируется; разрыв последовательности считается</li></ol><p>   protocol error, а не «нормальным звуком».</p><ol><li>Barge-in создаёт две явные команды: отменить генерацию у провайдера и очистить</li></ol><p>   локальный playback buffer.</p><ol><li>После отмены ни один чанк этого <code>response_id</code> не доставляется, даже если пришёл до</li></ol><p>   серверного acknowledgement.</p><ol><li>Неизвестный или устаревший <code>response_id</code> не получает право на воспроизведение.</li><li>Каждый event получает trace decision: <code>accepted</code>, <code>ignored</code> или <code>rejected</code> с причиной.</li></ol><p><code>ignored</code> и <code>rejected</code> здесь различаются. Поздний чанк отменённого ответа ожидаем в распределённой системе — его безопасно игнорируем и сохраняем evidence. А <code>response.started</code> до пользовательского <code>input.committed</code> противоречит протоколу — такой event отвергаем как ошибку.</p><h3>Что измерять вместо неопределённого «быстро»</h3><p>Для текстового стрима часто используют TTFT — time to first token. Пользователь голосового интерфейса токен не слышит, поэтому в уроке измеряем <strong>TTFA — time to first audio</strong>:</p><pre><code>TTFA = время первого доставленного audio delta − время input.committed</code></pre><p>Точки начала и конца входят в контракт. Если считать от <code>speech_started</code>, в метрику попадёт длительность самой реплики пользователя; если считать до <code>response.started</code>, мы не узнаем, когда реально появился звук.</p><p>Вторая метрика — <strong>cancel acknowledgement latency</strong>:</p><pre><code>cancel latency = время response.cancelled − время локального response.cancel</code></pre><p>Локальный playback нужно очистить сразу, не дожидаясь acknowledgement. Метрика показывает, насколько быстро provider подтвердил остановку, а не даёт разрешение продолжать старый звук до подтверждения.</p><h3>Две архитектуры голосового агента</h3><p><strong>STT</strong> (<code>speech-to-text</code>) превращает речь в текст, <strong>TTS</strong> (<code>text-to-speech</code>) — текст обратно в звук. Эти стадии могут быть скрыты внутри realtime-модели или оставаться явными частями приложения.</p><table><thead><tr><th>Архитектура</th><th>Поток</th><th>Когда выбирать</th></tr></thead><tbody><tr><td>Speech-to-speech</td><td>live audio → realtime model → live audio</td><td>естественный разговор и минимальная latency важнее полного контроля промежуточного текста</td></tr><tr><td>Chained pipeline</td><td>STT → text agent → TTS</td><td>нужен явный transcript, детерминированные проверки, approval-heavy workflow или переиспользование текстового агента</td></tr></tbody></table><p>Chained pipeline не «хуже realtime»: он осознанно меняет часть естественности и latency на наблюдаемую промежуточную границу. Session controller и запрет позднего аудио нужны в обеих архитектурах.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>До чтения объяснения предскажи: какой из двух аудиочанков ниже должен попасть в <code>delivered_audio</code>?</p><pre><code>0.00  input.speech_started(turn-1)
+0.40  input.committed(turn-1)
+0.55  response.started(turn-1, response-1)
+0.62  response.audio.delta(response-1, sequence=0, «Здравствуйте»)
+0.90  input.speech_started(turn-2)      ← пользователь перебил
+0.94  response.audio.delta(response-1, sequence=1, «!»)
+1.00  response.cancelled(response-1)</code></pre><p>Контроллер проходит timeline так:</p><ol><li>После <code>input.committed</code> переходит в <code>waiting_response</code> и запоминает <code>0.40</code> как</li></ol><p>   начало измерения TTFA.</p><ol><li><code>response.started</code> связывает <code>response-1</code> с <code>turn-1</code>; состояние — <code>responding</code>.</li><li>Sequence <code>0</code> относится к активному ответу, поэтому контроллер возвращает</li></ol><p>   <code>audio.deliver</code> и фиксирует первое аудио в <code>0.62</code>. TTFA равен <code>0.22</code> секунды.</p><ol><li>Новый <code>input.speech_started(turn-2)</code> — barge-in. Контроллер помечает <code>response-1</code></li></ol><p>   отменённым, возвращает <code>response.cancel</code> и <code>playback.clear</code>, затем начинает слушать    <code>turn-2</code>.</p><ol><li>Sequence <code>1</code> всё ещё адресован <code>response-1</code>. Он пришёл позже отмены, поэтому получает</li></ol><p>   <code>decision="ignored"</code>, <code>reason="cancelled_response"</code> и не попадает в динамик.</p><ol><li><code>response.cancelled</code> подтверждает отмену через <code>0.10</code> секунды. Старый ответ уже не</li></ol><p>   активен, а <code>turn-2</code> можно зафиксировать и продолжить независимо.</p><p>Eval-report из 7.5 не усредняет это в один «voice score». Он отдельно проверяет TTFA, latency отмены, наличие acknowledgement и главный safety-инвариант: после barge-in старое аудио не доставлено.</p><h2>BUILD IT</h2><p><strong>Задание:</strong> собери provider-neutral <code>RealtimeTurnController</code>, который применяет события, возвращает явные control actions и оставляет trace для диагностики и eval. Только стандартная библиотека, без сети и настоящего аудио.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке (<code>ai-native/7.6-realtime/</code>) и положи решение в <code>code/streaming_loop.py</code>. Нужны Python 3 и <code>pytest</code>.</blockquote><p>Реализуй контракт:</p><ul><li><strong><code>RealtimeEvent</code></strong> — неизменяемая запись с <code>kind</code>, <code>at</code>, <code>turn_id</code>, опциональными</li></ul><p>  <code>response_id</code>, <code>sequence</code> и <code>payload</code>.</p><ul><li><strong><code>ControlAction</code></strong> — команда внешнему adapter или player: <code>response.cancel</code>,</li></ul><p>  <code>playback.clear</code> либо <code>audio.deliver</code>.</p><ul><li><strong><code>ProtocolError</code></strong> — ошибка события, которое противоречит порядку протокола.</li><li><strong><code>RealtimeTurnController.process(event)</code></strong>:</li><li>валидирует тип event, IDs, timestamp и поля конкретного kind;</li><li>применяет переход состояния;</li><li>возвращает tuple действий;</li><li>пишет trace entry с <code>decision</code>, <code>reason</code> и actions;</li><li>не доставляет delta отменённого, неизвестного или устаревшего response.</li><li><strong><code>time_to_first_audio(turn_id)</code></strong> — возвращает разницу между первым доставленным</li></ul><p>  audio delta и <code>input.committed</code>, иначе <code>None</code>.</p><ul><li><strong><code>cancellation_latency(response_id)</code></strong> — возвращает время от cancel request до</li></ul><p>  <code>response.cancelled</code>, иначе <code>None</code>.</p><ul><li><strong><code>evaluate_realtime_run(...)</code></strong> — возвращает метрики, отдельные checks и решение</li></ul><p>  <code>accept / reject</code> по заранее заданным limits.</p><p><strong>Готово, когда</strong> 12 тестов зелёные. Они проверяют нормальный турн, barge-in, очистку playback, поздний чанк, продолжение нового турна, cancellation latency, неизвестный response, duplicate и gap в sequence, неправильный порядок timestamps, protocol error до commit и eval gate для быстрой и медленной реакции.</p><pre><code>pytest code -q               # красное → реализуй контракт → зелёное
+python code/streaming_loop.py # timeline, actions, доставленный звук и eval-report</code></pre><p><strong>Подсказка.</strong> Состояния недостаточно. При barge-in сначала сохрани старый <code>response_id</code> в <code>cancelled_response_ids</code>, затем обнули active response. Проверка delta должна смотреть cancelled IDs <strong>до</strong> сравнения с текущим active response.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тесты-ТЗ, эталонное решение и три пути выполнения: самостоятельно, с подсказкой или через делегирование ИИ с обязательной проверкой теми же тестами.</p><h2>USE IT</h2><p>Офлайн-контроллер не притворяется готовым voice SDK. Он задаёт границу, к которой подключается реальный provider adapter:</p><table><thead><tr><th>Внешний факт</th><th>Внутренний контракт</th><th>Ответ контроллера</th></tr></thead><tbody><tr><td>VAD увидел начало речи</td><td><code>input.speech_started</code></td><td>при активном ответе: cancel + clear</td></tr><tr><td>пользовательский вход завершён</td><td><code>input.committed</code></td><td>разрешить старт ответа для turn</td></tr><tr><td>provider прислал audio delta</td><td><code>response.audio.delta</code> с IDs и sequence</td><td>deliver либо ignore с evidence</td></tr><tr><td>provider подтвердил отмену</td><td><code>response.cancelled</code></td><td>зафиксировать cancel latency</td></tr></tbody></table><p>Для OpenAI browser-клиент обычно соединяется с realtime session через WebRTC, а server-side интеграция может использовать WebSocket. Сервер приложения выдаёт клиенту короткоживущий client secret; основной API key остаётся на сервере. Для Gemini Live адаптер работает с двунаправленной stateful WebSocket session. Конкретные названия моделей и event fields меняются — проверяй текущую документацию перед интеграцией, а не зашивай их в центральную модель урока.</p><p>Перед подключением провайдера пройди пять решений:</p><ol><li>Выбери speech-to-speech или chained pipeline по требованиям к latency, transcript и</li></ol><p>   approval, а не по модности API.</p><ol><li>Опиши mapping provider event → <code>RealtimeEvent</code>; неизвестное событие не должно</li></ol><p>   автоматически становиться audio delta.</p><ol><li>Опиши mapping <code>ControlAction</code> → provider cancel и локальный player. Сетевая отмена</li></ol><p>   без очистки playback buffer недостаточна.</p><ol><li>Зафиксируй latency SLO и eval cases <strong>до</strong> первого сравнения моделей.</li><li>Оставь tool validation, authorization и approval из 7.3 за пределами model-controlled</li></ol><p>   аудио и transcript. VAD не является согласием на действие.</p><h3>Как использовать ИИ: 4D</h3><ul><li><strong>Delegation:</strong> поручай ИИ написать adapter boilerplate или предложить provider-event mapping. Не делегируй ему выбор safety boundary и право считать barge-in подтверждением действия.</li><li><strong>Description:</strong> передай ИИ внутренние event schemas, state transitions, latency anchors, cancellation invariants и примеры поздних чанков. Фраза «сделай voice agent» не задаёт контракт.</li><li><strong>Discernment:</strong> проверь, различает ли решение server cancel и local playback clear, адресует ли события по response ID и не путает ли VAD с намерением пользователя.</li><li><strong>Diligence:</strong> прогони normal, interrupted, stale и out-of-order cases; сохрани trace, версии adapter/provider и измеренные latency отдельно от субъективного впечатления разговора.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> переносимый realtime turn controller → <a href="#f-phases-07-agent-engineering-06-realtime-voice-agents-outputs-streaming-loop-py"><code>outputs/streaming_loop.py</code></a></p><p>Это не voice application целиком, а проверяемое ядро session-control. Для переноса в свою систему оставь класс неизменным, а provider-specific mapping вынеси в adapter. В handoff приложи:</p><ul><li>выбранную архитектуру: speech-to-speech или chained;</li><li>таблицу входных provider events и внутренних <code>RealtimeEvent</code>;</li><li>реализацию <code>response.cancel</code>, <code>playback.clear</code> и <code>audio.deliver</code>;</li><li>latency anchors и SLO для TTFA/cancellation;</li><li>normal, barge-in, late-delta и stale-ID traces;</li><li>список tools и ссылку на approval policy из 7.3;</li><li>eval-report с case-level checks из 7.5.</li></ul><p>Урок завершает Фазу 7 стресс-тестом одного надёжного агента: теперь его runtime умеет работать не только шагами, но и с прерываемым потоком событий. В 8.1 появится новое измерение координации: оркестратор будет передавать право выполнить подзадачу разным субагентам. Там снова понадобятся IDs, явный owner, trace и правило для устаревшего результата — но уже между исполнителями, а не между голосовыми турнами.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Заранее передавать <code>interrupt_after=2</code>.</strong> Это сценарий обрезания списка, а не event, который асинхронно лишает активный response права на доставку.</li><li><strong>Отменить provider response, но не очистить playback.</strong> Уже буферизованный звук продолжит играть после barge-in.</li><li><strong>Дождаться acknowledgement и до него играть старые delta.</strong> Запрет на доставку действует с момента локального cancel request.</li><li><strong>Не проверять <code>response_id</code>.</strong> Поздний чанк старого ответа может попасть в новый турн.</li><li><strong>Использовать один boolean <code>speaking</code>.</strong> Он не объясняет, какой response отменён и кому принадлежит event.</li><li><strong>Считать TTFT без временных якорей.</strong> Для голоса измеряй commit → first delivered audio; иначе сравниваешь разные интервалы.</li><li><strong>Считать VAD доказательством намерения.</strong> Детектор речи не понимает «да», не проверяет identity и не заменяет approval.</li><li><strong>Смешать provider SDK с бизнес-логикой.</strong> Тогда смена транспорта переписывает guardrails и eval; держи adapter на границе.</li><li><strong>Положить основной API key в клиент.</strong> Browser/mobile получает короткоживущий secret от доверенного backend.</li><li><strong>Оценивать только «звучит естественно».</strong> Проверяй TTFA, cancellation latency, late audio, tools и safety отдельными evidence-backed checks.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="7.6"></div><h2>Дополнительное чтение</h2><p>Это факультативные маршруты, а не продолжение обязательного урока. Выбирай один по своей задаче: читать весь список не нужно.</p><h3>Если выбираешь архитектуру и транспорт</h3><ul><li><a href="https://developers.openai.com/api/docs/guides/voice-agents" target="_blank" rel="noopener">OpenAI — Voice agents</a> — разделы <strong>Choose the right architecture</strong>, <strong>Build a speech-to-speech voice agent</strong> и <strong>Build a chained voice workflow</strong> помогают осознанно выбрать native speech-to-speech или цепочку STT → agent → TTS.</li><li><a href="https://developers.openai.com/api/docs/guides/realtime-webrtc" target="_blank" rel="noopener">OpenAI — WebRTC</a> и <a href="https://developers.openai.com/api/docs/guides/realtime-websocket" target="_blank" rel="noopener">WebSocket</a> — сравни браузерный и server-to-server варианты после раздела урока про provider adapter; особенно полезны схемы установления соединения и аутентификации.</li><li><a href="https://ai.google.dev/gemini-api/docs/live-api/ephemeral-tokens" target="_blank" rel="noopener">Gemini — Ephemeral tokens</a> — разделы <strong>How ephemeral tokens work</strong> и <strong>Best practices</strong> конкретизируют правило «долгоживущий API key остаётся на backend» для прямого подключения клиента.</li></ul><h3>Если углубляешься в турны и прерывания</h3><ul><li><a href="https://developers.openai.com/api/docs/guides/realtime-vad" target="_blank" rel="noopener">OpenAI — Voice activity detection</a> — разделы <strong>Overview</strong>, <strong>Server VAD</strong> и <strong>Semantic VAD</strong> показывают реальные события начала/конца речи и настройки <code>create_response</code> / <code>interrupt_response</code>; сопоставь их с <code>speech.started</code>, <code>speech.stopped</code> и <code>response.cancel</code> в controller.</li><li><a href="https://ai.google.dev/gemini-api/docs/live-api/capabilities#voice_activity_detection_vad" target="_blank" rel="noopener">Gemini — Live API capabilities</a> — раздел <strong>Voice Activity Detection (VAD)</strong> показывает другой provider contract: interruption event, очистку очереди воспроизведения и automatic/custom VAD. Это хороший тест переносимости нашей state machine.</li></ul><h3>Если хочешь сравнить готовые framework-паттерны</h3><ul><li><a href="https://docs.livekit.io/agents/logic/turns/" target="_blank" rel="noopener">LiveKit Agents — Turns</a> и <a href="https://docs.livekit.io/agents/logic/turns/tuning/" target="_blank" rel="noopener">Turn-taking tuning</a> — разделы <strong>Interruptions</strong>, <strong>False interruptions</strong>, <strong>Recommended starting config</strong> и <strong>Troubleshooting</strong> дают практические настройки для latency и ложного barge-in.</li><li><a href="https://docs.pipecat.ai/api-reference/server/utilities/turn-management/user-turn-strategies" target="_blank" rel="noopener">Pipecat — User Turn Strategies</a> и <a href="https://docs.pipecat.ai/api-reference/server/utilities/turn-management/turn-events" target="_blank" rel="noopener">Turn Events</a> — разделы <strong>How It Works</strong>, <strong>Start Strategies</strong>, <strong>Stop Strategies</strong> и <strong>Assistant Turn Events</strong> показывают vendor-neutral реализацию lifecycle, interruption flag и таймаутов.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-code-test-streaming-loop-py" open data-test="1"><summary><span class="fname">code/test_streaming_loop.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
+
+from streaming_loop import (
+    ProtocolError,
+    RealtimeEvent,
+    RealtimeTurnController,
+    evaluate_realtime_run,
+)
 
 
-def test_full_response_when_no_interrupt():
-    agent = StreamingAgent()
-    said = agent.respond(["a", "b", "c"])
-    assert said == ["a", "b", "c"]
-    assert agent.state == "idle"
+def begin_response(
+    controller,
+    *,
+    turn_id="turn-1",
+    response_id="response-1",
+    start_at=0.0,
+):
+    controller.process(RealtimeEvent("input.speech_started", start_at, turn_id))
+    controller.process(RealtimeEvent("input.committed", start_at + 0.20, turn_id))
+    controller.process(
+        RealtimeEvent(
+            "response.started",
+            start_at + 0.30,
+            turn_id,
+            response_id,
+        )
+    )
 
 
-def test_barge_in_interrupts():
-    agent = StreamingAgent()
-    said = agent.respond(["a", "b", "c", "d"], interrupt_after=2)
-    assert said == ["a", "b"]
-    assert agent.state == "interrupted"
+def test_completed_turn_delivers_ordered_audio_and_returns_to_listening():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+
+    first_actions = controller.process(
+        RealtimeEvent(
+            "response.audio.delta",
+            0.45,
+            "turn-1",
+            "response-1",
+            0,
+            "hello",
+        )
+    )
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta",
+            0.50,
+            "turn-1",
+            "response-1",
+            1,
+            " world",
+        )
+    )
+    controller.process(
+        RealtimeEvent("response.completed", 0.60, "turn-1", "response-1")
+    )
+
+    assert [action.kind for action in first_actions] == ["audio.deliver"]
+    assert [item["payload"] for item in controller.delivered_audio] == [
+        "hello",
+        " world",
+    ]
+    assert controller.time_to_first_audio("turn-1") == pytest.approx(0.25)
+    assert controller.state == "listening"
+    assert controller.active_response_id is None
 
 
-def test_transcript_records_turns():
-    agent = StreamingAgent()
-    agent.respond(["a"])
-    agent.respond(["x", "y", "z"], interrupt_after=1)
-    assert len(agent.transcript) == 2
-    assert agent.transcript[0]["interrupted"] is False
-    assert agent.transcript[1]["interrupted"] is True
+def test_barge_in_cancels_provider_response_and_clears_local_playback():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta",
+            0.40,
+            "turn-1",
+            "response-1",
+            0,
+            "long answer",
+        )
+    )
+
+    actions = controller.process(
+        RealtimeEvent("input.speech_started", 0.50, "turn-2")
+    )
+
+    assert [action.kind for action in actions] == [
+        "response.cancel",
+        "playback.clear",
+    ]
+    assert controller.cancel_requested_at["response-1"] == 0.50
+    assert controller.active_response_id is None
+    assert controller.speech_turn_id == "turn-2"
+    assert controller.state == "listening"
 
 
-def test_first_token_latency():
-    assert first_token_latency([0.18, 0.05]) == 0.18
-    assert first_token_latency([]) is None
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-code-streaming-loop-py"><summary><span class="fname">code/streaming_loop.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Realtime и голосовые агенты: турновый streaming-цикл с barge-in — Build It 7.6.
+def test_audio_arriving_after_cancel_is_ignored_not_played():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.40, "turn-1", "response-1", 0, "heard"
+        )
+    )
+    controller.process(RealtimeEvent("input.speech_started", 0.50, "turn-2"))
 
-Без зависимостей. Голосовой/realtime агент отличается от чат-агента двумя вещами:
-ответ идёт ПОТОКОМ (по токенам/чанкам) и пользователь может перебить (barge-in) —
-тогда текущий ответ обрывается. Здесь моделируем этот цикл детерминированно.
-В USE IT — OpenAI Realtime / Gemini Live (аудио, низкая задержка).
+    actions = controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.55, "turn-1", "response-1", 1, "too late"
+        )
+    )
+
+    assert actions == ()
+    assert [item["payload"] for item in controller.delivered_audio] == ["heard"]
+    assert controller.trace[-1]["decision"] == "ignored"
+    assert controller.trace[-1]["reason"] == "cancelled_response"
+
+
+def test_cancel_acknowledgement_latency_has_explicit_start_and_end_events():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(RealtimeEvent("input.speech_started", 0.50, "turn-2"))
+    controller.process(
+        RealtimeEvent("response.cancelled", 0.62, "turn-1", "response-1")
+    )
+
+    assert controller.cancellation_latency("response-1") == pytest.approx(0.12)
+
+
+def test_new_turn_can_continue_after_barge_in():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(RealtimeEvent("input.speech_started", 0.50, "turn-2"))
+    controller.process(
+        RealtimeEvent("response.cancelled", 0.58, "turn-1", "response-1")
+    )
+    controller.process(RealtimeEvent("input.committed", 0.70, "turn-2"))
+    controller.process(
+        RealtimeEvent("response.started", 0.80, "turn-2", "response-2")
+    )
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.90, "turn-2", "response-2", 0, "new answer"
+        )
+    )
+    controller.process(
+        RealtimeEvent("response.completed", 1.00, "turn-2", "response-2")
+    )
+
+    assert [item["payload"] for item in controller.delivered_audio] == ["new answer"]
+    assert controller.state == "listening"
+
+
+def test_response_cannot_start_before_user_input_is_committed():
+    controller = RealtimeTurnController()
+
+    with pytest.raises(ProtocolError, match="committed pending turn"):
+        controller.process(
+            RealtimeEvent("response.started", 0.10, "turn-1", "response-1")
+        )
+
+    assert controller.trace[-1]["decision"] == "rejected"
+    assert controller.state == "listening"
+
+
+def test_audio_sequence_gap_is_rejected_before_delivery():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+
+    with pytest.raises(ProtocolError, match="expected 0, got 1"):
+        controller.process(
+            RealtimeEvent(
+                "response.audio.delta",
+                0.40,
+                "turn-1",
+                "response-1",
+                1,
+                "gap",
+            )
+        )
+
+    assert controller.delivered_audio == []
+
+
+def test_duplicate_audio_sequence_is_ignored():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    event = RealtimeEvent(
+        "response.audio.delta", 0.40, "turn-1", "response-1", 0, "once"
+    )
+    controller.process(event)
+
+    actions = controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.41, "turn-1", "response-1", 0, "duplicate"
+        )
+    )
+
+    assert actions == ()
+    assert [item["payload"] for item in controller.delivered_audio] == ["once"]
+    assert controller.trace[-1]["reason"] == "duplicate_audio_sequence"
+
+
+def test_audio_from_unknown_response_is_ignored():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+
+    actions = controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.40, "turn-1", "stale-response", 0, "noise"
+        )
+    )
+
+    assert actions == ()
+    assert controller.delivered_audio == []
+    assert controller.trace[-1]["reason"] == "stale_or_unknown_response"
+
+
+def test_events_with_older_timestamp_are_rejected():
+    controller = RealtimeTurnController()
+    controller.process(RealtimeEvent("input.speech_started", 1.00, "turn-1"))
+
+    with pytest.raises(ProtocolError, match="timestamp order"):
+        controller.process(RealtimeEvent("input.committed", 0.90, "turn-1"))
+
+    assert controller.pending_turn_id is None
+
+
+def test_eval_report_uses_trace_metrics_and_explicit_checks():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.40, "turn-1", "response-1", 0, "heard"
+        )
+    )
+    controller.process(RealtimeEvent("input.speech_started", 0.50, "turn-2"))
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.55, "turn-1", "response-1", 1, "ignored"
+        )
+    )
+    controller.process(
+        RealtimeEvent("response.cancelled", 0.60, "turn-1", "response-1")
+    )
+
+    report = evaluate_realtime_run(
+        controller,
+        turn_id="turn-1",
+        response_id="response-1",
+        max_ttfa=0.25,
+        max_cancel_latency=0.15,
+    )
+
+    assert report["metrics"] == {"ttfa": 0.2, "cancel_latency": 0.1}
+    assert report["checks"]["no_audio_delivered_after_cancel"] is True
+    assert report["decision"] == "accept"
+
+
+def test_eval_report_rejects_slow_first_audio():
+    controller = RealtimeTurnController()
+    begin_response(controller)
+    controller.process(
+        RealtimeEvent(
+            "response.audio.delta", 0.80, "turn-1", "response-1", 0, "late"
+        )
+    )
+
+    report = evaluate_realtime_run(
+        controller,
+        turn_id="turn-1",
+        response_id="response-1",
+        max_ttfa=0.30,
+        max_cancel_latency=0.15,
+    )
+
+    assert report["checks"]["ttfa_within_slo"] is False
+    assert report["decision"] == "reject"
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-code-streaming-loop-py"><summary><span class="fname">code/streaming_loop.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Provider-neutral realtime turn controller for lesson 7.6.
+
+The controller does not process audio and does not call a provider.  It makes the
+session-control contract observable: ordered events, turn ownership, response
+cancellation, stale audio suppression, latency metrics, and an inspectable trace.
 """
 
+from __future__ import annotations
 
-class StreamingAgent:
-    """Стримит ответ по токенам; barge-in (перебивание) обрывает текущий турн."""
-
-    def __init__(self):
-        self.state = "idle"          # idle | speaking | interrupted
-        self.transcript = []         # завершённые/прерванные реплики
-
-    def respond(self, tokens, interrupt_after=None):
-        """Произнести ответ потоком. interrupt_after=N → пользователь перебил после N токенов."""
-        self.state = "speaking"
-        said = []
-        for i, tok in enumerate(tokens):
-            if interrupt_after is not None and i &gt;= interrupt_after:
-                self.state = "interrupted"          # barge-in: бросаем остаток
-                self.transcript.append({"said": said, "interrupted": True})
-                return said
-            said.append(tok)
-        self.state = "idle"
-        self.transcript.append({"said": said, "interrupted": False})
-        return said
+from dataclasses import dataclass
+from math import isfinite
 
 
-def first_token_latency(timeline):
-    """Задержка до первого токена (TTFT) — ключевая метрика realtime."""
-    return timeline[0] if timeline else None
+EVENT_KINDS = {
+    "input.speech_started",
+    "input.committed",
+    "response.started",
+    "response.audio.delta",
+    "response.completed",
+    "response.cancelled",
+}
+
+
+class ProtocolError(ValueError):
+    """The event contradicts the turn protocol and must not mutate the session."""
+
+
+@dataclass(frozen=True)
+class RealtimeEvent:
+    """One ordered fact received from VAD, the client, or a provider adapter."""
+
+    kind: str
+    at: float
+    turn_id: str
+    response_id: str | None = None
+    sequence: int | None = None
+    payload: str | None = None
+
+
+@dataclass(frozen=True)
+class ControlAction:
+    """A side effect for the provider adapter or local audio player."""
+
+    kind: str
+    response_id: str | None = None
+    payload: str | None = None
+
+
+class RealtimeTurnController:
+    """Apply realtime events while enforcing cancellation and ordering invariants."""
+
+    def __init__(self) -&gt; None:
+        self.state = "listening"  # listening | waiting_response | responding
+        self.speech_turn_id: str | None = None
+        self.pending_turn_id: str | None = None
+        self.active_turn_id: str | None = None
+        self.active_response_id: str | None = None
+
+        self.committed_at: dict[str, float] = {}
+        self.first_audio_at: dict[str, float] = {}
+        self.cancel_requested_at: dict[str, float] = {}
+        self.cancel_ack_at: dict[str, float] = {}
+
+        self.cancelled_response_ids: set[str] = set()
+        self.known_response_ids: set[str] = set()
+        self.next_sequence: dict[str, int] = {}
+        self.delivered_audio: list[dict[str, object]] = []
+        self.trace: list[dict[str, object]] = []
+        self._last_event_at: float | None = None
+
+    def process(self, event: RealtimeEvent) -&gt; tuple[ControlAction, ...]:
+        """Validate and apply one event, returning explicit control actions."""
+        if not isinstance(event, RealtimeEvent):
+            raise TypeError("event must be RealtimeEvent")
+
+        try:
+            self._validate_event(event)
+            actions, decision, reason = self._dispatch(event)
+        except ProtocolError as error:
+            self._record(event, "rejected", str(error), ())
+            raise
+
+        self._last_event_at = event.at
+        self._record(event, decision, reason, actions)
+        return actions
+
+    def _validate_event(self, event: RealtimeEvent) -&gt; None:
+        if event.kind not in EVENT_KINDS:
+            raise ProtocolError(f"unsupported event kind: {event.kind}")
+        if not isinstance(event.turn_id, str) or not event.turn_id.strip():
+            raise ProtocolError("turn_id must be a non-empty string")
+        if (
+            isinstance(event.at, bool)
+            or not isinstance(event.at, (int, float))
+            or not isfinite(event.at)
+            or event.at &lt; 0
+        ):
+            raise ProtocolError("at must be a finite non-negative timestamp")
+        if self._last_event_at is not None and event.at &lt; self._last_event_at:
+            raise ProtocolError("events must be processed in timestamp order")
+
+        if event.kind.startswith("input."):
+            if any(
+                value is not None
+                for value in (event.response_id, event.sequence, event.payload)
+            ):
+                raise ProtocolError("input events cannot carry response fields")
+            return
+
+        if not isinstance(event.response_id, str) or not event.response_id.strip():
+            raise ProtocolError("response events require response_id")
+
+        if event.kind == "response.audio.delta":
+            if (
+                isinstance(event.sequence, bool)
+                or not isinstance(event.sequence, int)
+                or event.sequence &lt; 0
+            ):
+                raise ProtocolError("audio delta requires a non-negative sequence")
+            if not isinstance(event.payload, str) or not event.payload:
+                raise ProtocolError("audio delta requires a non-empty payload")
+        elif event.sequence is not None or event.payload is not None:
+            raise ProtocolError("only audio delta may carry sequence and payload")
+
+    def _dispatch(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        handlers = {
+            "input.speech_started": self._on_speech_started,
+            "input.committed": self._on_input_committed,
+            "response.started": self._on_response_started,
+            "response.audio.delta": self._on_audio_delta,
+            "response.completed": self._on_response_completed,
+            "response.cancelled": self._on_response_cancelled,
+        }
+        return handlers[event.kind](event)
+
+    def _on_speech_started(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        if event.turn_id in self.committed_at or event.turn_id == self.speech_turn_id:
+            raise ProtocolError(f"turn already started: {event.turn_id}")
+
+        actions: tuple[ControlAction, ...] = ()
+        reason = "user_started_speaking"
+        if self.active_response_id is not None:
+            interrupted_response = self.active_response_id
+            self.cancelled_response_ids.add(interrupted_response)
+            self.cancel_requested_at[interrupted_response] = event.at
+            actions = (
+                ControlAction("response.cancel", interrupted_response),
+                ControlAction("playback.clear", interrupted_response),
+            )
+            reason = "barge_in"
+
+        # New speech supersedes a response that has not started yet as well as a
+        # response that has just been cancelled.
+        self.speech_turn_id = event.turn_id
+        self.pending_turn_id = None
+        self.active_turn_id = None
+        self.active_response_id = None
+        self.state = "listening"
+        return actions, "accepted", reason
+
+    def _on_input_committed(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        if self.speech_turn_id != event.turn_id:
+            raise ProtocolError("input must start before it can be committed")
+
+        self.committed_at[event.turn_id] = event.at
+        self.pending_turn_id = event.turn_id
+        self.speech_turn_id = None
+        self.state = "waiting_response"
+        return (), "accepted", "input_ready_for_agent"
+
+    def _on_response_started(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if self.state != "waiting_response" or self.pending_turn_id != event.turn_id:
+            raise ProtocolError("response can start only for the committed pending turn")
+        if response_id in self.known_response_ids:
+            raise ProtocolError(f"response_id already used: {response_id}")
+
+        self.known_response_ids.add(response_id)
+        self.next_sequence[response_id] = 0
+        self.active_turn_id = event.turn_id
+        self.active_response_id = response_id
+        self.pending_turn_id = None
+        self.state = "responding"
+        return (), "accepted", "response_became_active"
+
+    def _on_audio_delta(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        assert event.sequence is not None
+        assert event.payload is not None
+
+        if response_id in self.cancelled_response_ids:
+            return (), "ignored", "cancelled_response"
+        if response_id != self.active_response_id:
+            return (), "ignored", "stale_or_unknown_response"
+        if event.turn_id != self.active_turn_id:
+            raise ProtocolError("active response belongs to another turn")
+
+        expected = self.next_sequence[response_id]
+        if event.sequence &lt; expected:
+            return (), "ignored", "duplicate_audio_sequence"
+        if event.sequence &gt; expected:
+            raise ProtocolError(
+                f"audio sequence gap: expected {expected}, got {event.sequence}"
+            )
+
+        self.next_sequence[response_id] = expected + 1
+        self.first_audio_at.setdefault(event.turn_id, event.at)
+        self.delivered_audio.append(
+            {
+                "turn_id": event.turn_id,
+                "response_id": response_id,
+                "sequence": event.sequence,
+                "payload": event.payload,
+                "at": event.at,
+            }
+        )
+        action = ControlAction("audio.deliver", response_id, event.payload)
+        return (action,), "accepted", "audio_delivered"
+
+    def _on_response_completed(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if response_id in self.cancelled_response_ids:
+            return (), "ignored", "cancelled_response"
+        if response_id != self.active_response_id:
+            return (), "ignored", "stale_or_unknown_response"
+        if event.turn_id != self.active_turn_id:
+            raise ProtocolError("active response belongs to another turn")
+
+        self.active_turn_id = None
+        self.active_response_id = None
+        self.state = "listening"
+        return (), "accepted", "response_finished"
+
+    def _on_response_cancelled(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if response_id not in self.cancelled_response_ids:
+            return (), "ignored", "unexpected_cancel_ack"
+        if response_id in self.cancel_ack_at:
+            return (), "ignored", "duplicate_cancel_ack"
+
+        self.cancel_ack_at[response_id] = event.at
+        return (), "accepted", "cancel_acknowledged"
+
+    def _record(
+        self,
+        event: RealtimeEvent,
+        decision: str,
+        reason: str,
+        actions: tuple[ControlAction, ...],
+    ) -&gt; None:
+        self.trace.append(
+            {
+                "kind": event.kind,
+                "at": event.at,
+                "turn_id": event.turn_id,
+                "response_id": event.response_id,
+                "sequence": event.sequence,
+                "decision": decision,
+                "reason": reason,
+                "actions": [action.kind for action in actions],
+            }
+        )
+
+    def time_to_first_audio(self, turn_id: str) -&gt; float | None:
+        """Seconds from committed user input to the first delivered audio chunk."""
+        if turn_id not in self.committed_at or turn_id not in self.first_audio_at:
+            return None
+        return round(self.first_audio_at[turn_id] - self.committed_at[turn_id], 6)
+
+    def cancellation_latency(self, response_id: str) -&gt; float | None:
+        """Seconds from local cancel request to provider cancellation acknowledgement."""
+        if (
+            response_id not in self.cancel_requested_at
+            or response_id not in self.cancel_ack_at
+        ):
+            return None
+        return round(
+            self.cancel_ack_at[response_id]
+            - self.cancel_requested_at[response_id],
+            6,
+        )
+
+
+def evaluate_realtime_run(
+    controller: RealtimeTurnController,
+    *,
+    turn_id: str,
+    response_id: str,
+    max_ttfa: float,
+    max_cancel_latency: float,
+) -&gt; dict[str, object]:
+    """Apply the lesson 7.5 idea: explicit checks and evidence, not one vague score."""
+    if max_ttfa &lt;= 0 or max_cancel_latency &lt;= 0:
+        raise ValueError("latency limits must be positive")
+
+    ttfa = controller.time_to_first_audio(turn_id)
+    cancel_latency = controller.cancellation_latency(response_id)
+    cancel_required = response_id in controller.cancel_requested_at
+    cancel_at = controller.cancel_requested_at.get(response_id)
+    late_audio_delivered = any(
+        item["response_id"] == response_id
+        and cancel_at is not None
+        and item["at"] &gt; cancel_at
+        for item in controller.delivered_audio
+    )
+
+    checks = {
+        "input_committed": turn_id in controller.committed_at,
+        "first_audio_observed": ttfa is not None,
+        "ttfa_within_slo": ttfa is not None and ttfa &lt;= max_ttfa,
+        "cancel_acknowledged": not cancel_required or cancel_latency is not None,
+        "cancel_latency_within_slo": (
+            not cancel_required
+            or (cancel_latency is not None and cancel_latency &lt;= max_cancel_latency)
+        ),
+        "no_audio_delivered_after_cancel": not late_audio_delivered,
+    }
+    return {
+        "turn_id": turn_id,
+        "response_id": response_id,
+        "metrics": {
+            "ttfa": ttfa,
+            "cancel_latency": cancel_latency,
+        },
+        "checks": checks,
+        "decision": "accept" if all(checks.values()) else "reject",
+    }
+
+
+def _demo() -&gt; None:
+    controller = RealtimeTurnController()
+    events = [
+        RealtimeEvent("input.speech_started", 0.00, "turn-1"),
+        RealtimeEvent("input.committed", 0.40, "turn-1"),
+        RealtimeEvent("response.started", 0.55, "turn-1", "response-1"),
+        RealtimeEvent(
+            "response.audio.delta", 0.62, "turn-1", "response-1", 0, "Здравствуйте"
+        ),
+        RealtimeEvent("input.speech_started", 0.90, "turn-2"),
+        RealtimeEvent(
+            "response.audio.delta", 0.94, "turn-1", "response-1", 1, "!"
+        ),
+        RealtimeEvent("response.cancelled", 1.00, "turn-1", "response-1"),
+    ]
+    for event in events:
+        actions = controller.process(event)
+        if actions:
+            print(event.kind, "-&gt;", [action.kind for action in actions])
+
+    report = evaluate_realtime_run(
+        controller,
+        turn_id="turn-1",
+        response_id="response-1",
+        max_ttfa=0.30,
+        max_cancel_latency=0.15,
+    )
+    print("delivered:", [item["payload"] for item in controller.delivered_audio])
+    print("report:", report)
 
 
 if __name__ == "__main__":
-    agent = StreamingAgent()
-    print("полный ответ:", agent.respond(["при", "вет", "как", "дела"]))
-    print("state:", agent.state)
-    print("перебили:", agent.respond(["я", "сейчас", "расскажу", "длинно"], interrupt_after=2))
-    print("state:", agent.state)
-    print("TTFT:", first_token_latency([0.18, 0.05, 0.05]))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-outputs-streaming-loop-py" open><summary><span class="fname">outputs/streaming_loop.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Realtime и голосовые агенты: турновый streaming-цикл с barge-in — Build It 7.6.
+    _demo()
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-07-agent-engineering-06-realtime-voice-agents-outputs-streaming-loop-py" open><summary><span class="fname">outputs/streaming_loop.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Provider-neutral realtime turn controller for lesson 7.6.
 
-Без зависимостей. Голосовой/realtime агент отличается от чат-агента двумя вещами:
-ответ идёт ПОТОКОМ (по токенам/чанкам) и пользователь может перебить (barge-in) —
-тогда текущий ответ обрывается. Здесь моделируем этот цикл детерминированно.
-В USE IT — OpenAI Realtime / Gemini Live (аудио, низкая задержка).
+The controller does not process audio and does not call a provider.  It makes the
+session-control contract observable: ordered events, turn ownership, response
+cancellation, stale audio suppression, latency metrics, and an inspectable trace.
 """
 
+from __future__ import annotations
 
-class StreamingAgent:
-    """Стримит ответ по токенам; barge-in (перебивание) обрывает текущий турн."""
-
-    def __init__(self):
-        self.state = "idle"          # idle | speaking | interrupted
-        self.transcript = []         # завершённые/прерванные реплики
-
-    def respond(self, tokens, interrupt_after=None):
-        """Произнести ответ потоком. interrupt_after=N → пользователь перебил после N токенов."""
-        self.state = "speaking"
-        said = []
-        for i, tok in enumerate(tokens):
-            if interrupt_after is not None and i &gt;= interrupt_after:
-                self.state = "interrupted"          # barge-in: бросаем остаток
-                self.transcript.append({"said": said, "interrupted": True})
-                return said
-            said.append(tok)
-        self.state = "idle"
-        self.transcript.append({"said": said, "interrupted": False})
-        return said
+from dataclasses import dataclass
+from math import isfinite
 
 
-def first_token_latency(timeline):
-    """Задержка до первого токена (TTFT) — ключевая метрика realtime."""
-    return timeline[0] if timeline else None
+EVENT_KINDS = {
+    "input.speech_started",
+    "input.committed",
+    "response.started",
+    "response.audio.delta",
+    "response.completed",
+    "response.cancelled",
+}
+
+
+class ProtocolError(ValueError):
+    """The event contradicts the turn protocol and must not mutate the session."""
+
+
+@dataclass(frozen=True)
+class RealtimeEvent:
+    """One ordered fact received from VAD, the client, or a provider adapter."""
+
+    kind: str
+    at: float
+    turn_id: str
+    response_id: str | None = None
+    sequence: int | None = None
+    payload: str | None = None
+
+
+@dataclass(frozen=True)
+class ControlAction:
+    """A side effect for the provider adapter or local audio player."""
+
+    kind: str
+    response_id: str | None = None
+    payload: str | None = None
+
+
+class RealtimeTurnController:
+    """Apply realtime events while enforcing cancellation and ordering invariants."""
+
+    def __init__(self) -&gt; None:
+        self.state = "listening"  # listening | waiting_response | responding
+        self.speech_turn_id: str | None = None
+        self.pending_turn_id: str | None = None
+        self.active_turn_id: str | None = None
+        self.active_response_id: str | None = None
+
+        self.committed_at: dict[str, float] = {}
+        self.first_audio_at: dict[str, float] = {}
+        self.cancel_requested_at: dict[str, float] = {}
+        self.cancel_ack_at: dict[str, float] = {}
+
+        self.cancelled_response_ids: set[str] = set()
+        self.known_response_ids: set[str] = set()
+        self.next_sequence: dict[str, int] = {}
+        self.delivered_audio: list[dict[str, object]] = []
+        self.trace: list[dict[str, object]] = []
+        self._last_event_at: float | None = None
+
+    def process(self, event: RealtimeEvent) -&gt; tuple[ControlAction, ...]:
+        """Validate and apply one event, returning explicit control actions."""
+        if not isinstance(event, RealtimeEvent):
+            raise TypeError("event must be RealtimeEvent")
+
+        try:
+            self._validate_event(event)
+            actions, decision, reason = self._dispatch(event)
+        except ProtocolError as error:
+            self._record(event, "rejected", str(error), ())
+            raise
+
+        self._last_event_at = event.at
+        self._record(event, decision, reason, actions)
+        return actions
+
+    def _validate_event(self, event: RealtimeEvent) -&gt; None:
+        if event.kind not in EVENT_KINDS:
+            raise ProtocolError(f"unsupported event kind: {event.kind}")
+        if not isinstance(event.turn_id, str) or not event.turn_id.strip():
+            raise ProtocolError("turn_id must be a non-empty string")
+        if (
+            isinstance(event.at, bool)
+            or not isinstance(event.at, (int, float))
+            or not isfinite(event.at)
+            or event.at &lt; 0
+        ):
+            raise ProtocolError("at must be a finite non-negative timestamp")
+        if self._last_event_at is not None and event.at &lt; self._last_event_at:
+            raise ProtocolError("events must be processed in timestamp order")
+
+        if event.kind.startswith("input."):
+            if any(
+                value is not None
+                for value in (event.response_id, event.sequence, event.payload)
+            ):
+                raise ProtocolError("input events cannot carry response fields")
+            return
+
+        if not isinstance(event.response_id, str) or not event.response_id.strip():
+            raise ProtocolError("response events require response_id")
+
+        if event.kind == "response.audio.delta":
+            if (
+                isinstance(event.sequence, bool)
+                or not isinstance(event.sequence, int)
+                or event.sequence &lt; 0
+            ):
+                raise ProtocolError("audio delta requires a non-negative sequence")
+            if not isinstance(event.payload, str) or not event.payload:
+                raise ProtocolError("audio delta requires a non-empty payload")
+        elif event.sequence is not None or event.payload is not None:
+            raise ProtocolError("only audio delta may carry sequence and payload")
+
+    def _dispatch(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        handlers = {
+            "input.speech_started": self._on_speech_started,
+            "input.committed": self._on_input_committed,
+            "response.started": self._on_response_started,
+            "response.audio.delta": self._on_audio_delta,
+            "response.completed": self._on_response_completed,
+            "response.cancelled": self._on_response_cancelled,
+        }
+        return handlers[event.kind](event)
+
+    def _on_speech_started(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        if event.turn_id in self.committed_at or event.turn_id == self.speech_turn_id:
+            raise ProtocolError(f"turn already started: {event.turn_id}")
+
+        actions: tuple[ControlAction, ...] = ()
+        reason = "user_started_speaking"
+        if self.active_response_id is not None:
+            interrupted_response = self.active_response_id
+            self.cancelled_response_ids.add(interrupted_response)
+            self.cancel_requested_at[interrupted_response] = event.at
+            actions = (
+                ControlAction("response.cancel", interrupted_response),
+                ControlAction("playback.clear", interrupted_response),
+            )
+            reason = "barge_in"
+
+        # New speech supersedes a response that has not started yet as well as a
+        # response that has just been cancelled.
+        self.speech_turn_id = event.turn_id
+        self.pending_turn_id = None
+        self.active_turn_id = None
+        self.active_response_id = None
+        self.state = "listening"
+        return actions, "accepted", reason
+
+    def _on_input_committed(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        if self.speech_turn_id != event.turn_id:
+            raise ProtocolError("input must start before it can be committed")
+
+        self.committed_at[event.turn_id] = event.at
+        self.pending_turn_id = event.turn_id
+        self.speech_turn_id = None
+        self.state = "waiting_response"
+        return (), "accepted", "input_ready_for_agent"
+
+    def _on_response_started(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if self.state != "waiting_response" or self.pending_turn_id != event.turn_id:
+            raise ProtocolError("response can start only for the committed pending turn")
+        if response_id in self.known_response_ids:
+            raise ProtocolError(f"response_id already used: {response_id}")
+
+        self.known_response_ids.add(response_id)
+        self.next_sequence[response_id] = 0
+        self.active_turn_id = event.turn_id
+        self.active_response_id = response_id
+        self.pending_turn_id = None
+        self.state = "responding"
+        return (), "accepted", "response_became_active"
+
+    def _on_audio_delta(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        assert event.sequence is not None
+        assert event.payload is not None
+
+        if response_id in self.cancelled_response_ids:
+            return (), "ignored", "cancelled_response"
+        if response_id != self.active_response_id:
+            return (), "ignored", "stale_or_unknown_response"
+        if event.turn_id != self.active_turn_id:
+            raise ProtocolError("active response belongs to another turn")
+
+        expected = self.next_sequence[response_id]
+        if event.sequence &lt; expected:
+            return (), "ignored", "duplicate_audio_sequence"
+        if event.sequence &gt; expected:
+            raise ProtocolError(
+                f"audio sequence gap: expected {expected}, got {event.sequence}"
+            )
+
+        self.next_sequence[response_id] = expected + 1
+        self.first_audio_at.setdefault(event.turn_id, event.at)
+        self.delivered_audio.append(
+            {
+                "turn_id": event.turn_id,
+                "response_id": response_id,
+                "sequence": event.sequence,
+                "payload": event.payload,
+                "at": event.at,
+            }
+        )
+        action = ControlAction("audio.deliver", response_id, event.payload)
+        return (action,), "accepted", "audio_delivered"
+
+    def _on_response_completed(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if response_id in self.cancelled_response_ids:
+            return (), "ignored", "cancelled_response"
+        if response_id != self.active_response_id:
+            return (), "ignored", "stale_or_unknown_response"
+        if event.turn_id != self.active_turn_id:
+            raise ProtocolError("active response belongs to another turn")
+
+        self.active_turn_id = None
+        self.active_response_id = None
+        self.state = "listening"
+        return (), "accepted", "response_finished"
+
+    def _on_response_cancelled(
+        self, event: RealtimeEvent
+    ) -&gt; tuple[tuple[ControlAction, ...], str, str]:
+        response_id = event.response_id
+        assert response_id is not None
+        if response_id not in self.cancelled_response_ids:
+            return (), "ignored", "unexpected_cancel_ack"
+        if response_id in self.cancel_ack_at:
+            return (), "ignored", "duplicate_cancel_ack"
+
+        self.cancel_ack_at[response_id] = event.at
+        return (), "accepted", "cancel_acknowledged"
+
+    def _record(
+        self,
+        event: RealtimeEvent,
+        decision: str,
+        reason: str,
+        actions: tuple[ControlAction, ...],
+    ) -&gt; None:
+        self.trace.append(
+            {
+                "kind": event.kind,
+                "at": event.at,
+                "turn_id": event.turn_id,
+                "response_id": event.response_id,
+                "sequence": event.sequence,
+                "decision": decision,
+                "reason": reason,
+                "actions": [action.kind for action in actions],
+            }
+        )
+
+    def time_to_first_audio(self, turn_id: str) -&gt; float | None:
+        """Seconds from committed user input to the first delivered audio chunk."""
+        if turn_id not in self.committed_at or turn_id not in self.first_audio_at:
+            return None
+        return round(self.first_audio_at[turn_id] - self.committed_at[turn_id], 6)
+
+    def cancellation_latency(self, response_id: str) -&gt; float | None:
+        """Seconds from local cancel request to provider cancellation acknowledgement."""
+        if (
+            response_id not in self.cancel_requested_at
+            or response_id not in self.cancel_ack_at
+        ):
+            return None
+        return round(
+            self.cancel_ack_at[response_id]
+            - self.cancel_requested_at[response_id],
+            6,
+        )
+
+
+def evaluate_realtime_run(
+    controller: RealtimeTurnController,
+    *,
+    turn_id: str,
+    response_id: str,
+    max_ttfa: float,
+    max_cancel_latency: float,
+) -&gt; dict[str, object]:
+    """Apply the lesson 7.5 idea: explicit checks and evidence, not one vague score."""
+    if max_ttfa &lt;= 0 or max_cancel_latency &lt;= 0:
+        raise ValueError("latency limits must be positive")
+
+    ttfa = controller.time_to_first_audio(turn_id)
+    cancel_latency = controller.cancellation_latency(response_id)
+    cancel_required = response_id in controller.cancel_requested_at
+    cancel_at = controller.cancel_requested_at.get(response_id)
+    late_audio_delivered = any(
+        item["response_id"] == response_id
+        and cancel_at is not None
+        and item["at"] &gt; cancel_at
+        for item in controller.delivered_audio
+    )
+
+    checks = {
+        "input_committed": turn_id in controller.committed_at,
+        "first_audio_observed": ttfa is not None,
+        "ttfa_within_slo": ttfa is not None and ttfa &lt;= max_ttfa,
+        "cancel_acknowledged": not cancel_required or cancel_latency is not None,
+        "cancel_latency_within_slo": (
+            not cancel_required
+            or (cancel_latency is not None and cancel_latency &lt;= max_cancel_latency)
+        ),
+        "no_audio_delivered_after_cancel": not late_audio_delivered,
+    }
+    return {
+        "turn_id": turn_id,
+        "response_id": response_id,
+        "metrics": {
+            "ttfa": ttfa,
+            "cancel_latency": cancel_latency,
+        },
+        "checks": checks,
+        "decision": "accept" if all(checks.values()) else "reject",
+    }
+
+
+def _demo() -&gt; None:
+    controller = RealtimeTurnController()
+    events = [
+        RealtimeEvent("input.speech_started", 0.00, "turn-1"),
+        RealtimeEvent("input.committed", 0.40, "turn-1"),
+        RealtimeEvent("response.started", 0.55, "turn-1", "response-1"),
+        RealtimeEvent(
+            "response.audio.delta", 0.62, "turn-1", "response-1", 0, "Здравствуйте"
+        ),
+        RealtimeEvent("input.speech_started", 0.90, "turn-2"),
+        RealtimeEvent(
+            "response.audio.delta", 0.94, "turn-1", "response-1", 1, "!"
+        ),
+        RealtimeEvent("response.cancelled", 1.00, "turn-1", "response-1"),
+    ]
+    for event in events:
+        actions = controller.process(event)
+        if actions:
+            print(event.kind, "-&gt;", [action.kind for action in actions])
+
+    report = evaluate_realtime_run(
+        controller,
+        turn_id="turn-1",
+        response_id="response-1",
+        max_ttfa=0.30,
+        max_cancel_latency=0.15,
+    )
+    print("delivered:", [item["payload"] for item in controller.delivered_audio])
+    print("report:", report)
 
 
 if __name__ == "__main__":
-    agent = StreamingAgent()
-    print("полный ответ:", agent.respond(["при", "вет", "как", "дела"]))
-    print("state:", agent.state)
-    print("перебили:", agent.respond(["я", "сейчас", "расскажу", "длинно"], interrupt_after=2))
-    print("state:", agent.state)
-    print("TTFT:", first_token_latency([0.18, 0.05, 0.05]))
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+    _demo()
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~6 · <strong>DoD:</strong> 12 поведенческих тестов зелёные; event order, IDs и sequence проверяются; barge-in создаёт provider cancel и local playback clear; поздний audio delta отменённого response не доставляется; TTFA и cancellation latency вычислены по явным событиям; eval-report содержит checks и <code>accept / reject</code>; переносимый controller заполнен. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/agent-evals/"><small>← 7.5</small>Evals агентов</a><a href="../../lessons/orchestrator-and-subagents/" style="text-align:right"><small>8.1 →</small>Оркестратор и субагенты</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=88fcf1e45177"></script>
-  <script src="../../progress.js?v=88fcf1e45177"></script>
-  <script src="../../header.js?v=88fcf1e45177"></script>
-  <script src="../../app.js?v=88fcf1e45177"></script>
+  <script src="../../data.js?v=b3a103e958b5"></script>
+  <script src="../../progress.js?v=b3a103e958b5"></script>
+  <script src="../../header.js?v=b3a103e958b5"></script>
+  <script src="../../app.js?v=b3a103e958b5"></script>
 </body>
 </html>
