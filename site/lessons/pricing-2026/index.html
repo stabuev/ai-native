@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>9.1 Цены 2026 и за что платишь — AI Native</title>
-  <meta name="description" content="Платишь за токены, а не за запросы; стоимость надо уметь считать до отправки.">
+  <title>9.1 От токенов к бюджету процесса — AI Native</title>
+  <meta name="description" content="Урок 9.1 курса AI Native: От токенов к бюджету процесса. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/pricing-2026/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="9.1 Цены 2026 и за что платишь — AI Native">
-  <meta property="og:description" content="Платишь за токены, а не за запросы; стоимость надо уметь считать до отправки.">
+  <meta property="og:title" content="9.1 От токенов к бюджету процесса — AI Native">
+  <meta property="og:description" content="Урок 9.1 курса AI Native: От токенов к бюджету процесса. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/pricing-2026/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=a7c6113fed24">
+  <link rel="stylesheet" href="../../style.css?v=7c8f6616e7b9">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,152 +31,457 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.1 · Цены 2026 и за что платишь</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Это вход в Фазу 9 — деньги.</strong> Мы умеем строить агентов и мульти-агентов; теперь научимся не разоряться на них. Открой <code>Handoff в Фазу 9</code> из decision record 8.4: число ветвей, model calls, retry bound, доля human resolution и объём runs станут множителями стоимости. Если ты проходишь урок отдельно, используй учебный сценарий ниже.</p><p>Здесь мы считаем <strong>стоимость модельных токенов</strong>, а не полный TCO выбранной архитектуры. Лицензия платформы, compute, storage, queue, observability и сопровождение остаются отдельными строками решения 8.4. Начинается модельная экономика с базового навыка: посчитать стоимость вызовов <strong>до</strong> отправки.</p><blockquote><strong>MOTTO.</strong> Платишь за токены, а не за запросы; стоимость надо уметь считать до отправки.</blockquote><h2>PROBLEM</h2><p>«Сколько это будет стоить в проде на 100k запросов в день?» — без калькулятора это гадание, а ошибка тут стоит реальных денег. Цена зависит от трёх вещей: какой модели, сколько входных и выходных токенов, и в каком режиме (обычный / кэш / batch).</p><p>Не считая заранее, легко словить счёт в 10× из-за одной неоптимальной модели или невключённого кэша. И наоборот: понимая формулу, видишь, где главный рычаг (спойлер — выбор модели), и режешь расходы осознанно. Соберём калькулятор, который считает доллары из токенов.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Думай про API как про <strong>такси с поминутной тарификацией</strong>, а не фиксированной ценой за поездку. Платишь не «за запрос», а за <strong>пробег в токенах</strong> — и вход, и выход тарифицируются отдельно, причём выход обычно в разы дороже входа (у Claude — впятеро: вход $X, выход $5X). Разные модели — это разные классы такси: разброс цен между «эконом» (Flash) и «бизнес» (Opus) — на порядки. Поэтому первый и главный вопрос экономии — не «как короче ехать», а «на какой машине».</p><p>Два режима дают скидку: <strong>prompt caching</strong> (повторно используемый кусок входа читается из кэша за 10% цены) и <strong>batch API</strong> (асинхронная пачка — −50% на всё).</p><h3>Как это работает</h3><pre><code>стоимость = (вход × цена_вход + выход × цена_выход) / 1M
-   модификаторы (стэкаются):
-   - prompt caching: чтение из кэша ≈ 0.1× цены входа (но запись кэша стоит 1.25×/2×)
-   - batch API: −50% на вход и выход</code></pre><ul><li><code>PRICES</code> — карта цен ($/1M токенов, вход/выход) по моделям.</li><li><code>cost(model, n_in, n_out, cached_in, batch)</code> — стоимость вызова: свежий вход по полной цене, кэшированный — за 10%, выход по своей цене, всё × 0.5 в batch.</li><li><code>compare(models, n_in, n_out)</code> — отсортировать модели по цене того же запроса.</li></ul><p>Главный вывод формулы: множитель <code>цена_вход</code>/<code>цена_выход</code> различается между моделями <strong>на порядки</strong>, а число токенов — нет. Значит, выбор модели двигает счёт сильнее любой микрооптимизации промпта — это фундамент маршрутизации (9.2–9.3).</p><h2>РАЗБОР ПО ШАГАМ</h2><p><strong>Рычаг №1 — модель.</strong> Один и тот же запрос <code>1000</code> вход / <code>500</code> выход, считаем <code>(вход×цена_вход + выход×цена_выход) / 1e6</code>:</p><pre><code>Opus 4.8 ($5/$25):           (1000×5  + 500×25)  / 1e6 = 17500/1e6 = $0.01750
-DeepSeek V4-Flash ($0.14/$0.28): (1000×0.14 + 500×0.28)/1e6 =   280/1e6 = $0.00028
-                                                   отношение ≈ 62×</code></pre><p>Тот же текст — в <strong>~62 раза</strong> дороже на топ-модели. Вот почему выбор модели — рычаг №1.</p><p><strong>Рычаг №2 — кэш.</strong> Sonnet 4.6 ($3/$15), запрос <code>10000</code> вход / <code>500</code> выход, из них <code>8000</code> входных — повторяемый контекст (системный промпт, документ):</p><pre><code>без кэша: (10000×3 + 500×15) / 1e6 = 37500/1e6 = $0.03750
-с кэшем:  свежие 2000×3 + кэш 8000×3×0.1 + выход 500×15, всё /1e6
-        = (6000 + 2400 + 7500)/1e6 = 15900/1e6 = $0.01590   (−58%)</code></pre><p>Кэш срезал больше половины, потому что огромный повторяемый вход поехал по 10% цены. <strong>Batch</strong> добавил бы ещё −50% поверх. Важная тонкость: запись в кэш стоит <strong>дороже</strong> обычного входа (1.25× для 5-минутного, 2× для часового), поэтому кэш окупается только при <strong>повторном</strong> использовании — после одного чтения для 5-минутного окна, после двух для часового. На один разовый запрос кэш не выгоден.</p><h2>BUILD IT</h2><p><strong>Задание: собери калькулятор стоимости</strong> — токены → доллары, с кэшем и batch. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/9.1-pricing/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>cost_calculator.py</code>:</p><ul><li><strong><code>PRICES</code></strong> — словарь <code>{model: (цена_вход, цена_выход)}</code> в $/1M токенов (актуальные цены — в USE IT ниже).</li><li><strong><code>cost(model, n_in, n_out, cached_in=0, batch=False)</code></strong> — стоимость вызова в $. Неизвестная модель → <code>KeyError</code>. Свежий вход = <code>n_in − cached_in</code> по полной цене; кэшированный = <code>cached_in × цена_вход × 0.1</code>; выход по своей цене; сумма <code>/ 1e6</code>; если <code>batch</code> — × 0.5.</li><li><strong><code>compare(models, n_in, n_out)</code></strong> — список <code>(model, стоимость)</code> по возрастанию.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_cost_calculator.py</code> зелёные — они проверяют: базовый расчёт (Sonnet 1M+1M = $18); Opus дороже Haiku; кэш снижает цену; batch ровно вдвое дешевле; неизвестная модель → <code>KeyError</code>; <code>compare</code> ставит дешёвую модель первой.</p><pre><code>pytest code -q             # красное → реализуй cost → зелёное
-python code/cost_calculator.py # демо: сравнение моделей + эффект кэша/batch</code></pre><p><strong>Подсказка.</strong> <code>fresh_in = max(0, n_in - cached_in)</code>. Формула: <code>(fresh_in×p_in + cached_in×p_in×0.1 + n_out×p_out) / 1e6</code>, затем <code>× 0.5</code> при batch. <code>compare</code> — <code>sorted(..., key=lambda x: x[1])</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Сверка с реальными тарифами (мульти-провайдер) — держи карту цен в одном месте и сверяйся с официальными страницами, цены меняются.</p><p><strong>Цены на 2026-06 ($/1M, вход/выход):</strong></p><ul><li><strong>Anthropic:</strong> Opus 4.8 — $5 / $25 · Sonnet 4.6 — $3 / $15 · Haiku 4.5 — $1 / $5. Prompt caching: чтение <strong>0.1×</strong>, запись <strong>1.25×</strong> (5 мин) / <strong>2×</strong> (1 ч); Batch API — <strong>−50%</strong> на вход и выход; скидки стэкаются.</li><li><strong>DeepSeek V4-Flash</strong> (open-weight, MIT) — <strong>$0.14 / $0.28</strong> (cache-hit входа — <strong>$0.0028</strong>): самый дешёвый frontier-class, в десятки раз ниже закрытых топов.</li><li><strong>OpenAI / Google</strong> — свои тарифы и кэш/batch; подставляй актуальные.</li></ul><p>Реальный якорь масштаба (Anthropic): 10 000 тикетов поддержки по ~3 700 токенов на Haiku 4.5 ≈ <strong>$37</strong>. Та же нагрузка на Opus была бы кратно дороже — отсюда вся Фаза 9.</p><p>⚠️ Цены и модели быстро устаревают — это снимок на 2026-06-30. Перед расчётами сверься с актуальными страницами тарифов. Учти и нюанс токенайзера: Opus 4.7+ использует новый токенайзер и может тратить до <strong>35% больше токенов</strong> на тот же текст — это тоже влияет на эффективную стоимость.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Бюджет-калькулятор → <a href="#f-phases-09-model-economics-finops-01-pricing-2026-outputs-cost-calculator-py"><code>outputs/cost_calculator.py</code></a></p><p>Переиспользуемый калькулятор (токены → $, с кэшем/batch) — основа для маршрутизации (9.2–9.3) и FinOps-учёта (9.4). Связан с <code>prompt-token-budgeter</code> из урока 1.1: тот считает токены, этот — деньги.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать «за запрос», а не за токены.</strong> Платишь за вход + выход раздельно, и выход дороже входа в разы. Длинный ответ дороже длинного вопроса при том же числе токенов.</li><li><strong>Игнорировать выбор модели как рычаг.</strong> Разброс цен между моделями — на порядки (десятки раз). Это двигает счёт сильнее любой правки промпта; модель выбирают под задачу (9.2).</li><li><strong>Думать, что кэш бесплатен.</strong> Запись в кэш стоит 1.25×/2× входа. Кэш окупается только при повторном использовании — на разовый запрос он в минус.</li><li><strong>Забывать про batch на нетерминальных задачах.</strong> Асинхронная пачка — это −50% на всё. Для несрочного (отчёты, разметка) не использовать batch — переплата вдвое.</li><li><strong>Брать устаревшую карту цен.</strong> Цены и модели меняются ежемесячно. Держи <code>PRICES</code> в одном месте и сверяй с официальными тарифами, а не с числами из памяти.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="9.1"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Anthropic — Pricing</a> — тарифы, prompt caching, batch.</li><li><a href="https://openai.com/api/pricing/" target="_blank" rel="noopener">OpenAI — API pricing</a> — цены моделей OpenAI.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic — Prompt caching</a> — как кэш режет стоимость входа.</li><li><a href="https://api-docs.deepseek.com/quick_start/pricing" target="_blank" rel="noopener">DeepSeek — Models &amp; Pricing</a> — open-weight модель с ценой в разы ниже закрытых.</li><li><a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">Google Gemini — Pricing</a> — мульти-провайдер: cached input ~10%, batch −50%, tiered &gt;200k токенов, «thinking tokens» по output-ставке.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/token-counting" target="_blank" rel="noopener">Anthropic — Token counting</a> — посчитать токены до отправки (кормит калькулятор урока; отдельные rate-limits).</li><li><a href="https://github.com/AgentOps-AI/tokencost" target="_blank" rel="noopener">tokencost (AgentOps)</a> — готовая оценка стоимости для 400+ LLM: <code>calculate_prompt_cost</code> / <code>calculate_completion_cost</code>.</li><li><a href="https://artificialanalysis.ai/" target="_blank" rel="noopener">Artificial Analysis</a> — независимое сравнение цена / качество / скорость (cost per task).</li><li><a href="https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json" target="_blank" rel="noopener">LiteLLM — model_prices_and_context_window.json</a> — каноничная машиночитаемая база цен 100+ моделей (cache/reasoning/tiered), с чем сверять калькулятор.</li><li><a href="https://medium.com/@iamchetansharma8/the-hidden-economics-of-llm-apis-costs-beyond-the-token-6ef389b23ed6" target="_blank" rel="noopener">Chetan Sharma — The Hidden Economics of LLM APIs (Medium)</a> — скрытые расходы за пределами токена: reasoning-токены, различие токенизаторов, ретраи, TCO.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-code-test-cost-calculator-py" open data-test="1"><summary><span class="fname">code/test_cost_calculator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
-from cost_calculator import cost, compare, PRICES
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.1 · От токенов к бюджету процесса</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Результат урока.</strong> После урока ты сможешь взять состав модельных вызовов из реального процесса, зафиксировать проверенную тарифную карточку, рассчитать стоимость одного вызова, одного запуска и периода в базовом и верхнем сценариях, а затем объяснить границы оценки и главный источник расходов.</p><p><strong>Опоры.</strong> В 1.1 ты научился считать токены конкретной модели и отделять измеренный вход от оценки будущего ответа. В 8.4 подготовил handoff: число worker-ветвей, model calls, предел retry, возможный повтор downstream и объём запусков. Здесь эти данные превращаются в денежный baseline, с которым в 9.2 можно сравнивать маршрутизацию моделей.</p><p><strong>Requires.</strong> Обязательная практика работает офлайн на Python 3 и учебном снимке тарифов. API-ключ и аккаунт не нужны. Для рабочей сметы потребуется только доступ к публичной странице тарифов выбранного провайдера; реальный API-вызов остаётся необязательным способом заменить оценку фактическим usage.</p><p><strong>Это вход в Фазу 9 — экономика моделей.</strong> До сих пор мы отвечали на вопрос «сохранит ли архитектура контракт процесса?». Теперь добавляется второй: «сколько будет стоить один результат при нашем call mix, retry и объёме?»</p><blockquote><strong>Главная мысль.</strong> Сначала зафиксируй тарифицируемые единицы и нагрузку, затем умножай на объём. Цена модели без call mix — ещё не бюджет процесса.</blockquote><h2>PROBLEM</h2><p>Команда из Фазы 8 готовит еженедельную аналитическую записку:</p><pre><code>market-worker ─┐
+               ├─ writer → готовая записка
+risks-worker ──┘</code></pre><p>Пусть каждый worker делает один модельный вызов, writer — ещё один. В месяц ожидается <code>3 000</code> запусков процесса. Руководитель спрашивает: «Какой бюджет заложить?»</p><p>Ответа «модель стоит <code>$3</code> за миллион входных токенов» недостаточно. Неизвестно:</p><ul><li>сколько входных и выходных токенов приходится на каждый шаг;</li><li>действительно ли все три шага используют один тариф;</li><li>какой режим выбран: standard, batch, priority или другой;</li><li>какие токены были обычным входом, записью кэша или чтением из кэша;</li><li>какие worker-вызовы повторятся после retry;</li><li>повторится ли writer после восстановления;</li><li>является <code>3 000</code> числом запросов, запусков процесса или готовых результатов.</li></ul><p>Даже точная цена модели не исправляет неопределённую нагрузку. И наоборот: точный call mix бесполезен без тарифа конкретной модели и режима. Нужны две согласованные половины:</p><pre><code>что и сколько исполняется × как каждая единица тарифицируется</code></pre><h2>Граница расчёта: token cost не равен TCO</h2><p>В этом уроке считаем <strong>стоимость модельных и связанных API-единиц</strong>, явно включённых в тарифную карточку. Обычно это input tokens, output tokens, cache write и cache read.</p><p>Полный <strong>TCO</strong> — total cost of ownership, полная стоимость владения — шире. В него могут входить:</p><ul><li>лицензия workflow-платформы;</li><li>compute, storage, queue и сеть;</li><li>observability и хранение trace;</li><li>server-side tools, web search или grounding с отдельным тарифом;</li><li>human review и разрешение конфликтов;</li><li>разработка, поддержка и дежурство команды;</li><li>налоги, валютная конвертация и договорные скидки.</li></ul><p>Не нужно затаскивать весь TCO в первый калькулятор. Нужно честно назвать границу: «считаем такие-то meters; перечисленные расходы не включены». В 9.4 появятся учёт, бюджеты и ROI. Сейчас строим воспроизводимый baseline модельных вызовов.</p><h2>Центральная модель: показания счётчиков × ставки</h2><p>Полезнее думать не о такси с одной ценой за поездку, а о счёте за коммунальные услуги. В нём электричество, вода и отопление имеют разные счётчики и ставки. Сложить только показания нельзя: сначала каждое показание умножается на свою ставку.</p><p>Для модельного API такими «счётчиками» служат <strong>billable meters</strong> — отдельно тарифицируемые категории использования. Например:</p><table><thead><tr><th>Billable meter</th><th>Что измеряет</th></tr></thead><tbody><tr><td><code>input</code></td><td>обычные входные токены</td></tr><tr><td><code>output</code></td><td>сгенерированные токены; у некоторых API сюда входят thinking tokens</td></tr><tr><td><code>cache_write_5m</code></td><td>токены, записанные в кэш на указанное время</td></tr><tr><td><code>cache_read</code></td><td>токены, прочитанные из уже существующего кэша</td></tr><tr><td><code>input_cache_hit</code></td><td>название cache-hit категории в другом API</td></tr></tbody></table><p>Имена не являются универсальным стандартом. Важно не слово, а соответствие между usage конкретного API и строкой его тарифа.</p><h3>Rate card</h3><p><strong>Rate card</strong>, или тарифная карточка, — проверенный снимок ставок для одной точной комбинации:</p><pre><code>provider + точный model ID + API/режим + регион или tier + дата проверки</code></pre><p>Минимальная карточка хранит:</p><pre><code>{
+    "provider": "Anthropic Claude API",
+    "model": "claude-sonnet-4-6",
+    "mode": "standard",
+    "checked_at": "2026-08-10",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "rates": {
+        "input": Decimal("3.00"),
+        "cache_write_5m": Decimal("3.75"),
+        "cache_read": Decimal("0.30"),
+        "output": Decimal("15.00"),
+    },
+}</code></pre><p>Ставки здесь указаны в USD за миллион токенов. Это не «цена Sonnet вообще», а снимок standard-тарифа Claude API, проверенный в конкретную дату. Партнёрская платформа, региональный режим или другой service tier могут дать другую карточку.</p><h3>Usage</h3><p><strong>Usage</strong> — показания meters одного вызова:</p><pre><code>{"input": 8_000, "output": 1_200}</code></pre><p>Имена usage должны совпадать с именами в <code>rates</code>. Если API вернул <code>thinking</code>, а такой ставки в карточке нет, нельзя молча проигнорировать поле или приписать его к output по памяти. Сначала выясни контракт провайдера и обнови mapping.</p><h3>Формула одного вызова</h3><pre><code>cost_call = Σ usage[meter] × rate[meter] / 1_000_000</code></pre><p>Для <code>8 000</code> input и <code>1 200</code> output по карточке выше:</p><pre><code>input  = 8 000 × $3  / 1 000 000 = $0.024
+output = 1 200 × $15 / 1 000 000 = $0.018
+итого                               $0.042</code></pre><p>Каждая строка сохраняет свою единицу. Поэтому видно не только итог, но и причину: здесь меньший output дал почти столько же расходов, сколько в несколько раз больший input.</p><h2>Почему нельзя использовать универсальную скидку</h2><p>Фраза «кэш стоит 10%, batch даёт скидку 50%» может быть верна для конкретного тарифа, но не является общей формулой всех провайдеров.</p><p>На 2026-08-10 официальная карточка Anthropic для <code>claude-sonnet-4-6</code> задаёт standard input <code>$3</code>, 5-minute cache write <code>$3.75</code>, cache read <code>$0.30</code> и output <code>$15</code> за миллион. Batch тарифицируется отдельными ставками <code>$1.50</code> и <code>$7.50</code>; cache-модификаторы могут стэковаться с batch. Источник — <a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Claude API pricing</a>.</p><p>У <code>deepseek-v4-flash</code> на ту же дату cache miss input стоит <code>$0.14</code>, cache hit — <code>$0.0028</code>, output — <code>$0.28</code>. Отношение cache hit к miss здесь <code>0.02×</code>, а не <code>0.1×</code>. Источник — <a href="https://api-docs.deepseek.com/quick_start/pricing" target="_blank" rel="noopener">DeepSeek Models &amp; Pricing</a>.</p><p>У Gemini карточки дополнительно различают модели и режимы Standard, Batch, Flex и Priority; для context caching может отдельно тарифицироваться хранение в token-hours. Это видно в <a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">Gemini Developer API pricing</a>.</p><p>Следствие для калькулятора:</p><pre><code>плохо:   global CACHE_DISCOUNT = 0.1
+         global BATCH_DISCOUNT = 0.5
+
+хорошо:  отдельная rate card для каждого provider/model/mode
+         usage использует только meters этой карточки</code></pre><p>Boolean <code>batch=True</code> скрывает важное предположение: поддерживает ли выбранный API batch, каков SLA и какие ставки действуют для cache, output и других meters. Отдельная карточка делает это предположение видимым.</p><h2>Кэш: сначала запись, потом чтение</h2><p>Низкая ставка cache read не означает, что первый запрос сразу становится дешевле. Сначала повторяемый префикс нужно записать.</p><p>Возьмём два вызова с одинаковым повторяемым входом в <code>1M</code> токенов и временно не будем считать output, потому что он одинаков в обоих вариантах.</p><p>Без кэша:</p><pre><code>первый input  $3.00
+второй input  $3.00
+итого         $6.00</code></pre><p>С 5-minute cache по приведённой карточке:</p><pre><code>первая запись  $3.75
+второе чтение  $0.30
+итого          $4.05</code></pre><p>После одного запроса вариант с записью стоил бы <code>$3.75</code> вместо <code>$3.00</code>, то есть дороже. После повторного чтения общая сумма уже ниже. Для другого TTL, провайдера, числа повторов и окна между запросами точка окупаемости изменится. Поэтому рабочая смета считает cache writes и reads разными строками, а не уменьшает весь input задним числом.</p><h2>От одного вызова к процессу</h2><p><strong>Call mix</strong> — состав модельных вызовов одного run: какие шаги вызывают какую модель, сколько раз и с каким usage. Для каждой строки нужны:</p><ul><li>название шага;</li><li>rate card;</li><li>usage одного вызова;</li><li>число логических вызовов на run;</li><li>число попыток одного вызова в выбранном сценарии.</li></ul><p>Формулы продолжают друг друга:</p><pre><code>cost_line_per_run = cost_call × calls_per_run × attempts_per_call
+cost_run          = Σ cost_line_per_run
+cost_period       = cost_run × runs_in_period</code></pre><h3>Base и upper — разные вопросы</h3><p><strong>Base scenario</strong> отвечает: сколько стоит процесс без retry при типичной плановой нагрузке? В нём <code>attempts_per_call = 1</code>.</p><p><strong>Upper scenario</strong> отвечает: какую сумму допускают наши границы исполнения, если сработает разрешённый retry? Это не прогноз «так обязательно случится», а проверяемый предел по принятой policy.</p><p>Не умножай весь процесс на два только потому, что у worker есть один retry. Если идемпотентный downstream после восстановления не повторяется, writer остаётся с одной попыткой. Именно поэтому handoff 8.4 отдельно спрашивал, сколько раз может повториться downstream.</p><h2>Разбор сметы процесса 8.4</h2><p>Используем одну учебную rate card <code>claude-sonnet-4-6 / standard</code>. В реальном проекте шаги могут иметь разные карточки.</p><table><thead><tr><th>Шаг</th><th>Input</th><th>Output</th><th>Calls/run</th><th>Attempts base</th><th>Attempts upper</th></tr></thead><tbody><tr><td><code>market-worker</code></td><td>8 000</td><td>1 200</td><td>1</td><td>1</td><td>2</td></tr><tr><td><code>risks-worker</code></td><td>7 000</td><td>1 000</td><td>1</td><td>1</td><td>2</td></tr><tr><td><code>writer</code></td><td>12 000</td><td>1 800</td><td>1</td><td>1</td><td>1</td></tr></tbody></table><p>Стоимость одного вызова:</p><pre><code>market-worker = (8 000×3 + 1 200×15) / 1M = $0.042
+risks-worker  = (7 000×3 + 1 000×15) / 1M = $0.036
+writer        = (12 000×3 + 1 800×15) / 1M = $0.063</code></pre><p>Base без retry:</p><pre><code>$0.042 + $0.036 + $0.063 = $0.141 / run
+$0.141 × 3 000 runs      = $423 / month</code></pre><p>Upper с одной дополнительной попыткой каждого worker, но без повтора writer:</p><pre><code>$0.042×2 + $0.036×2 + $0.063 = $0.219 / run
+$0.219 × 3 000 runs           = $657 / month</code></pre><p>Диапазон <code>$423–657</code> полезнее одной псевдоточной цифры. Он показывает, что retry policy может добавить до <code>$234</code> в этом workload. Следующий вопрос становится конкретным: «Как часто retry происходит на самом деле?» После production-наблюдений upper не исчезает, но рядом появляется ожидаемый сценарий на фактическом распределении попыток.</p><h2>Estimate и actual usage</h2><p>До запуска известны не все значения одинаково хорошо.</p><ul><li><strong>Input</strong> можно измерить счётчиком выбранной модели до отправки, но нужно передать ту же структуру сообщений, tools и документов, что пойдёт в API.</li><li><strong>Output</strong> до запуска является оценкой или лимитом. Возьми наблюдаемую медиану и высокий перцентиль из похожих runs либо честно пометь допущение.</li><li><strong>Actual usage</strong> после вызова берётся из ответа API или биллинговой выгрузки. Это evidence сильнее предварительной оценки.</li><li><strong>Invoice</strong> может отличаться из-за service tier, cache outcome, server tools, региональных множителей, налогов или договорных условий.</li></ul><p>Из 1.1 важно перенести ещё одно правило: число токенов зависит от токенизатора точной модели. Нельзя измерить workload одним model ID, а без проверки подставить тариф другого.</p><p>Смета должна хранить provenance каждого числа:</p><pre><code>rate      → официальный source + checked_at
+input     → token-count endpoint / trace / явная оценка
+output    → trace distribution / limit / явная оценка
+retries   → runtime policy + наблюдаемая частота
+runs      → продуктовый forecast / фактический объём</code></pre><h2>BUILD IT</h2><p><strong>Практика: собери калькулятор call mix и посчитай base/upper бюджет.</strong></p><p>Работай в личной папке <code>course-work/9.1/</code>; репозиторий курса клонировать не нужно. Скопируй со страницы урока <code>test_cost_calculator.py</code>, а <code>cost_calculator.py</code> сначала создай сам. Разрешена только стандартная библиотека Python.</p><h3>1. Тарифные карточки</h3><p>Добавь учебные snapshots:</p><ul><li><code>SONNET_46_STANDARD</code>;</li><li><code>SONNET_46_BATCH</code> как отдельную карточку, не boolean-модификатор;</li><li><code>DEEPSEEK_V4_FLASH_STANDARD</code> с отдельными <code>input_cache_miss</code> и <code>input_cache_hit</code>.</li></ul><p>Каждая карточка должна содержать <code>provider</code>, точный <code>model</code>, <code>mode</code>, <code>checked_at</code>, <code>source</code> и непустой словарь <code>rates</code>. Для денежных значений используй <code>Decimal</code>, чтобы не накапливать двоичную погрешность <code>float</code> и не округлять промежуточные суммы.</p><h3>2. Контракт функций</h3><p>Реализуй четыре действия:</p><ol><li><strong><code>validate_rate_card(rate_card)</code></strong></li></ol><ul><li>проверяет обязательный provenance;</li><li>отклоняет пустой <code>rates</code>;</li><li>отклоняет отрицательные и нечисловые ставки.</li></ul><ol><li><strong><code>call_cost(rate_card, usage)</code></strong></li></ol><ul><li>сопоставляет каждый usage meter со ставкой;</li><li>считает <code>Σ usage × rate / 1_000_000</code>;</li><li>возвращает точный <code>Decimal</code> без округления;</li><li>неизвестный meter отклоняет через <code>KeyError</code>;</li><li>отрицательный, бесконечный или <code>NaN</code> usage отклоняет через <code>ValueError</code>.</li></ul><ol><li><strong><code>line_cost(line)</code></strong></li></ol><ul><li>принимает строку <code>{name, rate_card, usage, calls_per_run, attempts_per_call}</code>;</li><li>умножает стоимость вызова на число вызовов и попыток;</li><li>нулевые или отрицательные множители отклоняет.</li></ul><ol><li><strong><code>process_budget(lines, runs)</code></strong></li></ol><ul><li>считает breakdown по шагам;</li><li>возвращает <code>per_run_usd</code> и <code>period_usd</code>;</li><li>не округляет значения до отображения.</li></ul><h3>3. Что должны доказать тесты</h3><p>Тесты проверяют не только happy path:</p><ul><li>input и output тарифицируются раздельно;</li><li>cache write и cache read — разные meters;</li><li>DeepSeek cache hit не получает коэффициент Anthropic;</li><li>batch представлен отдельной карточкой;</li><li>call mix даёт <code>$0.141/run</code> и <code>$423</code> за <code>3 000</code> base-runs;</li><li>upper учитывает retry только двух workers и даёт <code>$657</code>;</li><li>отрицательный usage, <code>NaN</code>, неизвестный meter и нулевая попытка отвергаются;</li><li>субцентовое значение не теряется из-за раннего округления.</li></ul><p>Запусти цикл red → green:</p><pre><code>python -m pytest course-work/9.1/test_cost_calculator.py -q
+python course-work/9.1/cost_calculator.py</code></pre><p>Демо должно вывести:</p><pre><code>base : $0.141000 / run; $423.00 / 3000 runs
+upper: $0.219000 / run; $657.00 / 3000 runs</code></pre><p>Перед тем как смотреть эталон, предскажи две суммы вручную. Если делегировал код ИИ, объясни своими словами, почему <code>CACHE_DISCOUNT = 0.1</code> за пределами одной rate card нарушает контракт программы, даже если тест на Sonnet проходит.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тест-ТЗ, эталон и три пути выполнения. Эталон нужен для разбора после собственной попытки, а не вместо личной зелёной проверки.</p><h2>Самостоятельная смета</h2><p>Код доказывает механизм, но результат урока — не запуск чужого demo. Скопируй шаблон <a href="#f-phases-09-model-economics-finops-01-pricing-2026-outputs-process-budget-md"><code>outputs/process-budget.md</code></a> и заполни его для handoff 8.4 либо для учебного процесса.</p><h3>Шаг 1. Зафиксируй границу</h3><p>Назови процесс, период, runs и включённые meters. Отдельно перечисли расходы, которые останутся за границей token cost. Если считаешь не USD, укажи источник курса конвертации и дату, но не смешивай валюты внутри одной суммы.</p><h3>Шаг 2. Собери rate cards</h3><p>Для каждого реально используемого provider/model/mode сохрани точную ссылку и дату. Не добавляй десять популярных моделей «на всякий случай»: карточка нужна только строкам твоего call mix и ближайшей альтернативе для 9.2.</p><h3>Шаг 3. Запиши call mix</h3><p>Перенеси из 8.4 ветви, model calls, retry bound и правило повтора downstream. Если проходишь урок отдельно, используй три строки из разбора. Для каждого usage укажи источник: измерение, trace, лимит или оценка.</p><h3>Шаг 4. Посчитай base и upper</h3><p>Сначала проверь один вызов вручную, затем используй калькулятор. Расхождение между ручным и машинным результатом — повод остановиться, а не выбрать более приятную цифру.</p><h3>Шаг 5. Найди главный cost driver</h3><p>Назови строку или meter, дающий наибольший вклад. Не делай вывод «нужно взять дешёвую модель» только по цене: 9.2 добавит требования качества и сопоставимое сравнение.</p><h3>Шаг 6. Подготовь измерение</h3><p>Выбери одно допущение, сильнее всего расширяющее диапазон: output length, retry, cache-hit rate или объём runs. Запиши, каким trace или экспериментом его проверишь.</p><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> делегируй ИИ извлечение ставок в черновую rate card, адаптацию калькулятора и пересчёт сценариев. Границу оценки, допустимый upper и бюджетное решение оставь ответственному человеку.</li><li><strong>Description:</strong> передай точные provider, model ID, endpoint/режим, регион или tier, дату, валюту, meters, call mix и период. Запрос «посчитай цену Claude» не задаёт проверяемую задачу.</li><li><strong>Discernment:</strong> сопоставь каждую цифру с официальной строкой тарифа, проверь единицы, вручную пересчитай один вызов и убедись, что ИИ не перенёс скидку между провайдерами и не выдал upper за ожидаемый счёт.</li><li><strong>Diligence:</strong> сохрани source, <code>checked_at</code>, допущения, исключённые расходы и автора решения. После появления actual usage сравни его с estimate и обнови карточку, не переписывая историю молча.</li></ul><h2>ПЕРЕНОСИМЫЙ РЕЗУЛЬТАТ</h2><p><strong>Артефакт:</strong> смета модельных вызовов процесса → <a href="#f-phases-09-model-economics-finops-01-pricing-2026-outputs-process-budget-md"><code>outputs/process-budget.md</code></a>.</p><p>Её можно передать владельцу процесса, инженеру или участнику 9.2. Документ показывает, откуда взялись ставки и нагрузка, сколько стоит run и период, какой диапазон создаёт retry и какие расходы сознательно не вошли.</p><p>Артефакт принят, когда:</p><ol><li>граница token/API cost отделена от TCO;</li><li>каждая rate card содержит точный model ID, mode, source и checked_at;</li><li>usage использует только meters соответствующей карточки;</li><li>call mix связан с handoff, trace или явными допущениями;</li><li>base и upper посчитаны на уровне вызова, run и периода;</li><li>retry применён только к шагам, которые действительно могут повториться;</li><li>промежуточные значения не округлялись;</li><li>названы главный cost driver, неопределённость и следующее измерение;</li><li>для 9.2 сохранён сопоставимый baseline.</li></ol><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать цену модели бюджетом процесса.</strong> Ставка за миллион ничего не говорит без usage, call mix, attempts и runs.</li><li><strong>Использовать неточный ярлык модели.</strong> <code>gemini-flash</code> или <code>gpt-5.x</code> не определяют rate card. Нужны точный model ID, API, mode/tier и дата.</li><li><strong>Задавать глобальную скидку.</strong> Cache и batch имеют provider-specific семантику и ставки; иногда есть отдельная цена storage.</li><li><strong>Считать cache read без cache write.</strong> Дешёвое чтение появляется только после записи и попадания в окно кэша.</li><li><strong>Игнорировать неизвестный meter.</strong> Поле usage нельзя молча отбросить: выясни, входит ли оно в другой meter или требует отдельной ставки.</li><li><strong>Умножать весь процесс на retry.</strong> Повтор worker не обязательно повторяет идемпотентный downstream.</li><li><strong>Выдавать upper за forecast.</strong> Верхняя граница показывает риск по policy; ожидаемую сумму уточняют по наблюдаемой частоте попыток.</li><li><strong>Округлять каждый вызов до центов.</strong> Миллионы дешёвых вызовов превратят маленькую погрешность в заметную. Округляй только представление итога.</li><li><strong>Считать estimate фактом.</strong> До запуска output и cache hit могут быть допущениями; после запуска их заменяют actual usage и сверяют с invoice.</li><li><strong>Называть token cost полным TCO.</strong> Платформа, storage, tools и человеческая работа не исчезают только потому, что их нет в формуле урока.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Вопросы проверяют расчёт, границы и типичные ошибки сметы, а не память о названиях моделей или сегодняшнем прайс-листе.</p><div class="quiz-section" data-lesson="9.1"></div><h2>Дополнительное чтение</h2><p>Эти материалы необязательны для завершения урока. Сначала выберите официальную карточку того провайдера, с которым работаете. Затем, если это нужно вашей задаче, углубитесь в один маршрут: кэш и измерение токенов либо переход от оценки к факту и автоматизация rate card.</p><p><strong>Обновить rate card выбранного провайдера</strong></p><ul><li><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Anthropic — Pricing</a> — найдите выбранную модель и отдельно проверьте таблицы <strong>Prompt caching</strong>, <strong>Batch processing</strong> и <strong>Data residency</strong>: это разные режимы и billable meters, а не один универсальный коэффициент.</li><li><a href="https://developers.openai.com/api/docs/models" target="_blank" rel="noopener">OpenAI — Models</a> — откройте страницу конкретной модели и ее раздел <strong>Pricing</strong>; переносите в rate card точное имя модели и отдельные ставки для input, cached input и output, если они указаны.</li><li><a href="https://api-docs.deepseek.com/quick_start/pricing" target="_blank" rel="noopener">DeepSeek — Models &amp; Pricing</a> — сопоставьте <strong>Model Details</strong> и <strong>Deduction Rules</strong>: cache hit, cache miss и output тарифицируются раздельно.</li><li><a href="https://ai.google.dev/gemini-api/docs/pricing" target="_blank" rel="noopener">Google Gemini API — Pricing</a> — выберите точную модель и режим (<strong>Standard</strong>, <strong>Batch</strong>, <strong>Flex</strong> или <strong>Priority</strong>), а для кэша отдельно учтите стоимость cached tokens и хранения.</li></ul><p><strong>Разобрать жизненный цикл кэша и измерение токенов</strong></p><ul><li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic — Prompt caching</a> — прочитайте разделы <strong>Pricing</strong> и <strong>Cache lifetime</strong> и проследите переход <code>cache write → cache read</code>; материал помогает проверить, при каком числе повторных чтений запись кэша окупается.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/token-counting" target="_blank" rel="noopener">Anthropic — Token counting</a> — разберите, как получить предварительную оценку input tokens для точной модели; помните, что это оценка до вызова, а фактический usage нужно брать из ответа API или телеметрии.</li></ul><p><strong>Перейти от оценки к факту и автоматизировать обновление ставок</strong></p><ul><li><a href="https://opentelemetry.io/blog/2026/genai-observability/" target="_blank" rel="noopener">OpenTelemetry — Inside the LLM Call</a> — посмотрите, как атрибуты и метрики GenAI связывают вызов модели с фактическими input/output tokens; это мост к наблюдаемости в уроках 9.4 и 10.3.</li><li><a href="https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json" target="_blank" rel="noopener">LiteLLM — model_prices_and_context_window.json</a> — продвинутый машиночитаемый источник для первоначального заполнения rate card. Выберите точную запись и нужные поля, затем сверьте ставки с официальной документацией и сохраните дату проверки: это поддерживаемая сообществом база, а не первичный источник цены.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-code-test-cost-calculator-py" open data-test="1"><summary><span class="fname">code/test_cost_calculator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from decimal import Decimal
+
+import pytest
+
+from cost_calculator import (
+    DEEPSEEK_V4_FLASH_STANDARD,
+    SONNET_46_BATCH,
+    SONNET_46_STANDARD,
+    call_cost,
+    line_cost,
+    process_budget,
+)
 
 
-def test_basic_cost():
-    # sonnet 1M вход + 1M выход = 3 + 15 = 18$
-    assert cost("sonnet-4.6", 1_000_000, 1_000_000) == 18.0
+def make_line(name, usage, attempts=1, card=SONNET_46_STANDARD):
+    return {
+        "name": name,
+        "rate_card": card,
+        "usage": usage,
+        "calls_per_run": 1,
+        "attempts_per_call": attempts,
+    }
 
 
-def test_opus_more_expensive_than_haiku():
-    assert cost("opus-4.8", 1000, 500) &gt; cost("haiku-4.5", 1000, 500)
+def test_call_cost_uses_separate_input_and_output_meters():
+    assert call_cost(
+        SONNET_46_STANDARD,
+        {"input": 1_000_000, "output": 1_000_000},
+    ) == Decimal("18.00")
 
 
-def test_cache_reduces_cost():
-    full = cost("sonnet-4.6", 10000, 500)
-    cached = cost("sonnet-4.6", 10000, 500, cached_in=8000)
-    assert cached &lt; full
+def test_cache_write_and_read_are_different_billable_meters():
+    warmup = call_cost(SONNET_46_STANDARD, {"cache_write_5m": 1_000_000})
+    hit = call_cost(SONNET_46_STANDARD, {"cache_read": 1_000_000})
+    assert warmup == Decimal("3.75")
+    assert hit == Decimal("0.30")
 
 
-def test_batch_halves_cost():
-    assert cost("sonnet-4.6", 1000, 500, batch=True) == cost("sonnet-4.6", 1000, 500) / 2
-
-
-def test_unknown_model_raises():
+def test_provider_specific_cache_rate_is_not_a_global_discount():
+    assert call_cost(
+        DEEPSEEK_V4_FLASH_STANDARD,
+        {"input_cache_hit": 1_000_000},
+    ) == Decimal("0.0028")
     with pytest.raises(KeyError):
-        cost("gpt-9000", 100, 100)
+        call_cost(DEEPSEEK_V4_FLASH_STANDARD, {"cache_read": 1_000_000})
 
 
-def test_compare_sorted_cheapest_first():
-    ranking = compare(PRICES, 1000, 500)
-    assert ranking[0][0] == "deepseek-v4-flash"   # open-weight, самый дешёвый frontier-class
-    assert ranking[-1][0] == "opus-4.8"
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-code-cost-calculator-py"><summary><span class="fname">code/cost_calculator.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Цены 2026 и за что платишь: калькулятор стоимости — Build It для урока 9.1.
+def test_batch_is_a_separate_rate_card():
+    usage = {"input": 10_000, "output": 500}
+    assert call_cost(SONNET_46_BATCH, usage) == call_cost(SONNET_46_STANDARD, usage) / 2
 
-Без зависимостей. Считает стоимость запроса по токенам ввода/вывода с учётом
-prompt caching (кэшированный вход дешевле) и batch API (−50%). Платишь за токены,
-а не за запросы — поэтому стоимость надо уметь считать ДО отправки.
+
+def test_process_budget_aggregates_call_mix_and_volume():
+    lines = [
+        make_line("market-worker", {"input": 8_000, "output": 1_200}),
+        make_line("risks-worker", {"input": 7_000, "output": 1_000}),
+        make_line("writer", {"input": 12_000, "output": 1_800}),
+    ]
+    result = process_budget(lines, runs=3_000)
+    assert result["per_run_usd"] == Decimal("0.141")
+    assert result["period_usd"] == Decimal("423.000")
+    assert [row["name"] for row in result["breakdown"]] == [
+        "market-worker",
+        "risks-worker",
+        "writer",
+    ]
+
+
+def test_upper_scenario_counts_worker_retries_but_not_deduplicated_writer():
+    lines = [
+        make_line("market-worker", {"input": 8_000, "output": 1_200}, attempts=2),
+        make_line("risks-worker", {"input": 7_000, "output": 1_000}, attempts=2),
+        make_line("writer", {"input": 12_000, "output": 1_800}, attempts=1),
+    ]
+    result = process_budget(lines, runs=3_000)
+    assert result["per_run_usd"] == Decimal("0.219")
+    assert result["period_usd"] == Decimal("657.000")
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        {"input": -1, "output": 10},
+        {"input": 10, "output": Decimal("NaN")},
+    ],
+)
+def test_impossible_usage_is_rejected(usage):
+    with pytest.raises(ValueError):
+        call_cost(SONNET_46_STANDARD, usage)
+
+
+def test_unknown_meter_is_rejected_instead_of_silently_ignored():
+    with pytest.raises(KeyError):
+        call_cost(SONNET_46_STANDARD, {"thinking": 100})
+
+
+def test_zero_attempts_is_rejected():
+    with pytest.raises(ValueError):
+        line_cost(make_line("worker", {"input": 100}, attempts=0))
+
+
+def test_incomplete_call_mix_line_is_rejected_with_clear_contract_error():
+    with pytest.raises(ValueError, match="отсутствуют поля"):
+        process_budget([{"name": "worker"}], runs=1)
+
+
+def test_calculation_keeps_sub_cent_precision_until_display():
+    assert call_cost(
+        DEEPSEEK_V4_FLASH_STANDARD,
+        {"input_cache_miss": 1},
+    ) == Decimal("0.00000014")
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-code-cost-calculator-py"><summary><span class="fname">code/cost_calculator.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Урок 9.1: проверяемая смета модельных вызовов для одного процесса.
+
+Калькулятор не знает «универсальных скидок». Каждая rate card явно связывает
+billable meter с ценой в USD за миллион единиц. Это позволяет считать разные
+модели, режимы и провайдеров одной формулой, не приписывая им чужие тарифы.
 """
 
-# Цены 2026, $ за 1M токенов (вход, выход). См. README, «Карта моделей и цен».
-PRICES = {
-    "deepseek-v4-flash": (0.14, 0.28),   # open-weight (MIT), reasoning через thinking-mode
-    "gemini-flash": (0.30, 2.50),
-    "haiku-4.5": (1.00, 5.00),
-    "gpt-5.x": (2.50, 15.00),
-    "sonnet-4.6": (3.00, 15.00),
-    "opus-4.8": (5.00, 25.00),
+from decimal import Decimal, InvalidOperation
+
+
+MILLION = Decimal("1000000")
+
+
+# Проверено 2026-08-10 по официальным страницам провайдеров. Это учебный
+# снимок, а не вечная таблица: перед рабочей сметой обнови rates и checked_at.
+SONNET_46_STANDARD = {
+    "provider": "Anthropic Claude API",
+    "model": "claude-sonnet-4-6",
+    "mode": "standard",
+    "checked_at": "2026-08-10",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "rates": {
+        "input": Decimal("3.00"),
+        "cache_write_5m": Decimal("3.75"),
+        "cache_read": Decimal("0.30"),
+        "output": Decimal("15.00"),
+    },
 }
 
-CACHE_DISCOUNT = 0.1     # кэшированный вход ≈ 10% от цены (−90%)
-BATCH_DISCOUNT = 0.5     # batch API ≈ −50%
+SONNET_46_BATCH = {
+    "provider": "Anthropic Claude API",
+    "model": "claude-sonnet-4-6",
+    "mode": "batch",
+    "checked_at": "2026-08-10",
+    "source": "https://platform.claude.com/docs/en/about-claude/pricing",
+    "rates": {
+        "input": Decimal("1.50"),
+        "cache_write_5m": Decimal("1.875"),
+        "cache_read": Decimal("0.15"),
+        "output": Decimal("7.50"),
+    },
+}
+
+DEEPSEEK_V4_FLASH_STANDARD = {
+    "provider": "DeepSeek API",
+    "model": "deepseek-v4-flash",
+    "mode": "standard",
+    "checked_at": "2026-08-10",
+    "source": "https://api-docs.deepseek.com/quick_start/pricing",
+    "rates": {
+        "input_cache_miss": Decimal("0.14"),
+        "input_cache_hit": Decimal("0.0028"),
+        "output": Decimal("0.28"),
+    },
+}
 
 
-def cost(model, n_in, n_out, cached_in=0, batch=False):
-    """Стоимость одного вызова в $.
+def _non_negative_decimal(value, label):
+    """Преобразовать число в Decimal и отклонить отрицательное/нечисловое."""
+    if isinstance(value, bool):
+        raise ValueError(f"{label} должно быть числом, не bool")
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError) as error:
+        raise ValueError(f"{label} должно быть числом") from error
+    if not result.is_finite() or result &lt; 0:
+        raise ValueError(f"{label} должно быть конечным и неотрицательным")
+    return result
 
-    cached_in — сколько входных токенов взяты из кэша (дешевле).
-    batch — пакетный режим (−50%).
+
+def validate_rate_card(rate_card):
+    """Проверить минимальный provenance и цены rate card."""
+    if not isinstance(rate_card, dict):
+        raise ValueError("rate_card должен быть словарём")
+    required = ("provider", "model", "mode", "checked_at", "source", "rates")
+    missing = [field for field in required if not rate_card.get(field)]
+    if missing:
+        raise ValueError(f"в rate card отсутствуют поля: {', '.join(missing)}")
+    if not isinstance(rate_card["rates"], dict) or not rate_card["rates"]:
+        raise ValueError("rates должен быть непустым словарём")
+    for meter, price in rate_card["rates"].items():
+        if not isinstance(meter, str) or not meter.strip():
+            raise ValueError("имя billable meter должно быть непустой строкой")
+        _non_negative_decimal(price, f"ставка {meter}")
+
+
+def call_cost(rate_card, usage):
+    """Посчитать USD за один вызов как сумму usage[meter] × rate[meter].
+
+    `usage` хранит количество токенов или других тарифицируемых единиц по тем
+    же именам, что `rate_card["rates"]`. Неизвестный meter и отрицательный
+    usage считаются ошибкой входного контракта.
     """
-    if model not in PRICES:
-        raise KeyError(f"нет цены для модели: {model}")
-    p_in, p_out = PRICES[model]
-    fresh_in = max(0, n_in - cached_in)
-    total = (fresh_in * p_in + cached_in * p_in * CACHE_DISCOUNT + n_out * p_out) / 1e6
-    return total * (BATCH_DISCOUNT if batch else 1.0)
+    validate_rate_card(rate_card)
+    if not isinstance(usage, dict) or not usage:
+        raise ValueError("usage должен быть непустым словарём")
+
+    total = Decimal("0")
+    for meter, amount in usage.items():
+        if meter not in rate_card["rates"]:
+            raise KeyError(
+                f"meter {meter!r} отсутствует в rate card "
+                f"{rate_card['model']} / {rate_card['mode']}"
+            )
+        units = _non_negative_decimal(amount, f"usage {meter}")
+        price = _non_negative_decimal(rate_card["rates"][meter], f"ставка {meter}")
+        total += units * price / MILLION
+    return total
 
 
-def compare(models, n_in, n_out):
-    """Стоимость одного запроса по моделям, по возрастанию."""
-    return sorted(((m, round(cost(m, n_in, n_out), 6)) for m in models), key=lambda x: x[1])
+def line_cost(line):
+    """Посчитать стоимость одной строки call mix на один run."""
+    if not isinstance(line, dict):
+        raise ValueError("строка call mix должна быть словарём")
+    required = ("name", "rate_card", "usage", "calls_per_run", "attempts_per_call")
+    missing = [field for field in required if field not in line]
+    if missing:
+        raise ValueError(f"в строке call mix отсутствуют поля: {', '.join(missing)}")
+    if not isinstance(line["name"], str) or not line["name"].strip():
+        raise ValueError("name должен быть непустой строкой")
+
+    calls = _non_negative_decimal(line["calls_per_run"], "calls_per_run")
+    attempts = _non_negative_decimal(line["attempts_per_call"], "attempts_per_call")
+    if calls == 0 or attempts == 0:
+        raise ValueError("calls_per_run и attempts_per_call должны быть больше нуля")
+    return call_cost(line["rate_card"], line["usage"]) * calls * attempts
+
+
+def process_budget(lines, runs):
+    """Вернуть детализацию стоимости одного run и всего периода без округления."""
+    run_count = _non_negative_decimal(runs, "runs")
+    if run_count == 0:
+        raise ValueError("runs должно быть больше нуля")
+    if not isinstance(lines, list) or not lines:
+        raise ValueError("lines должен быть непустым списком")
+
+    breakdown = []
+    per_run = Decimal("0")
+    for line in lines:
+        per_run_line = line_cost(line)
+        per_call = call_cost(line["rate_card"], line["usage"])
+        breakdown.append(
+            {
+                "name": line["name"],
+                "per_call_usd": per_call,
+                "per_run_usd": per_run_line,
+            }
+        )
+        per_run += per_run_line
+
+    return {
+        "runs": run_count,
+        "per_run_usd": per_run,
+        "period_usd": per_run * run_count,
+        "breakdown": breakdown,
+    }
+
+
+def _scenario(worker_attempts):
+    """Учебный call mix из handoff 8.4."""
+    return [
+        {
+            "name": "market-worker",
+            "rate_card": SONNET_46_STANDARD,
+            "usage": {"input": 8_000, "output": 1_200},
+            "calls_per_run": 1,
+            "attempts_per_call": worker_attempts,
+        },
+        {
+            "name": "risks-worker",
+            "rate_card": SONNET_46_STANDARD,
+            "usage": {"input": 7_000, "output": 1_000},
+            "calls_per_run": 1,
+            "attempts_per_call": worker_attempts,
+        },
+        {
+            "name": "writer",
+            "rate_card": SONNET_46_STANDARD,
+            "usage": {"input": 12_000, "output": 1_800},
+            "calls_per_run": 1,
+            "attempts_per_call": 1,
+        },
+    ]
 
 
 if __name__ == "__main__":
-    print("Запрос 1000/500 токенов:")
-    for m, c in compare(PRICES, 1000, 500):
-        print(f"  {m:&lt;14} ${c:.5f}")
-    base = cost("sonnet-4.6", 10000, 500)
-    print(f"\nSonnet 10k/500: ${base:.5f}")
-    print(f"  с кэшем 8k:   ${cost('sonnet-4.6', 10000, 500, cached_in=8000):.5f}")
-    print(f"  batch:        ${cost('sonnet-4.6', 10000, 500, batch=True):.5f}")
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-outputs-cost-calculator-py" open><summary><span class="fname">outputs/cost_calculator.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Цены 2026 и за что платишь: калькулятор стоимости — Build It для урока 9.1.
+    monthly_runs = 3_000
+    for label, lines in (("base", _scenario(1)), ("upper", _scenario(2))):
+        result = process_budget(lines, monthly_runs)
+        print(
+            f"{label:&lt;5}: ${result['per_run_usd']:.6f} / run; "
+            f"${result['period_usd']:.2f} / {monthly_runs} runs"
+        )
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-01-pricing-2026-outputs-process-budget-md" open><summary><span class="fname">outputs/process-budget.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Смета модельных вызовов процесса
 
-Без зависимостей. Считает стоимость запроса по токенам ввода/вывода с учётом
-prompt caching (кэшированный вход дешевле) и batch API (−50%). Платишь за токены,
-а не за запросы — поэтому стоимость надо уметь считать ДО отправки.
-"""
+&gt; Заполни документ для процесса из decision record 8.4 либо для учебного сценария 9.1.
+&gt; Это оценка стоимости модельных/API-вызовов, а не полный TCO системы.
 
-# Цены 2026, $ за 1M токенов (вход, выход). См. README, «Карта моделей и цен».
-PRICES = {
-    "deepseek-v4-flash": (0.14, 0.28),   # open-weight (MIT), reasoning через thinking-mode
-    "gemini-flash": (0.30, 2.50),
-    "haiku-4.5": (1.00, 5.00),
-    "gpt-5.x": (2.50, 15.00),
-    "sonnet-4.6": (3.00, 15.00),
-    "opus-4.8": (5.00, 25.00),
-}
+## 1. Граница оценки
 
-CACHE_DISCOUNT = 0.1     # кэшированный вход ≈ 10% от цены (−90%)
-BATCH_DISCOUNT = 0.5     # batch API ≈ −50%
+- **Процесс:** `&lt;какой результат производит один run&gt;`
+- **Период:** `&lt;день / месяц / иной период&gt;`
+- **Runs за период:** `&lt;N&gt;`
+- **Источник call mix:** `&lt;handoff 8.4 / trace / измерение / допущение&gt;`
+- **В валюте:** `&lt;USD или другая валюта&gt;`
+- **Автор и дата расчёта:** `&lt;...&gt;`
 
+### Включено
 
-def cost(model, n_in, n_out, cached_in=0, batch=False):
-    """Стоимость одного вызова в $.
+- `&lt;например: текстовые input/output tokens трёх модельных вызовов&gt;`
 
-    cached_in — сколько входных токенов взяты из кэша (дешевле).
-    batch — пакетный режим (−50%).
-    """
-    if model not in PRICES:
-        raise KeyError(f"нет цены для модели: {model}")
-    p_in, p_out = PRICES[model]
-    fresh_in = max(0, n_in - cached_in)
-    total = (fresh_in * p_in + cached_in * p_in * CACHE_DISCOUNT + n_out * p_out) / 1e6
-    return total * (BATCH_DISCOUNT if batch else 1.0)
+### Не включено
 
+- `&lt;например: лицензия workflow-платформы, storage, queue, observability, работа человека&gt;`
+- `&lt;например: server-side tools, search grounding или налоги, если они не вошли в rate card&gt;`
 
-def compare(models, n_in, n_out):
-    """Стоимость одного запроса по моделям, по возрастанию."""
-    return sorted(((m, round(cost(m, n_in, n_out), 6)) for m in models), key=lambda x: x[1])
+## 2. Rate cards
 
+Одна строка описывает точную комбинацию provider + model ID + API/режим. Не переноси
+скидку одного провайдера в чужую карточку.
 
-if __name__ == "__main__":
-    print("Запрос 1000/500 токенов:")
-    for m, c in compare(PRICES, 1000, 500):
-        print(f"  {m:&lt;14} ${c:.5f}")
-    base = cost("sonnet-4.6", 10000, 500)
-    print(f"\nSonnet 10k/500: ${base:.5f}")
-    print(f"  с кэшем 8k:   ${cost('sonnet-4.6', 10000, 500, cached_in=8000):.5f}")
-    print(f"  batch:        ${cost('sonnet-4.6', 10000, 500, batch=True):.5f}")
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| Card ID | Provider | Точный model ID | Mode / tier | Billable meter → ставка за 1M | Source | Checked at |
+|---|---|---|---|---|---|---|
+| `&lt;sonnet-standard&gt;` | `&lt;Anthropic Claude API&gt;` | `&lt;claude-sonnet-4-6&gt;` | `&lt;standard&gt;` | `&lt;input=3; output=15; ...&gt;` | `&lt;точная ссылка&gt;` | `&lt;YYYY-MM-DD&gt;` |
+
+## 3. Call mix одного run
+
+`Attempts base` — вызов без retry. `Attempts upper` — допустимая верхняя граница,
+следующая из политики retry и защиты downstream, а не произвольное «умножим всё на два».
+
+| Шаг | Card ID | Calls/run | Usage одного вызова по meters | Attempts base | Attempts upper | Источник usage |
+|---|---|---:|---|---:|---:|---|
+| `&lt;market-worker&gt;` | `&lt;sonnet-standard&gt;` | `&lt;1&gt;` | `&lt;input=8000; output=1200&gt;` | `&lt;1&gt;` | `&lt;2&gt;` | `&lt;trace / token count / оценка&gt;` |
+| `&lt;writer&gt;` | `&lt;sonnet-standard&gt;` | `&lt;1&gt;` | `&lt;input=12000; output=1800&gt;` | `&lt;1&gt;` | `&lt;1&gt;` | `&lt;trace / token count / оценка&gt;` |
+
+## 4. Расчёт
+
+Для каждой строки:
+
+```text
+cost_call = Σ usage[meter] × rate[meter] / 1_000_000
+cost_line_per_run = cost_call × calls_per_run × attempts_per_call
+cost_period = Σ cost_line_per_run × runs
+```
+
+| Шаг | USD/call | USD/run base | USD/run upper | USD/period base | USD/period upper |
+|---|---:|---:|---:|---:|---:|
+| `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| **Итого** |  | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Не округляй промежуточные значения. Для отображения итогов укажи выбранное число знаков,
+но сохрани точный машинный результат рядом или в приложенном выводе калькулятора.
+
+## 5. Неопределённость и проверка
+
+| Допущение | Почему пока допущение | Как проверить | Что изменится в смете |
+|---|---|---|---|
+| `&lt;output ≈ 1200 токенов&gt;` | `&lt;нет production trace&gt;` | `&lt;измерить 100 runs&gt;` | `&lt;пересчитать writer&gt;` |
+| `&lt;retry не более одного&gt;` | `&lt;следует из policy, но не проверено&gt;` | `&lt;fault-injection / trace&gt;` | `&lt;уточнить upper&gt;` |
+
+- **Главный cost driver:** `&lt;строка или meter и её доля&gt;`
+- **Чувствительность:** `&lt;какое допущение сильнее всего меняет итог&gt;`
+- **Следующее измерение:** `&lt;одно действие, которое сильнее всего сузит диапазон&gt;`
+
+## 6. Сверка estimate → actual
+
+Заполняется после доступного прогона. До него не выдавай оценку за фактический счёт.
+
+| Метрика | Estimate | Actual usage / invoice | Отклонение | Причина |
+|---|---:|---:|---:|---|
+| `&lt;input tokens/run&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;output tokens/run&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;USD/run&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 7. Handoff в 9.2
+
+- **Baseline-архитектура и модель:** `&lt;...&gt;`
+- **Baseline USD/period:** `&lt;...&gt;`
+- **Верхняя граница USD/period:** `&lt;...&gt;`
+- **Какие шаги нельзя удешевлять без quality gate:** `&lt;...&gt;`
+- **Какие строки являются кандидатами на более дешёвую модель:** `&lt;...&gt;`
+- **Что должно оставаться неизменным при сравнении:** `&lt;call mix / workload / quality gate / period&gt;`
+
+## Критерии приёмки
+
+- [ ] Граница оценки и исключённые расходы названы.
+- [ ] У каждой rate card есть provider, точный model ID, mode/tier, source и checked_at.
+- [ ] Usage использует только meters из соответствующей rate card.
+- [ ] Call mix связан с handoff, trace или явно помеченными допущениями.
+- [ ] Посчитаны стоимость вызова, run и периода для base и upper.
+- [ ] Retry применён к конкретным шагам, а не ко всему процессу без объяснения.
+- [ ] Промежуточные значения не округлялись.
+- [ ] Названы главный cost driver, неопределённость и следующее измерение.
+- [ ] Подготовлен сопоставимый baseline для маршрутизации в 9.2.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 12 behavioral tests зелёные; rate cards имеют provenance; base/upper смета посчитана на вызов, run и период; главный cost driver и граница TCO объяснены; handoff в 9.2 заполнен. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/frameworks-vs-nocode/"><small>← 8.4</small>Выбор движка оркестрации</a><a href="../../lessons/model-per-task/" style="text-align:right"><small>9.2 →</small>Какую модель под какую задачу</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=a7c6113fed24"></script>
-  <script src="../../progress.js?v=a7c6113fed24"></script>
-  <script src="../../header.js?v=a7c6113fed24"></script>
-  <script src="../../app.js?v=a7c6113fed24"></script>
+  <script src="../../data.js?v=7c8f6616e7b9"></script>
+  <script src="../../progress.js?v=7c8f6616e7b9"></script>
+  <script src="../../header.js?v=7c8f6616e7b9"></script>
+  <script src="../../app.js?v=7c8f6616e7b9"></script>
 </body>
 </html>
