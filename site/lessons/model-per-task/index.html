@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>9.2 Какую модель под какую задачу — AI Native</title>
-  <meta name="description" content="Не одна модель на всё, а маршрут по сложности: простое — дёшево, сложное — топ.">
+  <meta name="description" content="Урок 9.2 курса AI Native: Какую модель под какую задачу. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/model-per-task/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="9.2 Какую модель под какую задачу — AI Native">
-  <meta property="og:description" content="Не одна модель на всё, а маршрут по сложности: простое — дёшево, сложное — топ.">
+  <meta property="og:description" content="Урок 9.2 курса AI Native: Какую модель под какую задачу. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/model-per-task/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=7c8f6616e7b9">
+  <link rel="stylesheet" href="../../style.css?v=5b47f8516ac8">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,118 +31,650 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.2 · Какую модель под какую задачу</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В 9.1 мы зафиксировали rate cards и получили сопоставимый baseline стоимости одного run и периода.</strong> Теперь проверим один из возможных cost drivers: можно ли направлять разные задачи на разные модели, сохраняя требования к качеству и сравнивая варианты на одинаковом workload.</p><blockquote><strong>MOTTO.</strong> Не одна модель на всё, а маршрут по сложности: простое — дёшево, сложное — топ.</blockquote><h2>PROBLEM</h2><p>Две крайности одинаково плохи. Гонять <strong>всё через Opus</strong> — платишь топ-цену за «переведи фразу», счёт раздут на ровном месте. Гонять <strong>всё через Flash</strong> — экономишь, но на коде, анализе и рассуждении качество проседает, и дешёвый ответ оказывается бесполезным (а переделка — дороже).</p><p>Нужен <strong>роутер</strong>: дешёвый «привратник», который смотрит на запрос, оценивает его сложность и направляет на подходящую модель. Это и есть главный рычаг экономии Фазы 9 — срезать расходы, не теряя качества на сложном. Соберём классификатор сложности.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это <strong>сортировка обращений в поддержке</strong>. Не сажают доктора наук на каждый звонок: типовой вопрос («как сбросить пароль») закрывает оператор первой линии, сложный кейс эскалируют эксперту. Сортировщик на входе дёшев и быстр — он не решает задачу, он лишь <strong>определяет, кому её отдать</strong>.</p><p>Роутер моделей работает так же: оценивает сложность по дешёвым признакам и отправляет простое на «эконом», сложное — на «эксперта». Главное свойство привратника — он сам должен быть <strong>дешёвым</strong> (эвристика или мелкая модель), иначе съест экономию.</p><h3>Как это работает</h3><pre><code>запрос → classify(сложность) → route(модель)
-   low   (короткое, перевод/классификация)     → Gemini Flash   (дёшево)
-   medium(обычная задача)                       → Sonnet 4.6     (дефолт)
-   high  (код, анализ, рассуждение, длинное)    → Opus 4.8       (топ)</code></pre><ul><li><code>classify(request)</code> — вернуть <code>low</code> / <code>medium</code> / <code>high</code> по признакам: ключевые слова-стемы (<code>код</code>, <code>проанализир</code>, <code>докаж</code>…), длина запроса, нужно ли рассуждение.</li><li><code>route(request)</code> — отдать модель под класс сложности из таблицы <code>ROUTES</code>.</li></ul><p>Признаки-стемы, а не целые слова, — чтобы ловить морфологию (<code>проанализируй</code>/<code>анализ</code>/<code>проанализир</code>); та же грабля, что в 5.3. И дефолт — <code>medium</code> (Sonnet): если непонятно, берём универсальную середину, а не самую дорогую. Это совпадает с рекомендацией Anthropic: Haiku — на простое, Sonnet — на большинство прод-задач, Opus — только на самое сложное рассуждение.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним <code>classify</code> по четырём запросам (порядок проверок: сначала «high», потом «low», иначе «medium»):</p><pre><code>1. "Переведи фразу на английский"        длина ~28
-   HARD-стемы? нет.  EASY ("переведи") И длина&lt;200? ДА → low  → gemini-flash
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.2 · Какую модель под какую задачу</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Результат урока:</strong> после урока студент сможет для каждого повторяющегося класса задач сравнить несколько точных моделей на одном eval-наборе, исключить кандидатов, не проходящих обязательные требования к возможностям, качеству и задержке, выбрать самый дешёвый допустимый вариант и посчитать бюджет статического маршрута «до/после» на неизменном workload.</p><p><strong>Опоры:</strong> в 0.1 ты задал критерий успеха и сравнил кандидатов на одинаковых примерах; в 2.5 собрал eval из обычных и критических случаев; в 8.4 описал шаги процесса; в 9.1 превратил их call mix и rate cards в бюджетный baseline. <strong>Дальше:</strong> в 9.3 статическая политика получит runtime-страховку — дешёвую попытку можно будет проверить после ответа и при необходимости эскалировать.</p><p><strong>Requires только для факультативного live-перепрогона:</strong> платный API-ключ выбранного провайдера. Обязательный урок использует записанные измерения и работает офлайн на Python 3 с <code>pytest</code>.</p><blockquote><strong>Главная мысль.</strong> Подходящая модель — не самая дешёвая и не самая мощная. Это самая дешёвая модель, которая доказанно проходит требования конкретного класса задач: <strong>cheapest model that passes</strong>.</blockquote><h2>Проблема: название задачи ещё не доказывает её сложность</h2><p>После 9.1 у нас есть процесс из трёх шагов и baseline: все вызовы пока выполняет одна проверенная, но дорогая модель.</p><table><thead><tr><th>Шаг</th><th>Runs за период</th><th>Baseline cost/run</th><th>Baseline cost/period</th></tr></thead><tbody><tr><td>Разметить обращение</td><td>10 000</td><td>$0.006</td><td>$60</td></tr><tr><td>Составить сводку инцидента</td><td>1 000</td><td>$0.040</td><td>$40</td></tr><tr><td>Проверить архитектурное решение</td><td>200</td><td>$0.120</td><td>$24</td></tr><tr><td><strong>Итого</strong></td><td></td><td></td><td><strong>$124</strong></td></tr></tbody></table><p>Возникает естественная гипотеза: массовую разметку можно отдать более дешёвой модели, а дорогую оставить только там, где она действительно нужна. Но гипотеза «разметка простая» ещё не является evidence.</p><p>Слабый роутер мог бы искать слова <code>переведи</code>, <code>код</code>, <code>анализ</code> и считать символы. Такая логика выглядит наглядно, но быстро ломается:</p><pre><code>«Промокод не применяется при оплате»</code></pre><p>Подстрока <code>код</code> не делает обращение задачей программирования.</p><pre><code>«Переведи договор и найди юридические риски»</code></pre><p>Слово <code>переведи</code> не делает задачу безопасной для самой дешёвой модели.</p><p>Длина тоже не равна сложности рассуждения: длинный документ может требовать простого извлечения одного поля, а короткое «можно ли выпускать этот релиз?» — глубокого анализа evidence. Поэтому мы не будем угадывать качество по формулировке запроса. Мы построим статическую политику на измерениях.</p><h2>Что именно маршрутизируем</h2><h3>Класс задач, а не случайную строку</h3><p><strong>Класс задач</strong>, или <code>task class</code>, — повторяющаяся группа вызовов с одним назначением, входным контрактом и критерием приёмки. В нашем процессе это не абстрактные <code>low</code>, <code>medium</code>, <code>high</code>, а конкретные классы:</p><ul><li><code>ticket_labeling</code> — вернуть одну допустимую категорию по тексту обращения;</li><li><code>incident_summary</code> — составить проверяемую сводку из длинного журнала событий;</li><li><code>architecture_review</code> — найти существенные риски решения и обосновать вывод.</li></ul><p>В спроектированном workflow класс обычно уже известен из имени шага. Код вызывает <code>ticket_labeling</code>, а не просит другой LLM угадать, что сейчас происходит. Если продукт принимает произвольные чат-запросы, классификация task class становится отдельным механизмом со своим eval; её нельзя считать бесплатной и безошибочной.</p><h3>Кандидат</h3><p><strong>Кандидат</strong> — точная комбинация provider, model ID и режима. Ярлык <code>Flash</code>, <code>Sonnet</code> или «маленькая модель» недостаточен: версия, API, effort/tier и доступные возможности могут изменить качество, задержку и цену.</p><p>В обязательном примере используются имена <code>fixture/economy-v1</code>, <code>fixture/balanced-v1</code> и <code>fixture/frontier-v1</code>. Это вымышленные стабильные ID записанного набора, а не рекомендация купить конкретную модель. При переносе ты заменишь их точными ID из своей rate card 9.1.</p><h3>Routing policy</h3><p><strong>Routing policy</strong>, или политика маршрутизации, — проверяемое правило <code>task class → exact model ID</code>. Слово «политика» важно: кроме выбранной модели документ хранит требования, evidence, действие при неизвестном классе и условие пересмотра.</p><p>Наша политика <strong>статическая</strong>: она выбирает модель до вызова по уже собранным доказательствам для класса задач. В 9.3 появится динамический каскад: он посмотрит на конкретный полученный ответ и решит, нужна ли следующая попытка.</p><h2>Пять видов evidence</h2><p>Модель допускается к сравнению цены только после пяти проверок.</p><h3>1. Обязательные возможности и политика данных</h3><p><strong>Capability</strong>, или возможность, — функция, без которой вызов не выполнит контракт вообще: например, structured output, tool use, нужное окно контекста или поддерживаемая модальность. Аналогично работают требования региона, zero data retention и другие правила работы с данными.</p><p>Это жёсткий фильтр. Высокий benchmark не компенсирует отсутствие обязательного tool use, а низкая цена не разрешает отправлять данные в запрещённый регион.</p><h3>2. Один Eval ID</h3><p>Из 2.5 мы знаем: сравнение честно, только если неизменны задача, prompt, случаи, grader и настройки. Здесь эта замороженная конфигурация обозначается <code>eval_id</code>.</p><p>Например, <code>support-label-v3</code> означает один конкретный пакет проверки. Если результат одной модели получен на <code>support-label-v2</code>, а другой — на <code>support-label-v3</code>, числа нельзя просто поставить рядом. Совпадение строки <code>eval_id</code> не доказывает честность само по себе, но несовпадение позволяет программе остановить явно некорректное сравнение.</p><h3>3. Quality gate</h3><p><strong>Quality gate</strong> — заранее заданная минимальная граница качества. Кандидат либо проходит её, либо исключается. Мы не складываем цену и качество в непрозрачный «общий балл»: иначе очень низкая цена может математически скрыть неприемлемый брак.</p><p>В примере <code>quality</code> лежит между <code>0</code> и <code>1</code> и рассчитывается одним grader из 2.5. Смысл числа задаёт именно eval-спецификация: это может быть доля правильных меток, нормированный rubric score или другая подходящая мера.</p><h3>4. Critical pass rate</h3><p>Средний score способен скрыть дорогую регрессию. Поэтому отдельно сохраняется доля пройденных критических случаев — <code>critical_pass_rate</code>.</p><p>Если модель верно обработала 93 обычных примера из 100, но ошиблась в четырёх из пяти аварийных случаев, общий результат может выглядеть прилично. Требование <code>critical_pass_rate = 1.00</code> говорит: ни один защищённый случай в данном eval не должен сломаться.</p><p>Это не обещание, что модель никогда не ошибётся в production. Gate подтверждает только покрытые случаи и должен обновляться вместе с новыми инцидентами.</p><h3>5. p95 latency и cost per run</h3><p><strong>Latency</strong> — время от отправки запроса до выбранного события: например, первого токена или полного ответа. В одной таблице нельзя смешивать разные события.</p><p><code>p95 latency = 1200 ms</code> означает: 95% измеренных вызовов завершили выбранное событие не позднее 1200 мс; оставшиеся 5% могли быть медленнее. p95 полезнее одного среднего, если редкие задержки портят пользовательский сценарий.</p><p><code>cost_per_run</code> — стоимость одного выполнения этого класса задач, посчитанная из точной rate card и usage по механизму 9.1. Цена за миллион токенов сама по себе не является стоимостью задачи: разные модели могут создать разный объём output или использовать разные billable meters.</p><h2>Порядок решения</h2><p>Для каждого task class применяем один и тот же порядок:</p><pre><code>1. Одинаковый Eval ID?
+2. Есть все обязательные capabilities и допустима data policy?
+3. Quality &gt;= min quality?
+4. Critical pass rate &gt;= min critical pass rate?
+5. p95 latency &lt;= max p95 latency?
+6. Среди прошедших выбрать минимальный cost per run.</code></pre><p>Цена идёт последней не потому, что она неважна, а потому, что мы минимизируем её <strong>внутри множества допустимых решений</strong>. Отсюда и правило <code>cheapest model that passes</code>.</p><p>Если никто не прошёл, результат — <code>review</code>, а не молчаливый default на самую дешёвую или самую мощную модель. Команде нужно добавить кандидата, собрать недостающее evidence либо отдельно пересмотреть требование и цену ошибки.</p><h2>Разбор на записанном workload</h2><p>Перед чтением решения попробуй предсказать выбранную модель для каждого класса. В таблицах ниже все числа — записанный учебный fixture; они не описывают актуальные публичные модели.</p><h3>1. Массовая разметка обращений</h3><p>Требования: <code>structured_output</code>, <code>quality &gt;= 0.90</code>, <code>critical_pass_rate = 1.00</code>, <code>p95 &lt;= 1200 ms</code>, <code>eval_id = support-label-v3</code>.</p><table><thead><tr><th>Candidate</th><th>Capability</th><th>Quality</th><th>Critical</th><th>p95</th><th>Cost/run</th><th>Решение</th></tr></thead><tbody><tr><td><code>fixture/economy-v1</code></td><td>pass</td><td>0.88</td><td>1.00</td><td>350 ms</td><td>$0.0003</td><td>fail: quality</td></tr><tr><td><code>fixture/balanced-v1</code></td><td>pass</td><td>0.95</td><td>1.00</td><td>700 ms</td><td>$0.0010</td><td>pass; выбран</td></tr><tr><td><code>fixture/frontier-v1</code></td><td>pass</td><td>0.97</td><td>1.00</td><td>1000 ms</td><td>$0.0060</td><td>pass; дороже</td></tr></tbody></table><p>Economy дешевле всех, но не проходит quality gate. Frontier качественнее на покрытом eval, но это улучшение не требуется контрактом и стоит в шесть раз дороже balanced. Поэтому выбираем balanced.</p><h3>2. Сводка инцидента</h3><p>Требования: <code>long_context</code>, <code>quality &gt;= 0.92</code>, <code>critical_pass_rate = 1.00</code>, <code>p95 &lt;= 2500 ms</code>, <code>eval_id = incident-summary-v2</code>.</p><table><thead><tr><th>Candidate</th><th>Capability</th><th>Quality</th><th>Critical</th><th>p95</th><th>Cost/run</th><th>Решение</th></tr></thead><tbody><tr><td><code>fixture/economy-v1</code></td><td>pass</td><td>0.93</td><td>0.80</td><td>600 ms</td><td>$0.003</td><td>fail: critical slice</td></tr><tr><td><code>fixture/balanced-v1</code></td><td>pass</td><td>0.94</td><td>1.00</td><td>1300 ms</td><td>$0.012</td><td>pass; выбран</td></tr><tr><td><code>fixture/frontier-v1</code></td><td>pass</td><td>0.98</td><td>1.00</td><td>2100 ms</td><td>$0.040</td><td>pass; дороже</td></tr></tbody></table><p>Economy проходит средний quality gate, но ломает защищённые случаи. Если смотреть только на среднее, мы выбрали бы опасный маршрут. Balanced — самый дешёвый кандидат, проходящий оба quality gates.</p><h3>3. Архитектурное ревью</h3><p>Требования: <code>tool_use</code>, <code>quality &gt;= 0.96</code>, <code>critical_pass_rate = 1.00</code>, <code>p95 &lt;= 4000 ms</code>, <code>eval_id = arch-review-v4</code>.</p><table><thead><tr><th>Candidate</th><th>Capability</th><th>Quality</th><th>Critical</th><th>p95</th><th>Cost/run</th><th>Решение</th></tr></thead><tbody><tr><td><code>fixture/economy-v1</code></td><td>fail</td><td>0.80</td><td>0.50</td><td>500 ms</td><td>$0.004</td><td>fail по нескольким gates</td></tr><tr><td><code>fixture/balanced-v1</code></td><td>pass</td><td>0.94</td><td>1.00</td><td>1800 ms</td><td>$0.030</td><td>fail: quality</td></tr><tr><td><code>fixture/frontier-v1</code></td><td>pass</td><td>0.98</td><td>1.00</td><td>3200 ms</td><td>$0.120</td><td>выбран</td></tr></tbody></table><p>Здесь экономии нет — и это нормальный результат. Маршрутизация не обязана удешевлять каждый класс. Её задача — убрать переплату там, где evidence разрешает, и сохранить сильную модель там, где она нужна.</p><h3>4. Бюджет до и после</h3><p>Workload не меняем:</p><pre><code>baseline = 10 000 × $0.006 + 1 000 × $0.040 + 200 × $0.120
+         = $60 + $40 + $24
+         = $124
 
-2. "Сделай саммари встречи в 5 пунктов"
-   HARD? нет.  EASY? нет ("саммари" не в списке) → medium → sonnet-4.6  (дефолт)
+routed   = 10 000 × $0.001 + 1 000 × $0.012 + 200 × $0.120
+         = $10 + $12 + $24
+         = $46
 
-3. "Проанализируй архитектуру и оптимизируй код"
-   HARD-стемы: "проанализир", "архитектур", "оптимизир", "код" → high → opus-4.8
+savings  = $124 − $46 = $78
+savings% = $78 / $124 × 100% ≈ 62.90%</code></pre><p><code>62.90%</code> — результат только этого fixture с этими gates, кандидатами, ставками и workload. Это не обещание «маршрутизация всегда экономит 62.90%». При большей доле архитектурных ревью процент станет меньше; после изменения quality gate, prompt или rate card расчёт нужно повторить.</p><h2>BUILD IT: компилятор routing policy</h2><p>Код здесь уместен: outcome включает воспроизводимое применение нескольких gates, выбор минимальной стоимости и расчёт бюджета. Мы автоматизируем решение, но не делегируем программе смысл требований.</p><p><strong>Задание:</strong> создай <code>ai-native/9.2-routing-policy/code/routing_policy.py</code> и реализуй три функции на стандартной библиотеке.</p><h3>Контракт входных данных</h3><p>Один <code>candidate</code> содержит:</p><ul><li><code>model_id</code>, <code>mode</code>, <code>rate_card_id</code>, <code>checked_at</code> — точная версия и происхождение цены;</li><li><code>eval_id</code> — идентификатор сопоставимого eval;</li><li><code>quality</code>, <code>critical_pass_rate</code>, <code>p95_latency_ms</code>, <code>cost_per_run</code> — записанные измерения;</li><li><code>capabilities</code> — набор доступных возможностей.</li></ul><p>Один <code>requirements</code> содержит:</p><ul><li><code>eval_id</code>;</li><li><code>min_quality</code> и <code>min_critical_pass_rate</code>;</li><li><code>max_p95_latency_ms</code>;</li><li><code>required_capabilities</code>.</li></ul><p>Деньги и метрики храни через <code>Decimal</code>: промежуточное округление не должно менять выбор на больших объёмах.</p><h3>Функции</h3><ol><li><strong><code>assess_candidate(candidate, requirements)</code></strong> получает одного кандидата и требования, возвращает <code>eligible</code>, список конкретных причин отказа и измерения кандидата. Несовпадающий <code>eval_id</code>, отсутствующая capability и каждый непройденный gate должны быть видны отдельно.</li></ol><ol><li><strong><code>select_model(candidates, requirements)</code></strong> оценивает всех кандидатов. Среди <code>eligible</code> выбирает минимальный <code>cost_per_run</code>; при равенстве цены использует меньшую p95 latency, затем стабильный <code>model_id</code>. Если допустимых кандидатов нет, возвращает <code>status = "review"</code> и не выбирает default.</li></ol><ol><li><strong><code>compile_policy(tasks)</code></strong> принимает несколько task classes с неизменными <code>runs</code> и <code>baseline_cost_per_run</code>, вызывает селектор и считает period budget. Если хотя бы один класс остался в <code>review</code>, итоговая routed cost и экономия должны быть <code>None</code>: неполную политику нельзя выдавать за готовый финансовый результат.</li></ol><h3>Проверка red → green</h3><pre><code>pytest code -q
+python code/routing_policy.py</code></pre><p><strong>Готово, когда</strong> 14 behavioral tests зелёные. Они проверяют cheapest passing candidate, точную границу gate, critical regression при хорошем среднем, capability и latency gates, несовпадающий eval, отсутствие молчаливого default, фиксированный workload, блокировку неполной сметы и невалидные измерения.</p><p>Ожидаемый вывод demo:</p><pre><code>ticket_labeling        -&gt; fixture/balanced-v1
+incident_summary       -&gt; fixture/balanced-v1
+architecture_review    -&gt; fixture/frontier-v1
+baseline: $124.0000
+routed:   $46.0000
+saved:    $78.0000 (62.90%)</code></pre><p><strong>Подсказка:</strong> сначала нормализуй и проверь вход, затем собери причины отказа. Не сортируй всех кандидатов по цене до gates — дешёвый неприемлемый вариант не участвует в выборе.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тесты-ТЗ, эталон и три пути выполнения: собрать самостоятельно, подсмотреть решение после попытки или делегировать реализацию ИИ и проверить её теми же тестами.</p><h2>Самостоятельный перенос</h2><p>Исполняемый fixture доказывает механизм, но результат урока — твоя политика, а не запуск demo. Возьми <a href="#f-phases-09-model-economics-finops-02-model-per-task-outputs-routing-matrix-md">шаблон routing matrix</a> и заполни его для budget baseline из 9.1.</p><h3>Шаг 1. Выдели task classes</h3><p>Возьми названия шагов из call mix. Объединяй вызовы только тогда, когда у них одинаковы назначение, входной контракт и критерий приёмки. Не создавай классы <code>easy</code>, <code>normal</code>, <code>hard</code>: они не объясняют, что именно проверялось.</p><h3>Шаг 2. Зафиксируй gates до просмотра результатов</h3><p>Для каждого класса запиши required capabilities и data policy, минимальное качество, защищённый critical slice и допустимую p95 latency. Обоснуй требования ценой ошибки или SLA.</p><p>Если сначала посмотреть результаты, а затем подогнать gate под понравившуюся дешёвую модель, получится не eval, а рационализация уже выбранного ответа.</p><h3>Шаг 3. Собери сопоставимых кандидатов</h3><p>Для обязательного офлайн-пути можно использовать recorded fixtures урока и явно пометить evidence status. Для реального переноса подставь 2–3 точных model ID, один prompt/config, один eval-набор и ставки из 9.1. Публичный benchmark помогает найти кандидатов, но не заменяет прогон на твоей задаче.</p><h3>Шаг 4. Объясни каждый fail</h3><p>Не пиши только «модель хуже». Зафиксируй конкретно: отсутствует tool use, другой eval ID, quality ниже gate, critical regression, latency выше SLA. Это превращает матрицу в решение, которое можно пересмотреть после нового evidence.</p><h3>Шаг 5. Выбери cheapest passing candidate</h3><p>Сравнивай цену только среди прошедших. Если прошли balanced и frontier, а дополнительных требований к score сверх gate нет, выбирай более дешёвую. Если никто не прошёл, оставь <code>review</code> и не публикуй итоговую экономию.</p><h3>Шаг 6. Пересчитай тот же workload</h3><p>Не уменьшай число runs, не меняй период и не выкидывай дорогой task class только в варианте «после». Иначе разница будет результатом смены нагрузки, а не маршрутизации.</p><h3>Если своего процесса пока нет</h3><p>Добавь в <code>DEMO_TASKS</code> независимый класс <code>contract_extraction</code>: 500 runs, baseline cost/run <code>$0.08</code>, required capability <code>structured_output</code>, <code>quality &gt;= 0.94</code>, critical <code>1.00</code>, p95 не выше <code>2000 ms</code>.</p><table><thead><tr><th>Candidate</th><th>Capability</th><th>Quality</th><th>Critical</th><th>p95</th><th>Cost/run</th></tr></thead><tbody><tr><td><code>fixture/economy-v1</code></td><td>pass</td><td>0.91</td><td>1.00</td><td>500 ms</td><td>$0.006</td></tr><tr><td><code>fixture/balanced-v1</code></td><td>pass</td><td>0.95</td><td>1.00</td><td>1500 ms</td><td>$0.020</td></tr><tr><td><code>fixture/frontier-v1</code></td><td>pass</td><td>0.98</td><td>1.00</td><td>2600 ms</td><td>$0.080</td></tr></tbody></table><p>Сначала предскажи решение вручную, затем добавь данные в программу, получи отчёт и объясни, почему cheapest candidate и strongest candidate не выбраны.</p><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> делегируй ИИ сбор чернового списка кандидатов, преобразование записанных eval-результатов в таблицу, реализацию компилятора и пересчёт сценариев. Не делегируй ему право задним числом ослабить gate или принять риск качества.</li><li><strong>Description:</strong> передай task classes, exact model IDs и modes, один Eval ID, значения и смысл gates, protected slices, rate cards, workload и правило <code>cheapest among eligible</code>. Просьба «выбери лучшую дешёвую модель» не задаёт проверяемого решения.</li><li><strong>Discernment:</strong> проверь, что модели действительно сравнивались на одних случаях и настройках, capability относится к выбранному API, стоимость посчитана для usage этой модели, а средний score не скрывает critical regression.</li><li><strong>Diligence:</strong> сохрани источники, <code>checked_at</code>, eval report, причины fail, автора решения и условие пересмотра. После смены prompt, модели, цены или распределения задач политика снова становится гипотезой до повторной проверки.</li></ul><h2>Переносимый результат</h2><p><strong>Артефакт:</strong> доказательная матрица маршрутизации → <a href="#f-phases-09-model-economics-finops-02-model-per-task-outputs-routing-matrix-md"><code>outputs/routing-matrix.md</code></a>.</p><p>Её можно передать владельцу процесса, инженеру или участнику 9.3. В отличие от каталога «эта модель хороша для кода», документ объясняет, на каких требованиях и evidence построен каждый маршрут и сколько он меняет именно в данном workload.</p><p>Артефакт принят, когда:</p><ol><li>task classes следуют из call mix, а не из догадки о сложности текста;</li><li>gates зафиксированы до выбора кандидата и имеют рабочее обоснование;</li><li>указаны exact model ID, mode, rate card и checked_at;</li><li>сравнение использует один Eval ID, prompt/config, grader и workload;</li><li>critical slice проверяется отдельно от среднего score;</li><li>выбран самый дешёвый кандидат среди прошедших все gates;</li><li>отсутствие кандидата приводит к <code>review</code>, а не к скрытому default;</li><li>бюджет до/после рассчитан на одном workload;</li><li>процент экономии не выдан за универсальную гарантию;</li><li>пограничные классы и quality signal переданы в 9.3.</li></ol><h2>Частые ошибки</h2><ul><li><strong>Выбрать самую дешёвую модель до gates.</strong> Цена оптимизируется только внутри множества допустимых кандидатов.</li><li><strong>Назвать тип задачи доказательством качества.</strong> «Перевод», «код» и «короткий запрос» — гипотезы для выбора кандидатов, но не замена eval.</li><li><strong>Скрыть critical regression средним score.</strong> Общий рост не компенсирует падение защищённого случая.</li><li><strong>Сравнить разные Eval ID.</strong> Изменение prompt, случаев, grader или параметров способно объяснить разницу вместо модели.</li><li><strong>Использовать неточный model alias.</strong> Маршрут должен указывать точный provider/model/mode, связанный с rate card и evidence.</li><li><strong>Считать цену токена стоимостью задачи.</strong> Нужен cost per run для usage конкретного кандидата.</li><li><strong>Смешать latency-метрики.</strong> TTFT, полный ответ, среднее и p95 отвечают на разные вопросы; одна колонка должна иметь один контракт.</li><li><strong>Поставить универсальный medium default.</strong> Если task class неизвестен или никто не прошёл, безопасное действие определяется политикой и ценой ошибки; иногда это review, иногда доказанный baseline.</li><li><strong>Посчитать экономию на другом workload.</strong> Снижение runs или исключение дорогого класса не доказывает эффект маршрутизации.</li><li><strong>Перепутать статический router и cascade.</strong> 9.2 выбирает модель до вызова по offline evidence; 9.3 проверяет конкретный ответ и может заплатить за следующую попытку.</li><li><strong>Забыть о сроке годности evidence.</strong> Новый model snapshot, prompt, rate card или drift входов требует пересмотра.</li></ul><h2>Проверь себя</h2><p>Вопросы проверяют применение gates, сопоставимость evidence и расчёт бюджета, а не память о популярных моделях.</p><div class="quiz-section" data-lesson="9.2"></div><h2>Дополнительное чтение</h2><p>Эти материалы необязательны для завершения урока. Выбери один маршрут: обновить официальный список кандидатов, посмотреть независимое сравнение, изучить готовый router либо углубиться в исследования. Собственный eval и rate card всё равно остаются основанием решения.</p><p><strong>Обновить кандидатов и контракт измерений</strong></p><ul><li><a href="https://platform.claude.com/docs/en/about-claude/models/choosing-a-model" target="_blank" rel="noopener">Anthropic — Choosing the right model</a> — прочитай <strong>Establish key criteria</strong> и <strong>Decide whether to upgrade or change models</strong>: официальный процесс начинает с capabilities, speed, cost и собственного benchmark, а не с универсальной таблицы «задача → модель».</li><li><a href="https://platform.claude.com/docs/en/about-claude/models/overview" target="_blank" rel="noopener">Anthropic — Models overview</a> — используй <strong>Latest models comparison</strong> и <strong>Model IDs and versioning</strong>, чтобы проверить exact model ID, capabilities, context и дату; не переноси эту таблицу в политику без task-specific eval.</li><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency" target="_blank" rel="noopener">Anthropic — Reducing latency</a> — разберись в разделах <strong>How to measure latency</strong> и <strong>Choose the right model</strong>; материал помогает не смешивать TTFT, полный ответ и субъективное ощущение скорости.</li></ul><p><strong>Найти кандидатов через независимую перспективу</strong></p><ul><li><a href="https://artificialanalysis.ai/models" target="_blank" rel="noopener">Artificial Analysis — Models</a> — сравни <strong>Intelligence vs Cost per Task</strong>, <strong>Latency</strong> и релевантные task benchmarks, чтобы составить shortlist. Это межзадачный ориентир, а не доказательство прохождения твоего quality gate.</li></ul><p><strong>Посмотреть готовые router-сервисы</strong></p><ul><li><a href="https://openrouter.ai/docs/guides/routing/routers/auto-router" target="_blank" rel="noopener">OpenRouter — Auto Router</a> — открой <strong>How It Works</strong>, <strong>Configuring Allowed Models</strong>, <strong>Cost Tier</strong> и <strong>Limitations</strong>; сравни рыночную task-классификацию сервиса со своей проверяемой policy и обрати внимание на фактически выбранный model ID в response metadata.</li><li><a href="https://docs.notdiamond.ai/docs/what-is-model-routing" target="_blank" rel="noopener">Not Diamond — What is Model Routing?</a> — посмотри различие pre-trained и custom routers и trade-off modes quality/cost/latency; это вариант мета-роутера, который тоже требует проверки на твоих данных.</li></ul><p><strong>Углубиться в методы маршрутизации</strong></p><ul><li><a href="https://arxiv.org/abs/2406.18665" target="_blank" rel="noopener">Ong et al. — RouteLLM: Learning to Route LLMs with Preference Data</a> — изучи постановку weak/strong routing и результаты отдельных экспериментов; статья показывает data-driven альтернативу словарной эвристике, но её экономию нельзя переносить на свой workload без проверки.</li><li><a href="https://arxiv.org/abs/2603.04445" target="_blank" rel="noopener">Moslem &amp; Kelleher — Dynamic Model Routing and Cascading for Efficient LLM Inference</a> — используй таксономию <strong>when / what information / how</strong> для различия предварительного routing и cascading после ответа; это прямой мост к 9.3.</li><li><a href="https://github.com/Not-Diamond/awesome-ai-model-routing" target="_blank" rel="noopener">Not-Diamond — awesome-ai-model-routing</a> — дальний горизонт: выбери одну ветку методов под свою задачу, а не пытайся внедрить весь каталог.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-code-test-routing-policy-py" open data-test="1"><summary><span class="fname">code/test_routing_policy.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from copy import deepcopy
+from decimal import Decimal
 
-4. строка длиной 700 символов
-   HARD? нет, но длина&gt;600 → high → opus-4.8</code></pre><p>Видно логику привратника. Простое и короткое (<code>перевод</code>) уходит на дёшево; явно сложное (<code>анализ</code>+<code>код</code>) — на топ; длинное эскалируется в <code>high</code> само (большой вход = дороже и обычно сложнее); всё неопределённое садится на безопасный дефолт <code>medium</code>. Привратник не решает задачу — он за один проход по словам и длине выбирает исполнителя. Поменяй эвристику на мелкую модель-классификатор — схема не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери классификатор сложности и роутер</strong> — <code>low</code>/<code>medium</code>/<code>high</code> → модель. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/9.2-router/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>complexity_router.py</code>:</p><ul><li><strong><code>HARD_HINTS</code></strong> / <strong><code>EASY_HINTS</code></strong> — кортежи стемов-триггеров (<code>код</code>, <code>проанализир</code>, <code>докаж</code>… / <code>переведи</code>, <code>классифиц</code>…).</li><li><strong><code>ROUTES</code></strong> — <code>{"low": "gemini-flash", "medium": "sonnet-4.6", "high": "opus-4.8"}</code>.</li><li><strong><code>classify(request)</code></strong> — вернуть сложность: если есть HARD-стем <strong>или</strong> длина &gt; 600 → <code>high</code>; иначе если есть EASY-стем <strong>и</strong> длина &lt; 200 → <code>low</code>; иначе <code>medium</code>.</li><li><strong><code>route(request)</code></strong> — <code>ROUTES[classify(request)]</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_complexity_router.py</code> зелёные — они проверяют: простой запрос → <code>low</code> → gemini-flash; сложный (анализ/код, доказательство) → <code>high</code> → opus; обычный → <code>medium</code> → sonnet; длинный запрос (700 символов) эскалируется в <code>high</code>.</p><pre><code>pytest code -q                  # красное → реализуй classify → зелёное
-python code/complexity_router.py # демо: перевод→Flash, саммари→Sonnet, анализ→Opus</code></pre><p><strong>Подсказка.</strong> Приведи запрос к нижнему регистру. Порядок важен: сначала проверяй <code>high</code> (HARD-стем или длина), потом <code>low</code> (EASY-стем и короткое), иначе <code>medium</code>. Стемы как подстроки (<code>h in text</code>) ловят все словоформы.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Маршрут «дешёвые → средние → топ» в проде (мульти-провайдер):</p><ul><li><strong>Anthropic</strong> — по их же гайду: <strong>Haiku</strong> на классификацию/роутинг/извлечение, <strong>Sonnet</strong> как дефолт для большинства прод-нагрузок, <strong>Opus</strong> только на самое сложное рассуждение.</li><li><strong>Кросс-провайдер</strong> — Gemini Flash на массовое дешёвое, GPT/Sonnet на универсальное, Opus на топ.</li><li><strong>Open-weight тир</strong> — DeepSeek V4 (дёшево + reasoning через thinking-mode); подходит, когда нужен self-host ради приватности/суверенитета данных (Фаза 11).</li><li>Роутер делают эвристикой (как наш <code>classify</code>) или <strong>мелкой</strong> моделью — главное, чтобы привратник сам был дешёвым, иначе он съест экономию.</li></ul><p>Маршрутизация — самый большой единичный рычаг; вместе с кэшем и batch (9.1) и каскадом (9.3) она и даёт целевые <strong>50–85%</strong> экономии фазы.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Матрица маршрутизации → <a href="#f-phases-09-model-economics-finops-02-model-per-task-outputs-routing-matrix-md"><code>outputs/routing-matrix.md</code></a></p><p>Таблица «класс задачи → модель → почему» под твои задачи (развитие матрицы из урока 0.1). Дальше: каскад с quality-gate, который добавляет к роутингу повторную попытку на топ-модели, если дешёвая не справилась (9.3).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Одна модель на всё.</strong> Топ на простое — переплата, дешёвая на сложное — брак и переделка. Маршрут по сложности снимает обе крайности.</li><li><strong>Дорогой привратник.</strong> Если классификатор сам тяжёлая модель, он съест экономию. Роутер — эвристика или мелкая модель, дешёвая и быстрая.</li><li><strong>Матч по целым словам, не стемам.</strong> <code>проанализируй</code> ≠ <code>анализ</code>. Морфология ломает точный матч — триггеры держи стемами (как в 5.3).</li><li><strong>Агрессивный дефолт в дешёвое.</strong> Если непонятно — безопаснее <code>medium</code>, а не <code>low</code>: дешёвый брак на сложном дороже, чем чуть переплатить. Дефолт — универсальная середина.</li><li><strong>Роутинг без проверки качества.</strong> Дешёвая модель иногда не тянет. Сам роутер не ловит брак — для этого нужен quality-gate и каскад (9.3).</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="9.2"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://platform.claude.com/docs/en/docs/about-claude/models/choosing-a-model" target="_blank" rel="noopener">Anthropic — Choosing the right model</a> — как выбирать модель.</li><li><a href="https://platform.claude.com/docs/en/docs/reducing-latency" target="_blank" rel="noopener">Anthropic — Reducing latency</a> — модель как рычаг скорости/цены.</li><li><a href="https://platform.claude.com/docs/en/about-claude/models/overview" target="_blank" rel="noopener">Anthropic — Models overview</a> — тиры и их сильные стороны.</li><li><a href="https://arxiv.org/abs/2406.18665" target="_blank" rel="noopener">Ong et al., 2024 — RouteLLM (ICLR'25)</a> — обученный роутер weak/strong на preference data: экономия &gt;2× без потери качества.</li><li><a href="https://openrouter.ai/" target="_blank" rel="noopener">OpenRouter</a> — единый API к 500+ моделям + авто-роутинг и фолбэк (Auto Router по cost/latency/availability).</li><li><a href="https://www.notdiamond.ai/" target="_blank" rel="noopener">Not Diamond</a> — intelligent model router (meta-model, обучается под твои данные; не gateway, а слой поверх).</li><li><a href="https://github.com/Not-Diamond/awesome-ai-model-routing" target="_blank" rel="noopener">Not-Diamond — awesome-ai-model-routing</a> — курируемый список подходов к роутингу моделей.</li><li><a href="https://arxiv.org/abs/2603.04445" target="_blank" rel="noopener">Moslem &amp; Kelleher, 2026 — Dynamic Model Routing and Cascading: A Survey</a> — систематизация всего поля: роутинг «до генерации» vs каскады «по факту», feature matching / predictive scoring / оптимизация под бюджет (мост к 9.3).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-code-test-complexity-router-py" open data-test="1"><summary><span class="fname">code/test_complexity_router.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from complexity_router import classify, route
+import pytest
 
-
-def test_easy_request_is_low():
-    assert classify("Переведи фразу на английский") == "low"
-    assert route("Переведи фразу на английский") == "gemini-flash"
-
-
-def test_hard_request_is_high():
-    assert classify("Проанализируй архитектуру и оптимизируй код") == "high"
-    assert route("Докажи теорему и приведи рассуждение") == "opus-4.8"
-
-
-def test_medium_default():
-    assert classify("Сделай саммари встречи в пять пунктов") == "medium"
-    assert route("Сделай саммари встречи в пять пунктов") == "sonnet-4.6"
+from routing_policy import DEMO_TASKS, assess_candidate, compile_policy, select_model
 
 
-def test_long_request_escalates_to_high():
-    assert classify("a" * 700) == "high"
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-code-complexity-router-py"><summary><span class="fname">code/complexity_router.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Какую модель под какую задачу: классификатор сложности — Build It для урока 9.2.
+def test_selects_cheapest_candidate_that_passes_every_gate():
+    task = DEMO_TASKS[0]
 
-Без зависимостей. Оценивает сложность запроса по признакам (длина, ключевые слова,
-нужно ли рассуждение/код) и маршрутизирует: простое → дешёвая модель, сложное →
-топ. Правильная модель под задачу, а не одна на всё.
+    result = select_model(task["candidates"], task["requirements"])
+
+    assert result["status"] == "selected"
+    assert result["selected_model_id"] == "fixture/balanced-v1"
+    assert result["selected"]["cost_per_run"] == Decimal("0.001")
+    economy = result["evaluations"][0]
+    assert economy["eligible"] is False
+    assert economy["reasons"] == ["quality_below_min"]
+
+
+def test_candidate_exactly_on_thresholds_is_eligible():
+    task = DEMO_TASKS[0]
+    candidate = deepcopy(task["candidates"][1])
+    candidate["quality"] = task["requirements"]["min_quality"]
+    candidate["critical_pass_rate"] = task["requirements"]["min_critical_pass_rate"]
+    candidate["p95_latency_ms"] = task["requirements"]["max_p95_latency_ms"]
+
+    result = assess_candidate(candidate, task["requirements"])
+
+    assert result["eligible"] is True
+    assert result["reasons"] == []
+
+
+def test_good_average_does_not_hide_critical_regression():
+    task = DEMO_TASKS[1]
+
+    result = assess_candidate(task["candidates"][0], task["requirements"])
+
+    assert result["quality"] == Decimal("0.93")
+    assert result["eligible"] is False
+    assert result["reasons"] == ["critical_pass_rate_below_min"]
+
+
+def test_capability_and_latency_are_hard_gates():
+    task = DEMO_TASKS[2]
+    candidate = deepcopy(task["candidates"][0])
+    candidate["p95_latency_ms"] = "5000"
+
+    result = assess_candidate(candidate, task["requirements"])
+
+    assert "missing_capability:tool_use" in result["reasons"]
+    assert "latency_above_max" in result["reasons"]
+
+
+def test_results_from_another_eval_are_not_treated_as_comparable():
+    task = DEMO_TASKS[0]
+    candidate = deepcopy(task["candidates"][1])
+    candidate["eval_id"] = "different-prompt-and-cases"
+
+    result = assess_candidate(candidate, task["requirements"])
+
+    assert result["eligible"] is False
+    assert result["reasons"] == ["eval_id_mismatch"]
+
+
+def test_no_eligible_candidate_returns_review_instead_of_silent_default():
+    task = DEMO_TASKS[0]
+    requirements = deepcopy(task["requirements"])
+    requirements["min_quality"] = "0.99"
+
+    result = select_model(task["candidates"], requirements)
+
+    assert result["status"] == "review"
+    assert result["selected_model_id"] is None
+    assert result["selected"] is None
+
+
+def test_compile_policy_uses_the_same_fixed_workload_for_before_and_after():
+    result = compile_policy(DEMO_TASKS)
+
+    assert result["status"] == "ready"
+    assert [item["selected_model_id"] for item in result["decisions"]] == [
+        "fixture/balanced-v1",
+        "fixture/balanced-v1",
+        "fixture/frontier-v1",
+    ]
+    assert result["baseline_period"] == Decimal("124")
+    assert result["routed_period"] == Decimal("46")
+    assert result["savings"] == Decimal("78")
+    assert result["savings_pct"] == Decimal("78") / Decimal("124") * Decimal("100")
+
+
+def test_unresolved_task_blocks_final_savings_claim():
+    tasks = deepcopy(DEMO_TASKS)
+    tasks[1]["requirements"]["min_quality"] = "0.999"
+
+    result = compile_policy(tasks)
+
+    assert result["status"] == "review"
+    assert result["baseline_period"] == Decimal("124")
+    assert result["routed_period"] is None
+    assert result["savings"] is None
+    assert result["savings_pct"] is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("quality", "1.1"),
+        ("critical_pass_rate", "NaN"),
+        ("p95_latency_ms", "-1"),
+        ("cost_per_run", "-0.01"),
+    ],
+)
+def test_invalid_candidate_measurements_are_rejected(field, value):
+    task = DEMO_TASKS[0]
+    candidate = deepcopy(task["candidates"][1])
+    candidate[field] = value
+
+    with pytest.raises(ValueError):
+        assess_candidate(candidate, task["requirements"])
+
+
+def test_duplicate_task_class_is_rejected():
+    tasks = [deepcopy(DEMO_TASKS[0]), deepcopy(DEMO_TASKS[0])]
+
+    with pytest.raises(ValueError, match="duplicate task_class"):
+        compile_policy(tasks)
+
+
+def test_empty_candidate_set_is_rejected():
+    task = DEMO_TASKS[0]
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        select_model([], task["requirements"])
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-code-routing-policy-py"><summary><span class="fname">code/routing_policy.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Compile an evidence-backed static model-routing policy.
+
+The mandatory exercise is offline. Candidate measurements are recorded fixtures rather
+than live provider claims: the same mechanism can later consume observations from a real
+eval and rate cards from lesson 9.1.
 """
 
-# Триггеры повышенной сложности (стемы — подстроки, учитывают морфологию).
-HARD_HINTS = ("код", "програм", "докаж", "проанализир", "анализ", "оптимизир",
-              "архитектур", "рассужд", "стратег")
-EASY_HINTS = ("привет", "переведи", "классифиц", "извлеки", "список")
-
-ROUTES = {"low": "gemini-flash", "medium": "sonnet-4.6", "high": "opus-4.8"}
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 
-def classify(request):
-    """Вернуть сложность запроса: 'low' | 'medium' | 'high'."""
-    text = request.lower()
-    if any(h in text for h in HARD_HINTS) or len(request) &gt; 600:
-        return "high"
-    if any(h in text for h in EASY_HINTS) and len(request) &lt; 200:
-        return "low"
-    return "medium"
+CANDIDATE_FIELDS = {
+    "model_id",
+    "mode",
+    "rate_card_id",
+    "checked_at",
+    "eval_id",
+    "quality",
+    "critical_pass_rate",
+    "p95_latency_ms",
+    "cost_per_run",
+    "capabilities",
+}
+
+REQUIREMENT_FIELDS = {
+    "eval_id",
+    "min_quality",
+    "min_critical_pass_rate",
+    "max_p95_latency_ms",
+    "required_capabilities",
+}
 
 
-def route(request):
-    """Подобрать модель под сложность запроса."""
-    return ROUTES[classify(request)]
+def _non_empty_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _decimal(value, field, *, maximum=None):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} must be a decimal number") from None
+    if not number.is_finite() or number &lt; 0:
+        raise ValueError(f"{field} must be finite and non-negative")
+    if maximum is not None and number &gt; maximum:
+        raise ValueError(f"{field} must be no greater than {maximum}")
+    return number
+
+
+def _capabilities(value, field):
+    if isinstance(value, str) or not isinstance(value, (list, tuple, set, frozenset)):
+        raise ValueError(f"{field} must be a collection of capability names")
+    return frozenset(_non_empty_text(item, field) for item in value)
+
+
+def _normalize_candidate(candidate):
+    if not isinstance(candidate, dict):
+        raise ValueError("candidate must be a dictionary")
+    missing = CANDIDATE_FIELDS - candidate.keys()
+    if missing:
+        raise ValueError(f"candidate is missing fields: {', '.join(sorted(missing))}")
+
+    checked_at = _non_empty_text(candidate["checked_at"], "checked_at")
+    try:
+        date.fromisoformat(checked_at)
+    except ValueError:
+        raise ValueError("checked_at must use YYYY-MM-DD") from None
+
+    return {
+        "model_id": _non_empty_text(candidate["model_id"], "model_id"),
+        "mode": _non_empty_text(candidate["mode"], "mode"),
+        "rate_card_id": _non_empty_text(candidate["rate_card_id"], "rate_card_id"),
+        "checked_at": checked_at,
+        "eval_id": _non_empty_text(candidate["eval_id"], "eval_id"),
+        "quality": _decimal(candidate["quality"], "quality", maximum=Decimal("1")),
+        "critical_pass_rate": _decimal(
+            candidate["critical_pass_rate"],
+            "critical_pass_rate",
+            maximum=Decimal("1"),
+        ),
+        "p95_latency_ms": _decimal(candidate["p95_latency_ms"], "p95_latency_ms"),
+        "cost_per_run": _decimal(candidate["cost_per_run"], "cost_per_run"),
+        "capabilities": _capabilities(candidate["capabilities"], "capabilities"),
+    }
+
+
+def _normalize_requirements(requirements):
+    if not isinstance(requirements, dict):
+        raise ValueError("requirements must be a dictionary")
+    missing = REQUIREMENT_FIELDS - requirements.keys()
+    if missing:
+        raise ValueError(f"requirements are missing fields: {', '.join(sorted(missing))}")
+
+    return {
+        "eval_id": _non_empty_text(requirements["eval_id"], "eval_id"),
+        "min_quality": _decimal(
+            requirements["min_quality"], "min_quality", maximum=Decimal("1")
+        ),
+        "min_critical_pass_rate": _decimal(
+            requirements["min_critical_pass_rate"],
+            "min_critical_pass_rate",
+            maximum=Decimal("1"),
+        ),
+        "max_p95_latency_ms": _decimal(
+            requirements["max_p95_latency_ms"], "max_p95_latency_ms"
+        ),
+        "required_capabilities": _capabilities(
+            requirements["required_capabilities"], "required_capabilities"
+        ),
+    }
+
+
+def _assessment(candidate, requirements):
+    reasons = []
+    if candidate["eval_id"] != requirements["eval_id"]:
+        reasons.append("eval_id_mismatch")
+
+    missing_capabilities = sorted(
+        requirements["required_capabilities"] - candidate["capabilities"]
+    )
+    reasons.extend(f"missing_capability:{item}" for item in missing_capabilities)
+
+    if candidate["quality"] &lt; requirements["min_quality"]:
+        reasons.append("quality_below_min")
+    if candidate["critical_pass_rate"] &lt; requirements["min_critical_pass_rate"]:
+        reasons.append("critical_pass_rate_below_min")
+    if candidate["p95_latency_ms"] &gt; requirements["max_p95_latency_ms"]:
+        reasons.append("latency_above_max")
+
+    return {
+        "model_id": candidate["model_id"],
+        "eligible": not reasons,
+        "reasons": reasons,
+        "cost_per_run": candidate["cost_per_run"],
+        "quality": candidate["quality"],
+        "critical_pass_rate": candidate["critical_pass_rate"],
+        "p95_latency_ms": candidate["p95_latency_ms"],
+    }
+
+
+def assess_candidate(candidate, requirements):
+    """Check one candidate against comparable evidence and hard requirements."""
+    normalized_candidate = _normalize_candidate(candidate)
+    normalized_requirements = _normalize_requirements(requirements)
+    return _assessment(normalized_candidate, normalized_requirements)
+
+
+def select_model(candidates, requirements):
+    """Choose the cheapest eligible candidate or return an explicit review status."""
+    if isinstance(candidates, (str, bytes)) or not isinstance(candidates, (list, tuple)):
+        raise ValueError("candidates must be a list or tuple")
+    if not candidates:
+        raise ValueError("candidates must not be empty")
+
+    normalized_requirements = _normalize_requirements(requirements)
+    normalized_candidates = [_normalize_candidate(item) for item in candidates]
+    evaluations = [
+        _assessment(candidate, normalized_requirements)
+        for candidate in normalized_candidates
+    ]
+
+    eligible = [
+        candidate
+        for candidate, evaluation in zip(normalized_candidates, evaluations)
+        if evaluation["eligible"]
+    ]
+    if not eligible:
+        return {
+            "status": "review",
+            "selected_model_id": None,
+            "selected": None,
+            "evaluations": evaluations,
+        }
+
+    selected = min(
+        eligible,
+        key=lambda item: (
+            item["cost_per_run"],
+            item["p95_latency_ms"],
+            item["model_id"],
+        ),
+    )
+    return {
+        "status": "selected",
+        "selected_model_id": selected["model_id"],
+        "selected": selected,
+        "evaluations": evaluations,
+    }
+
+
+def compile_policy(tasks):
+    """Select one model per task class and compare a fixed workload with its baseline."""
+    if isinstance(tasks, (str, bytes)) or not isinstance(tasks, (list, tuple)):
+        raise ValueError("tasks must be a list or tuple")
+    if not tasks:
+        raise ValueError("tasks must not be empty")
+
+    decisions = []
+    names = set()
+    baseline_period = Decimal("0")
+    routed_period = Decimal("0")
+    unresolved = False
+
+    for task in tasks:
+        if not isinstance(task, dict):
+            raise ValueError("each task must be a dictionary")
+        missing = {"task_class", "runs", "baseline_cost_per_run", "requirements", "candidates"} - task.keys()
+        if missing:
+            raise ValueError(f"task is missing fields: {', '.join(sorted(missing))}")
+
+        task_class = _non_empty_text(task["task_class"], "task_class")
+        if task_class in names:
+            raise ValueError(f"duplicate task_class: {task_class}")
+        names.add(task_class)
+
+        runs = task["runs"]
+        if isinstance(runs, bool) or not isinstance(runs, int) or runs &lt;= 0:
+            raise ValueError("runs must be a positive integer")
+        baseline_cost = _decimal(task["baseline_cost_per_run"], "baseline_cost_per_run")
+        selection = select_model(task["candidates"], task["requirements"])
+
+        baseline_period += baseline_cost * runs
+        selected_cost = None
+        if selection["status"] == "selected":
+            selected_cost = selection["selected"]["cost_per_run"]
+            routed_period += selected_cost * runs
+        else:
+            unresolved = True
+
+        decisions.append(
+            {
+                "task_class": task_class,
+                "runs": runs,
+                "baseline_cost_per_run": baseline_cost,
+                "status": selection["status"],
+                "selected_model_id": selection["selected_model_id"],
+                "selected_cost_per_run": selected_cost,
+                "evaluations": selection["evaluations"],
+            }
+        )
+
+    if unresolved:
+        return {
+            "status": "review",
+            "decisions": decisions,
+            "baseline_period": baseline_period,
+            "routed_period": None,
+            "savings": None,
+            "savings_pct": None,
+        }
+
+    savings = baseline_period - routed_period
+    savings_pct = (
+        savings / baseline_period * Decimal("100")
+        if baseline_period
+        else None
+    )
+    return {
+        "status": "ready",
+        "decisions": decisions,
+        "baseline_period": baseline_period,
+        "routed_period": routed_period,
+        "savings": savings,
+        "savings_pct": savings_pct,
+    }
+
+
+def _candidate(model_id, eval_id, quality, critical, latency, cost, capabilities):
+    """Keep the recorded demo fixture compact; not part of the exercise contract."""
+    return {
+        "model_id": model_id,
+        "mode": "recorded-offline-fixture",
+        "rate_card_id": f"{model_id}-2026-07",
+        "checked_at": "2026-07-15",
+        "eval_id": eval_id,
+        "quality": quality,
+        "critical_pass_rate": critical,
+        "p95_latency_ms": latency,
+        "cost_per_run": cost,
+        "capabilities": capabilities,
+    }
+
+
+DEMO_TASKS = [
+    {
+        "task_class": "ticket_labeling",
+        "runs": 10_000,
+        "baseline_cost_per_run": "0.006",
+        "requirements": {
+            "eval_id": "support-label-v3",
+            "min_quality": "0.90",
+            "min_critical_pass_rate": "1.00",
+            "max_p95_latency_ms": "1200",
+            "required_capabilities": ["structured_output"],
+        },
+        "candidates": [
+            _candidate("fixture/economy-v1", "support-label-v3", ".88", "1", "350", ".0003", ["structured_output"]),
+            _candidate("fixture/balanced-v1", "support-label-v3", ".95", "1", "700", ".001", ["structured_output"]),
+            _candidate("fixture/frontier-v1", "support-label-v3", ".97", "1", "1000", ".006", ["structured_output"]),
+        ],
+    },
+    {
+        "task_class": "incident_summary",
+        "runs": 1_000,
+        "baseline_cost_per_run": "0.04",
+        "requirements": {
+            "eval_id": "incident-summary-v2",
+            "min_quality": "0.92",
+            "min_critical_pass_rate": "1.00",
+            "max_p95_latency_ms": "2500",
+            "required_capabilities": ["long_context"],
+        },
+        "candidates": [
+            _candidate("fixture/economy-v1", "incident-summary-v2", ".93", ".80", "600", ".003", ["long_context"]),
+            _candidate("fixture/balanced-v1", "incident-summary-v2", ".94", "1", "1300", ".012", ["long_context"]),
+            _candidate("fixture/frontier-v1", "incident-summary-v2", ".98", "1", "2100", ".04", ["long_context"]),
+        ],
+    },
+    {
+        "task_class": "architecture_review",
+        "runs": 200,
+        "baseline_cost_per_run": "0.12",
+        "requirements": {
+            "eval_id": "arch-review-v4",
+            "min_quality": "0.96",
+            "min_critical_pass_rate": "1.00",
+            "max_p95_latency_ms": "4000",
+            "required_capabilities": ["tool_use"],
+        },
+        "candidates": [
+            _candidate("fixture/economy-v1", "arch-review-v4", ".80", ".50", "500", ".004", []),
+            _candidate("fixture/balanced-v1", "arch-review-v4", ".94", "1", "1800", ".03", ["tool_use"]),
+            _candidate("fixture/frontier-v1", "arch-review-v4", ".98", "1", "3200", ".12", ["tool_use"]),
+        ],
+    },
+]
 
 
 if __name__ == "__main__":
-    samples = [
-        "Переведи фразу на английский",
-        "Сделай саммари встречи в 5 пунктах",
-        "Проанализируй архитектуру и предложи оптимизацию кода",
-    ]
-    for s in samples:
-        print(f"{classify(s):&lt;7} → {route(s):&lt;13} | {s}")
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-outputs-routing-matrix-md" open><summary><span class="fname">outputs/routing-matrix.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: матрица маршрутизации моделей
+    report = compile_policy(DEMO_TASKS)
+    for decision in report["decisions"]:
+        print(f"{decision['task_class']:&lt;22} -&gt; {decision['selected_model_id']}")
+    print(f"baseline: ${report['baseline_period']:.4f}")
+    print(f"routed:   ${report['routed_period']:.4f}")
+    print(f"saved:    ${report['savings']:.4f} ({report['savings_pct']:.2f}%)")
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-02-model-per-task-outputs-routing-matrix-md" open><summary><span class="fname">outputs/routing-matrix.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Доказательная матрица маршрутизации моделей
 
-Какой класс задач на какую модель. Развитие матрицы из урока 0.1; классификатор — [`code/complexity_router.py`](../code/complexity_router.py).
+&gt; Заполни документ для call mix и бюджетного baseline из 9.1. Матрица фиксирует
+&gt; статическую политику: какую уже проверенную модель вызывать для каждого класса задач.
+&gt; Она не заменяет runtime-каскад и проверку ответа из 9.3.
 
-## Матрица
+## 1. Граница решения
 
-| Класс задачи | Признаки | Модель | Почему |
-|---|---|---|---|
-| Массовое/простое | классификация, перевод, извлечение, короткое | Gemini Flash | дёшево на потоке |
-| Рутина | черновики, короткие ответы | Haiku 4.5 | быстро и дёшево |
-| Обычное (дефолт) | саммари, обычные ответы, RAG | Sonnet 4.6 | баланс цена/качество |
-| Сложное | код, анализ, рассуждение, длинный контекст | Opus 4.8 | топ только где нужен |
-| Дёшево + reasoning / приватность | нужен self-host или минимальная цена | DeepSeek V4 | open-weight (MIT), reasoning, можно держать у себя (Ф11) |
+- **Процесс и версия:** `&lt;...&gt;`
+- **Период:** `&lt;тот же период, что в 9.1&gt;`
+- **Источник workload:** `&lt;call mix 9.1 / trace / измерение / допущение&gt;`
+- **Baseline policy:** `&lt;какая модель или правило используется сейчас&gt;`
+- **Автор и дата решения:** `&lt;...&gt;`
+- **Дата следующего пересмотра:** `&lt;после какого изменения или в какую дату&gt;`
 
-## Правила маршрутизации
+Что остаётся неизменным при сравнении:
 
-- **Дефолт — Sonnet**, вниз (Haiku/Flash) на массовом/простом, вверх (Opus) на сложном.
-- **Роутер сам должен быть дешёвым** — эвристика (`classify`) или дешёвая модель-классификатор.
-- **Сомневаешься между тирами** → каскад с quality-gate (урок 9.3), а не «сразу топ».
-- **Учитывай латентность** — Haiku для интерактива (быстрый TTFT).
-- Матрицу пересматривай по факту качества (eval, урок 2.5) и расходов (FinOps, урок 9.4).
+- `&lt;один prompt / system instruction / tool contract&gt;`
+- `&lt;один eval-набор, grader и protected slices&gt;`
+- `&lt;один workload и период&gt;`
+- `&lt;один способ считать latency и cost per run&gt;`
 
-## Как использовать
+## 2. Классы задач и требования
 
-```python
-from complexity_router import route
-model = route(user_request)     # 'gemini-flash' | 'sonnet-4.6' | 'opus-4.8'
+**Класс задач** — повторяющаяся группа вызовов с одним назначением, входным контрактом и
+критерием приёмки. Не называй класс просто «простым» или «сложным».
+
+| Task class | Назначение и вход | Runs/period | Required capabilities / data policy | Min quality | Min critical pass rate | Max p95 latency | Eval ID |
+|---|---|---:|---|---:|---:|---:|---|
+| `&lt;ticket_labeling&gt;` | `&lt;одна метка по тексту обращения&gt;` | `&lt;10000&gt;` | `&lt;structured output; регион...&gt;` | `&lt;0.90&gt;` | `&lt;1.00&gt;` | `&lt;1200 ms&gt;` | `&lt;support-label-v3&gt;` |
+
+Объясни требования, которые действительно меняют решение:
+
+- **Почему этот quality gate:** `&lt;какую цену ошибки или SLA он защищает&gt;`
+- **Какой critical slice нельзя ухудшить:** `&lt;...&gt;`
+- **Почему latency измеряется именно так:** `&lt;TTFT / полный ответ; p95; среда&gt;`
+
+## 3. Кандидаты и сопоставимые evidence
+
+Каждая строка — точный provider/model/mode. Значения quality и latency сравнимы только
+внутри одного `Eval ID`; стоимость должна следовать из rate card и usage этой модели.
+
+| Task class | Provider / exact model ID | Mode | Rate card ID / checked_at | Eval ID | Capabilities pass | Quality | Critical pass rate | p95 latency | Cost/run | Evidence status |
+|---|---|---|---|---|---|---:|---:|---:|---:|---|
+| `&lt;ticket_labeling&gt;` | `&lt;provider/model-id&gt;` | `&lt;standard&gt;` | `&lt;card-id / YYYY-MM-DD&gt;` | `&lt;support-label-v3&gt;` | `&lt;yes/no + причина&gt;` | `&lt;0.95&gt;` | `&lt;1.00&gt;` | `&lt;700 ms&gt;` | `&lt;$0.001&gt;` | `&lt;observed / recorded fixture / assumption&gt;` |
+
+Сохрани источник каждого типа evidence:
+
+- **Rate card:** `&lt;точная официальная ссылка из 9.1&gt;`
+- **Usage и cost/run:** `&lt;trace / token count / оценка&gt;`
+- **Quality:** `&lt;eval report из 2.5 или совместимый прогон&gt;`
+- **Latency:** `&lt;trace и условия измерения&gt;`
+
+## 4. Решение cheapest model that passes
+
+Сначала исключи кандидатов, не проходящих capabilities, data policy, `Eval ID`, quality,
+critical slice или latency. Только среди оставшихся сравнивай стоимость.
+
+| Task class | Candidate | Pass / fail | Причина | Выбран |
+|---|---|---|---|---|
+| `&lt;ticket_labeling&gt;` | `&lt;provider/model-id&gt;` | `&lt;pass&gt;` | `&lt;все gates пройдены; минимальный cost/run&gt;` | `&lt;yes&gt;` |
+| `&lt;ticket_labeling&gt;` | `&lt;provider/cheaper-id&gt;` | `&lt;fail&gt;` | `&lt;quality 0.88 &lt; 0.90&gt;` | `&lt;no&gt;` |
+
+Если никто не прошёл, запиши `review`. Не назначай молча самую мощную или самую дешёвую
+модель: измени кандидатов, требования или eval только отдельным обоснованным решением.
+
+## 5. Статическая routing policy
+
+| Task class | Selected exact model ID | Mode | Почему допустим | Условие пересмотра |
+|---|---|---|---|---|
+| `&lt;ticket_labeling&gt;` | `&lt;provider/model-id&gt;` | `&lt;standard&gt;` | `&lt;прошёл gates и дешевле остальных допустимых&gt;` | `&lt;смена prompt/model/rate card или drift качества&gt;` |
+
+Для неизвестного task class:
+
+- **Действие:** `&lt;review / текущий доказанный baseline&gt;`
+- **Почему:** `&lt;какой риск создаёт автоматический low/top default&gt;`
+- **Какие evidence нужны для нового маршрута:** `&lt;...&gt;`
+
+## 6. Бюджет до и после
+
+Используй тот же workload, что и в baseline 9.1:
+
+```text
+baseline_period = Σ runs(task) × baseline_cost_per_run(task)
+routed_period   = Σ runs(task) × selected_cost_per_run(task)
+savings         = baseline_period − routed_period
+savings_pct     = savings / baseline_period × 100%
 ```
 
-Ожидаемая экономия маршрутизации — 40–70%; со стэком кэш+batch+каскад — до 70–90%.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| Task class | Runs/period | Baseline model | Baseline cost/run | Selected model | Selected cost/run | Baseline period | Routed period |
+|---|---:|---|---:|---|---:|---:|---:|
+| `&lt;ticket_labeling&gt;` | `&lt;10000&gt;` | `&lt;...&gt;` | `&lt;$0.006&gt;` | `&lt;...&gt;` | `&lt;$0.001&gt;` | `&lt;$60&gt;` | `&lt;$10&gt;` |
+| **Итого** |  |  |  |  |  | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Экономия в этом сценарии:** `&lt;сумма и процент&gt;`
+- **Почему это не универсальная гарантия:** `&lt;какой workload, gate или rate card изменит результат&gt;`
+- **Есть ли класс без экономии:** `&lt;почему сохранена baseline/top model&gt;`
+
+Не публикуй итоговую экономию, пока хотя бы один обязательный task class имеет статус
+`review`.
+
+## 7. Handoff в 9.3
+
+- **Статические маршруты с сильным evidence:** `&lt;...&gt;`
+- **Неопределённые или пограничные классы:** `&lt;кандидаты для runtime-каскада&gt;`
+- **Порядок кандидатов для каскада:** `&lt;дешёвый → более сильный&gt;`
+- **Quality signal, который можно проверить после ответа:** `&lt;...&gt;`
+- **Максимально допустимые попытки и стоимость:** `&lt;...&gt;`
+
+## 8. 4D и ответственность
+
+| Измерение | Решение |
+|---|---|
+| Delegation | `&lt;что ИИ собрал или пересчитал&gt;` |
+| Description | `&lt;какие task classes, gates, candidates и evidence были переданы&gt;` |
+| Discernment | `&lt;как проверены exact model IDs, ставки, сравнимость eval и расчёт&gt;` |
+| Diligence | `&lt;что сохранено для аудита и когда policy пересматривается&gt;` |
+
+## Критерии приёмки
+
+- [ ] Task classes следуют из реального call mix, а не из ярлыков «простое/сложное».
+- [ ] Для каждого класса до выбора заданы capabilities, quality, critical и latency gates.
+- [ ] У кандидатов указаны exact model ID, mode, rate card и checked_at.
+- [ ] Кандидаты внутри класса сравнивались на одном Eval ID и неизменных условиях.
+- [ ] Среднее качество не скрывает провал critical slice.
+- [ ] Выбрана самая дешёвая модель среди прошедших все обязательные gates.
+- [ ] Отсутствие допустимого кандидата приводит к `review`, а не к молчаливому default.
+- [ ] Бюджет до/после посчитан на одном workload без преждевременного округления.
+- [ ] Экономия описана как результат конкретного сценария, а не универсальный процент.
+- [ ] Для 9.3 выделены только действительно неопределённые или пограничные классы.
+- [ ] Источники evidence, дата решения и условие пересмотра сохранены.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 14 behavioral tests зелёные; offline demo воспроизводит выбор и бюджет; routing matrix связывает task classes, exact candidates, единый Eval ID, gates и rate cards; cheapest passing policy и бюджет «до/после» объяснены; неопределённые классы переданы в 9.3. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/pricing-2026/"><small>← 9.1</small>От токенов к бюджету процесса</a><a href="../../lessons/cost-saving-patterns/" style="text-align:right"><small>9.3 →</small>Паттерны экономии</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=7c8f6616e7b9"></script>
-  <script src="../../progress.js?v=7c8f6616e7b9"></script>
-  <script src="../../header.js?v=7c8f6616e7b9"></script>
-  <script src="../../app.js?v=7c8f6616e7b9"></script>
+  <script src="../../data.js?v=5b47f8516ac8"></script>
+  <script src="../../progress.js?v=5b47f8516ac8"></script>
+  <script src="../../header.js?v=5b47f8516ac8"></script>
+  <script src="../../app.js?v=5b47f8516ac8"></script>
 </body>
 </html>
