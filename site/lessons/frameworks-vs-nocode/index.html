@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>8.4 Оркестрация: фреймворки vs no-code — AI Native</title>
-  <meta name="description" content="Под капотом фреймворков и no-code — один и тот же граф: узлы, рёбра, состояние.">
+  <title>8.4 Выбор движка оркестрации — AI Native</title>
+  <meta name="description" content="Урок 8.4 курса AI Native: Выбор движка оркестрации. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/frameworks-vs-nocode/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="8.4 Оркестрация: фреймворки vs no-code — AI Native">
-  <meta property="og:description" content="Под капотом фреймворков и no-code — один и тот же граф: узлы, рёбра, состояние.">
+  <meta property="og:title" content="8.4 Выбор движка оркестрации — AI Native">
+  <meta property="og:description" content="Урок 8.4 курса AI Native: Выбор движка оркестрации. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/frameworks-vs-nocode/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=ca10c3a1b16c">
+  <link rel="stylesheet" href="../../style.css?v=a7c6113fed24">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,172 +31,262 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.4 · Оркестрация: фреймворки vs no-code</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> аккаунт/инстанс инструмента (LangGraph/n8n/…). BUILD IT работает офлайн, без зависимостей и без сети.</p><p><strong>Это финал Фазы 8 — и развилка выбора.</strong> В 8.1 ты собрал граф зависимостей, в 8.2 перенёс одну роль через A2A, а в 8.3 задал task-slots, ограниченные context packets и conflict gate. Теперь нужно выбрать движок, который сможет сохранить эти гарантии: свой код, код-фреймворк, no-code или gateway-платформу.</p><blockquote><strong>MOTTO.</strong> Под капотом фреймворков и no-code — один и тот же граф: узлы, рёбра, состояние.</blockquote><h2>PROBLEM</h2><p>Перед тобой задача-процесс — несколько шагов с ветвлениями и, может, циклами. Вариантов реализации море: <strong>код-фреймворки</strong> (LangGraph, CrewAI, AutoGen), <strong>no-code/workflow</strong> (n8n), <strong>gateway-платформы</strong> (OpenClaw/Hermes из 4.5), или свой код. Легко взять не тот <strong>класс</strong> инструмента: затащить тяжёлый фреймворк туда, где хватило бы n8n, или наоборот — упереться в потолок no-code на сложной агентной логике.</p><p>Ключ к выбору — понять, что под капотом у всех <strong>граф</strong>: узлы-шаги, рёбра-переходы, общее состояние. Соберём этот движок сами (как мини-LangGraph) — и станет видно, что инструменты отличаются не сутью, а удобством и потолком.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Любой процесс — это <strong>блок-схема, ставшая исполняемой</strong>. Кружки (узлы) — шаги, стрелки (рёбра) — переходы между ними, в том числе развилки («если X — туда, иначе сюда») и циклы («повторяй, пока не готово»). По схеме течёт <strong>состояние</strong> — общие данные, которые каждый шаг читает и обновляет.</p><p>LangGraph, n8n-флоу и твой оркестратор из 8.1 — это всё один и тот же движок блок-схемы. Разница не в сути, а в обёртке: код-фреймворк даёт максимум контроля и циклы, no-code — визуальный редактор и готовые интеграции. Поняв граф, ты выбираешь инструмент под задачу, а не под моду.</p><h3>Как это работает</h3><pre><code>граф процесса = узлы (шаги) + рёбра (переходы, в т.ч. условные/циклы) + state
-   └─ это и есть «движок» LangGraph, n8n-флоу, своего оркестратора
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.4 · Выбор движка оркестрации</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Результат урока.</strong> После урока ты сможешь извлечь обязательные гарантии своего мульти-агентного процесса, сопоставить два-три способа оркестрации по проверяемым возможностям, проверить самый рискованный разрыв минимальным экспериментом и оформить обоснованное решение <code>go / conditional / no-go</code> с ограничениями и запасным выходом.</p><p><strong>Опоры.</strong> В 8.1 ты решил, когда нужна команда, и собрал контрактный fan-out/fan-in; в 8.2 отделил удалённый A2A-handoff от внутреннего runtime; в 8.3 развёл task-slots, context packets, идемпотентную публикацию, audit trail и conflict gate. Здесь мы не строим эти механизмы ещё раз — они становятся требованиями к будущей реализации.</p><p><strong>Requires.</strong> Обязательный кейс и запись архитектурного решения (<strong>decision record</strong>) выполняются без API-ключа, аккаунта и установки нового инструмента. Для переноса в свой стек понадобятся актуальная документация кандидатов, а для минимального проверочного эксперимента (<strong>proof spike</strong>) — доступ только к одному выбранному инструменту. Непроверенная возможность честно помечается <code>unknown</code> — «неизвестно».</p><p><strong>Это финал Фазы 8.</strong> До сих пор вопрос звучал «как должен работать процесс?». Теперь он меняется: «где этот контракт будет исполняться — и чем доказано, что среда его не сломает?»</p><p>В уроке три возможных итога: <code>go</code> — архитектуру можно принять; <code>conditional</code> — принять только после перечисленных проверок; <code>no-go</code> — обязательная гарантия не закрывается в допустимых ограничениях.</p><blockquote><strong>Главная мысль.</strong> Выбирай не бренд и не красивую визуальную схему, а способ сохранить контракт процесса при успехе, конфликте, retry и восстановлении после сбоя.</blockquote><h2>PROBLEM</h2><p>Представь, что процесс из 8.3 уже согласован:</p><pre><code>market-worker ─┐
+               ├─ проверенная публикация в разные task-slots
+risks-worker ──┘
+                         ↓
+                 conflict gate
+                         ↓
+             lead разрешает конфликт
+                         ↓
+              writer получает только
+              разрешённый context packet</code></pre><p>Команда рассматривает три реализации:</p><ol><li>оставить оркестрацию в собственном Python-коде;</li><li>перенести управление в code-first runtime вроде LangGraph;</li><li>собрать внешний workflow в визуальной low-code-среде вроде n8n, а агентов вызывать</li></ol><p>   как отдельные шаги или сервисы.</p><p>На happy path все три варианта можно нарисовать одинаково: две параллельные ветви, ромбик условия и финальный узел. Но одинаковые блок-схемы ещё не означают одинаковые гарантии.</p><p>Рассмотрим два сбоя.</p><h3>Сбой A: retry после частично завершённого шага</h3><p>Worker уже опубликовал <code>market-result</code>, но оркестратор упал до отметки «узел завершён». После восстановления он повторяет шаг. Если среда просто заново вызывает функцию, а приложение не передаёт устойчивый <code>operation_id</code>, один логический результат может создать второй side effect.</p><p>Checkpoint отвечает на вопрос «откуда продолжить исполнение». Идемпотентность отвечает на другой вопрос: «что произойдёт, если отдельный effect всё-таки будет вызван ещё раз». Наличие checkpoint не доказывает идемпотентность.</p><h3>Сбой B: две ветви обновляют одно поле</h3><p>Два worker одновременно возвращают разные версии результата. Если движок по умолчанию использует last-write-wins, один ответ исчезнет. Если он умеет складывать значения в список, обе версии сохранятся, но содержательный спор всё равно не разрешится.</p><p>Reducer отвечает на вопрос «как технически объединить обновления». Conflict policy отвечает на вопрос «кто и по каким evidence решает, какой результат допустим дальше». Наличие reducer не доказывает корректную политику конфликта.</p><p>Поэтому выбирать инструмент по фразам «есть граф», «есть память» или «есть human in the loop» недостаточно. Нужен воспроизводимый путь от контракта процесса к решению.</p><h2>Сначала раздели уровни системы</h2><p>Названия продуктов легко смешивают разные уровни. В этом уроке различаем пять объектов.</p><table><thead><tr><th>Уровень</th><th>За что отвечает</th><th>Пример вопроса</th></tr></thead><tbody><tr><td><strong>Контракт процесса</strong></td><td>Семантика задачи и допустимые исходы</td><td>Когда fan-in обязан остановиться?</td></tr><tr><td><strong>Движок оркестрации</strong></td><td>Порядок шагов, состояние, ожидание, повтор и восстановление</td><td>Где хранится checkpoint и как возобновляется run?</td></tr><tr><td><strong>Runtime отдельного агента</strong></td><td>Agent loop, tools, budget и внутренний контекст одного исполнителя</td><td>Как worker выбирает действие и когда останавливается?</td></tr><tr><td><strong>Интеграционный workflow</strong></td><td>Триггеры, расписания, SaaS-коннекторы и доставка данных</td><td>Что запускает процесс и куда отправляется итог?</td></tr><tr><td><strong>Канал или gateway</strong></td><td>Интерфейс пользователя, сообщения, локальная память и доступ к runtime</td><td>Через какой канал пользователь делегирует задачу?</td></tr></tbody></table><p>Один продукт может закрывать несколько уровней, но уровни не становятся одним и тем же. Например, n8n может запустить внешний LangGraph-сервис, тот — вызвать A2A-worker, а пользователь начнёт процесс из персонального agent runtime. Это составная архитектура, а не соревнование четырёх логотипов за одно место.</p><p>OpenClaw и Hermes из 4.5 поэтому не являются прямой заменой движку orchestration. Они могут быть каналом и runtime на границе системы, а сам процесс при этом исполняется в коде, workflow-платформе или отдельном orchestration runtime.</p><h3>Code-first, low-code и собственный код</h3><p><strong>Собственный код</strong> означает, что команда сама определяет scheduler, state contract, storage, retry, recovery и operational tooling. Это даёт максимальную свободу, но не «бесплатный контроль»: каждую гарантию нужно реализовать, протестировать и сопровождать. Provider SDK может упростить вызов агентов, но сам по себе не становится полноценным движком восстановления.</p><p><strong>Code-first orchestration runtime</strong> даёт программные примитивы для графа или функций, состояния, persistence, interrupts и наблюдаемости. Например, LangGraph позиционируется как low-level runtime для долгоживущих stateful agents и workflows. Но task-slot, operation ID и правило содержательного конфликта всё равно принадлежат приложению, если документация явно не доказывает обратное.</p><p><strong>Low-code workflow</strong> хранит маршрут в визуальной или декларативной схеме и обычно сильнее всего там, где важны готовые интеграции, расписания и прозрачная передача данных между шагами. Внутри такого workflow тоже могут быть code-ноды, AI agents, sub-workflows и human approval. <code>Low-code</code> не означает «только простые задачи», а <code>code-first</code> не означает «автоматически надёжно». Граница проходит по требуемым гарантиям и стоимости их реализации.</p><p>Agent frameworks вроде CrewAI, Google ADK или Microsoft Agent Framework могут быть кандидатами, если их модель процесса совпадает с задачей. Но урок не требует изучить каждый продукт. Каталог быстро устаревает; переносимым остаётся метод сравнения.</p><h2>Граф полезен, но не является всей системой</h2><p>Граф — хорошая схема управления:</p><pre><code>узлы = шаги
+рёбра = допустимые переходы
+условия = выбор следующего шага
+state = данные, по которым принимается решение</code></pre><p>Но после 8.1 и 8.3 нужны два уточнения.</p><h3>Dependency DAG и control-flow loop — разные вещи</h3><p>В 8.1 <code>depends_on</code> образует <strong>DAG</strong>, направленный ациклический граф. Цикл <code>research → write → research</code> означает невозможный план: ни одна задача не станет готовой.</p><p>В runtime допустим <strong>управляемый цикл исполнения</strong>: например, <code>draft → review → revise</code>. У него должны быть наблюдаемый progress marker, условие выхода, budget и terminal status. Это не циклическая зависимость контрактов, а повтор отдельного участка процесса.</p><pre><code>dependency DAG:  A → B → C             цикл запрещён
+control flow:    draft → review ─┐
+                       ↑         │ revise, attempts &lt; 2
+                       └─────────┘             цикл ограничен</code></pre><h3>State — это контракт, а не общий словарь</h3><p>Стрелка на схеме показывает, <strong>когда</strong> можно перейти дальше. Она не определяет:</p><ul><li>какие поля видит каждый узел;</li><li>кто имеет право писать в конкретный task-slot;</li><li>как обрабатываются конкурентные обновления;</li><li>что переживает restart;</li><li>какие события попадают в audit trail;</li><li>какой конфликт блокирует fan-in.</li></ul><p>Поэтому фраза «инструмент поддерживает graph state» — только начало проверки. Для процесса 8.3 всё равно нужны schemas, ownership, reducers или conditional writes, idempotency и terminal semantics.</p><h2>Центральная модель выбора</h2><pre><code>контракт процесса
+→ must-have гарантии
+→ короткий список кандидатов
+→ evidence по каждой гарантии
+→ proof spike главного риска
+→ решение + границы ответственности + escape hatch</code></pre><p>Разберём каждый переход.</p><h3>1. Преврати свойства процесса в проверяемые требования</h3><p>Не начинай с колонки «плюсы LangGraph». Сначала запиши, что система обязана делать при конкретных событиях.</p><p>Слабое требование:</p><blockquote>Нужна хорошая работа с состоянием.</blockquote><p>Проверяемое требование:</p><blockquote>После двух параллельных публикаций в один занятый task-slot принятая версия не меняется, обе попытки остаются в audit trail, а fan-in не запускается до решения lead.</blockquote><p>Требования делятся на два типа:</p><ul><li><strong>must-have</strong> — без этой гарантии кандидат нельзя выпускать в выбранный процесс;</li><li><strong>preference</strong> — свойство влияет на удобство, стоимость или скорость разработки, но его отсутствие не ломает контракт.</li></ul><p>Если визуальный canvas записан как must-have, а идемпотентная публикация как preference, приоритеты перевёрнуты: удобство интерфейса оказалось важнее корректности результата.</p><h3>2. Сравни не продукты, а архитектуры кандидатов</h3><p>Кандидат — это не одно название, а полный способ закрыть требования.</p><pre><code>неполно:  n8n
 
-выбор класса инструмента:
-  from-scratch / SDK   контроль, нет лок-ина, надо писать всё
-  код-фреймворк        LangGraph (граф/циклы), CrewAI (роли), AutoGen (диалоги)
-  no-code / workflow   n8n (визуально, 400+ интеграций, AI-agent-ноды)
-  gateway-платформа    OpenClaw / Hermes (персональный агент, каналы) — 4.5</code></pre><ul><li><code>add_node(name, fn)</code> — шаг: функция над состоянием (<code>state -&gt; state</code>).</li><li><code>add_edge(src, dst)</code> — безусловный переход.</li><li><code>add_conditional(src, router)</code> — развилка: <code>router(state)</code> возвращает имя следующего узла (так делаются ветвления <strong>и</strong> циклы — ребро назад в тот же узел).</li><li><code>run(state, max_steps)</code> — гнать состояние от входа до <code>END</code>; <code>max_steps</code> — guard от бесконечного цикла (ровно как в 7.4).</li></ul><h2>РАЗБОР ПО ШАГАМ</h2><p>Соберём граф с <strong>циклом</strong>: узел <code>inc</code> увеличивает <code>n</code>, условие гонит обратно в <code>inc</code>, пока <code>n &lt; 3</code>, иначе в <code>done</code>.</p><pre><code>вход: inc;  state = {n: 0}
+полно:    n8n как внешний workflow
+          + Coordination API для task-slots и operation IDs
+          + Postgres для conditional write и audit trail
+          + human task для conflict gate</code></pre><p>Точно так же <code>LangGraph</code> без checkpointer, storage, схемы state и application policy — не законченная архитектура. А «свой Python» без durable storage и observability — не доказанный контроль, а список будущей работы.</p><p>Ограничь shortlist двумя-тремя архитектурами. Сравнение десяти продуктов даёт много таблицы, но мало решения.</p><h3>3. Зафиксируй, где живёт каждая гарантия</h3><p>Для каждой пары «кандидат × требование» поставь один статус:</p><table><thead><tr><th>Статус</th><th>Что он означает</th></tr></thead><tbody><tr><td><code>native</code></td><td>Гарантия является явной семантикой движка и подтверждена точным источником или тестом</td></tr><tr><td><code>configuration</code></td><td>Гарантия появляется только при обязательной настройке, например persistent checkpointer</td></tr><tr><td><code>application_code</code></td><td>Её реализует наш код: task-slots, operation IDs, validator или conflict policy</td></tr><tr><td><code>external_component</code></td><td>Нужен отдельный storage, queue, approval service или coordination API</td></tr><tr><td><code>unsupported</code></td><td>Архитектура не может сохранить требование в допустимых ограничениях</td></tr><tr><td><code>unknown</code></td><td>Доказательства пока нет; это не «скорее всего поддерживается»</td></tr></tbody></table><p>Статус описывает <strong>место ответственности</strong>, а не оценку «хорошо/плохо». Иногда <code>application_code</code> — нормальный осознанный выбор. Опасность начинается, когда команда считает такую гарантию свойством фреймворка и не планирует ни код, ни тест.</p><h3>4. Оцени силу evidence</h3><p>У каждой возможности должны быть источник, версия или дата проверки и уровень доказательства.</p><pre><code>маркетинговая фраза
+&lt; точный раздел официальной документации
+&lt; минимальный воспроизводимый spike
+&lt; acceptance scenario на нашей схеме state
+&lt; production evidence с восстановлением и наблюдаемостью</code></pre><p>Официальная документация подтверждает контракт инструмента, но не нашу проводку. Зелёный happy path подтверждает маршрут, но не retry после частичного side effect. Сильное evidence всегда соответствует формулировке требования.</p><h3>5. Проверь самый дорогой неизвестный риск</h3><p><strong>Proof spike</strong> — минимальный эксперимент, который отвечает на один архитектурный вопрос. Это не урезанный production и не обзор всех функций.</p><p>Для процесса 8.3 сильный spike выглядит так:</p><pre><code>дано:
+  task-slot market-result имеет version=0
+  publish использует operation_id=op-17
 
-шаг 1: node=inc → n=1; router: 1&lt;3 → "inc"        path=[inc]
-шаг 2: node=inc → n=2; router: 2&lt;3 → "inc"        path=[inc,inc]
-шаг 3: node=inc → n=3; router: 3&lt;3 ложь → "done"  path=[inc,inc,inc]
-шаг 4: node=done → status="готово"; edge done→END  path=[inc,inc,inc,done]
-node=END → стоп
+когда:
+  публикация принята и меняет version на 1
+  runtime падает до фиксации завершения узла
+  run возобновляется и повторяет тот же вызов
 
-итог: state = {n:3, status:"готово"};  путь = [inc,inc,inc,done]</code></pre><p>Три механики в одном прогоне. <strong>Узел</strong> меняет состояние (<code>inc</code> растит <code>n</code>). <strong>Условное ребро</strong> делает и ветвление, и <strong>цикл</strong> — <code>router</code> вернул имя того же узла <code>inc</code>, и граф пошёл по кругу, пока условие не сменило маршрут. <strong>Guard</strong>: будь условие всегда <code>"inc"</code> (бесконечный цикл), <code>max_steps</code> оборвал бы прогон — без него граф зависнет (7.4). Это и есть ядро LangGraph; он добавляет поверх персистентность, инструменты и параллелизм, но движок — тот же.</p><h2>BUILD IT</h2><p><strong>Задание: собери мини-граф процесса</strong> (как LangGraph) — узлы, рёбра, условные ветвления и циклы поверх состояния. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/8.4-graph/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>mini_graph.py</code>: константу <code>END = "__end__"</code> и класс <code>Graph</code>:</p><ul><li><strong><code>add_node(name, fn)</code></strong> — узел-функция <code>state -&gt; state</code>.</li><li><strong><code>set_entry(name)</code></strong> — стартовый узел.</li><li><strong><code>add_edge(src, dst)</code></strong> — безусловный переход.</li><li><strong><code>add_conditional(src, router)</code></strong> — <code>router(state)</code> возвращает имя следующего узла.</li><li><strong><code>run(state, max_steps=100)</code></strong> — от <code>entry</code>: на каждом шаге выполнить узел (<code>state = fn(state)</code>), затем выбрать следующий — <code>router</code> (если есть условное ребро), иначе <code>edge</code>, иначе <code>END</code>. Остановиться на <code>END</code> или по <code>max_steps</code>. Вернуть <code>(state, path)</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_mini_graph.py</code> зелёные — они проверяют: линейный граф (<code>a→b</code>); условное ветвление (<code>big</code>/<code>small</code> по <code>state</code>); цикл с выходом по условию (<code>inc</code> ×3); срабатывание <code>max_steps</code> на бесконечном цикле.</p><pre><code>pytest code -q           # красное → реализуй Graph → зелёное
-python code/mini_graph.py # демо: цикл inc до n=3, потом done</code></pre><p><strong>Подсказка.</strong> В <code>run</code> держи текущий <code>node</code> и список <code>path</code>. Порядок выбора следующего узла: сначала <code>self.cond.get(node)</code>, потом <code>self.edges.get(node)</code>, иначе <code>END</code>. <code>max_steps</code> — это просто верхняя граница цикла <code>for</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Тот же граф — в готовых инструментах (мульти-инструмент):</p><ul><li><strong>LangGraph</strong> — по доке, «low-level orchestration framework and runtime» для долгоживущих стейтовых агентов: граф узлов/рёбер над общим состоянием, циклы и условные переходы, <strong>durable execution</strong> (checkpointing — агент возобновляется после сбоя), human-in-the-loop, стриминг. Максимум контроля; в проде у Klarna, Uber, J.P. Morgan.</li><li><strong>CrewAI</strong> — оркестрация по ролям (researcher/analyst/writer), быстрый старт, но более «opinionated».</li><li><strong>n8n</strong> — визуальный workflow с AI-Agent-нодами (на базе LangChain), 400+ интеграций, MCP, human-in-the-loop; смешивает детерминированные шаги и ИИ.</li><li><strong>OpenClaw / Hermes</strong> — gateway-платформа: персональный агент с каналами и памятью (4.5).</li></ul><p><strong>Правило выбора:</strong> детерминированная автоматизация с парой ИИ-шагов → <strong>n8n</strong>; сложная агентная логика с циклами и состоянием → <strong>LangGraph/код</strong>; команда по ролям → <strong>CrewAI</strong>; персональный агент с каналами → <strong>OpenClaw/Hermes</strong>.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Матрица «когда фреймворк, когда no-code» → <a href="#f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-outputs-orchestration-matrix-md"><code>outputs/orchestration-matrix.md</code></a></p><p>Карта выбора (from-scratch ↔ SDK ↔ LangGraph/CrewAI/AutoGen ↔ OpenClaw/Hermes ↔ n8n): критерии, плюсы/минусы, когда что. Это <strong>завершает Фазу 8</strong> — у тебя мульти-агентный процесс с оркестратором, discovery, общим контекстом и осознанным выбором движка. Связь с 8.1 (оркестратор), 4.5 (платформы), 7.4 (лимиты/циклы).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Выбирать инструмент по хайпу, а не по задаче.</strong> Под капотом у всех граф. Тяжёлый фреймворк на простую автоматизацию — оверкилл; no-code на сложную агентную логику — упрёшься в потолок.</li><li><strong>Тащить фреймворк туда, где хватает n8n.</strong> Детерминированный пайплайн с парой ИИ-шагов визуально собирается в no-code за час. Код-фреймворк тут — лишняя сложность.</li><li><strong>No-code на сложной агентной логике с циклами.</strong> Когда нужны состояние, циклы, ветвления и контроль — визуальный редактор мешает. Это территория LangGraph/кода.</li><li><strong>Граф без лимита шагов.</strong> Условные рёбра позволяют циклы — а цикл без выхода зависает. <code>max_steps</code> обязателен, как guardrail из 7.4.</li><li><strong>Считать фреймворк «магией».</strong> LangGraph/n8n — это узлы + рёбра + состояние, ровно как наш <code>Graph</code>. Понимаешь движок — отладишь зависание; не понимаешь — будешь гадать.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="8.4"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://docs.langchain.com/oss/python/langgraph/overview" target="_blank" rel="noopener">LangGraph — overview</a> — стейтовый граф агентов, low-level контроль.</li><li><a href="https://github.com/crewAIInc/crewAI" target="_blank" rel="noopener">crewAIInc/crewAI</a> — оркестрация по ролям.</li><li><a href="https://docs.n8n.io/advanced-ai/" target="_blank" rel="noopener">n8n — Advanced AI</a> — no-code workflow с AI-агентами.</li><li><a href="https://learn.microsoft.com/en-us/agent-framework/overview/" target="_blank" rel="noopener">Microsoft Agent Framework</a> — консолидация AutoGen + Semantic Kernel (окт. 2025): graph-workflows, .NET+Python, A2A/MCP/AG-UI.</li><li><a href="https://adk.dev/" target="_blank" rel="noopener">Google ADK (Agent Development Kit)</a> — code-first фреймворк агентов (апр. 2025): model-agnostic, мульти-агентные паттерны.</li><li><a href="https://github.com/langflow-ai/langflow" target="_blank" rel="noopener">Langflow</a> — визуальный low-code билдер агентов и RAG (строит и MCP-серверы) — альтернатива n8n.</li><li><a href="https://github.com/langgenius/dify" target="_blank" rel="noopener">Dify</a> — open-source low-code платформа: визуальный canvas для AI-workflow и агентов.</li><li><a href="https://developer.ibm.com/articles/awb-comparing-ai-agent-frameworks-crewai-langgraph-and-beeai/" target="_blank" rel="noopener">IBM — Comparing CrewAI, LangGraph, and BeeAI</a> — сравнение фреймворков для «матрицы выбора» из урока.</li><li><a href="https://medium.com/@atnoforgenai/10-ai-agent-frameworks-you-should-know-in-2026-langgraph-crewai-autogen-more-2e0be4055556" target="_blank" rel="noopener">10 AI Agent Frameworks You Should Know in 2026 (Medium)</a> — обзор ландшафта фреймворков.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-code-test-mini-graph-py" open data-test="1"><summary><span class="fname">code/test_mini_graph.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from mini_graph import Graph, END
+тогда:
+  accepted state содержит одну версию результата
+  повтор распознан как тот же effect
+  audit trail сохраняет понятный исход retry
+  downstream запускается не более одного раза</code></pre><p>Если эксперимент вместо сбоя проверяет только обычный запуск, он не снимает главный риск. Если кандидат недоступен, запиши точный протокол и оставь требование <code>unknown</code>. При must-have это означает <code>conditional</code> или <code>no-go</code>, но не выдуманный <code>go</code>.</p><h3>6. Решение должно содержать запасной выход</h3><p>Сильное решение отвечает на семь вопросов:</p><ol><li>Какую архитектуру выбираем и для какого процесса?</li><li>Какие must-have она сохраняет и чем это доказано?</li><li>Какие гарантии предоставляет движок, а какие остаются нашему коду и storage?</li><li>Какой главный риск проверен и что получилось?</li><li>Почему отклонены ближайшие альтернативы?</li><li>При каком изменении требований решение нужно пересмотреть?</li><li>Как вынести task/result contracts и данные, если потребуется сменить движок?</li></ol><p>Последний пункт — <strong>escape hatch</strong>, заранее определённый путь выхода. Например: task/result schemas остаются обычными JSON-совместимыми моделями, domain policy живёт в отдельном модуле, а framework-specific checkpoint IDs не становятся публичными идентификаторами задачи.</p><h2>Какие требования проверить для процесса 8.3</h2><p>Этот список не является универсальным рейтингом продуктов. Это перевод уже освоенного контракта в критерии выбора.</p><table><thead><tr><th>ID</th><th>Требование</th><th>Как выглядит evidence</th></tr></thead><tbody><tr><td>R1</td><td>Независимые ветви запускаются параллельно, зависимый fan-in ждёт обе</td><td>trace показывает одну fan-out-волну и один запуск fan-in после готовности dependencies</td></tr><tr><td>R2</td><td>Каждый worker получает только свой TaskSpec и объявленные результаты</td><td>зафиксированные inputs не содержат соседние slots, audit trail или лишние secrets</td></tr><tr><td>R3</td><td>Результаты пишутся в task-slots по устойчивому <code>task_id</code></td><td>две задачи одной роли не перезаписывают друг друга</td></tr><tr><td>R4</td><td>Точный retry идемпотентен</td><td>одинаковые operation ID и payload не создают второй effect</td></tr><tr><td>R5</td><td>Конкурирующая публикация не меняет accepted state молча</td><td>stale/competing write сохраняется как conflict, а version не прыгает по порядку сети</td></tr><tr><td>R6</td><td>Открытый конфликт блокирует fan-in</td><td>downstream не вызывается до terminal resolution event</td></tr><tr><td>R7</td><td>Run переживает остановку и возобновляется из устойчивого состояния</td><td>после restart сохраняются accepted slots, conflicts и provenance</td></tr><tr><td>R8</td><td>Решение можно расследовать</td><td>trace связывает task ID, owner, remote IDs, evidence, operation ID и решение lead</td></tr></tbody></table><p>После функциональных гарантий добавь ограничения среды:</p><ul><li>где разрешено хранить данные и secrets;</li><li>какие интеграции уже есть в организации;</li><li>кто будет дежурить и разбирать зависшие runs;</li><li>какой язык и способ деплоя поддерживает команда;</li><li>нужны ли visual editing, version control и review изменений;</li><li>какие лицензии, managed services и инфраструктура допустимы.</li></ul><p>Это не «мягкие плюсы». Они определяют, сможет ли выбранная архитектура жить после демо.</p><h2>Разбор решения на одном кейсе</h2><p>Команда делает еженедельную аналитическую записку. Два удалённых worker параллельно собирают рынок и риски; lead разрешает расхождения; writer формирует итог. В организации уже есть n8n и Postgres, но только один Python-инженер. Must-have — все R1–R8. Preference — визуально видеть внешний маршрут и переиспользовать готовые интеграции доставки.</p><p>Сравним не голые продукты, а три архитектуры:</p><table><thead><tr><th>Кандидат</th><th>Что даёт среда</th><th>Что остаётся приложению</th><th>Главный неизвестный риск</th></tr></thead><tbody><tr><td>Собственный Python + Postgres</td><td>Полный контроль схемы и транзакций</td><td>scheduler, resume, queue, UI, observability и эксплуатация</td><td>сможет ли маленькая команда надёжно сопровождать runtime</td></tr><tr><td>LangGraph + persistent checkpointer + CoordinationStore</td><td>Управление stateful flow, persistence, interrupts и возобновление</td><td>task-slots, operation IDs, result validation и доменное разрешение конфликта</td><td>не повторится ли внешний publish при resume вокруг side effect</td></tr><tr><td>n8n + Coordination API + Postgres</td><td>Триггеры, интеграции, внешний workflow и human task</td><td>атомарная публикация, версии, idempotency и conflict policy находятся в Coordination API</td><td>сохранится ли один логический effect при retry между workflow и API</td></tr></tbody></table><p>Из таблицы нельзя честно вывести универсального победителя.</p><ul><li>Если Coordination API уже существует и главная ценность — интеграции, связка с n8n может быть рациональнее чистого code-runtime.</li><li>Если динамический маршрут и сложное возобновление будут быстро расти, code-first runtime может уменьшить объём собственной orchestration-механики.</li><li>Если организация запрещает дополнительный state service, а low-code-среда не доказывает conditional write и idempotency, кандидат получает <code>no-go</code>, даже если его canvas удобнее.</li><li>Если масштабы маленькие и behavioral tests 8.3 уже закрывают нужную семантику, собственный код может остаться лучшим решением — при условии, что команда явно принимает стоимость persistence и эксплуатации.</li></ul><p>Правильный ответ зависит не от моды, а от того, где дешевле и надёжнее живут R1–R8.</p><h2>САМОСТОЯТЕЛЬНАЯ ПРАКТИКА: прими архитектурное решение</h2><p>Скопируй шаблон <a href="#f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-outputs-orchestration-matrix-md"><code>outputs/orchestration-matrix.md</code></a> и заполни его для предоставленного кейса выше либо для своего процесса из 8.3. Код в этом уроке не требуется: результатом является проверяемое решение, а не реализация ещё одного графа.</p><h3>Шаг 1. Зафиксируй границу решения</h3><p>Опиши:</p><ul><li>какой процесс выбирает движок;</li><li>что находится внутри решения, а что остаётся внешним сервисом;</li><li>кто принимает решение;</li><li>на какую дату и версии кандидатов собраны evidence;</li><li>когда решение нужно пересмотреть.</li></ul><p>Не пиши «выбираем платформу для всех агентов компании». Граница должна позволять проверить один конкретный процесс.</p><h3>Шаг 2. Запиши must-have и preferences</h3><p>Возьми R1–R8, удали неприменимое только с объяснением и добавь ограничения своей среды. Для каждого must-have сформулируй acceptance scenario: событие, ожидаемый результат и наблюдаемое evidence.</p><h3>Шаг 3. Собери shortlist</h3><p>Выбери максимум три архитектуры. В каждой назови не только движок, но и обязательные storage, queue, coordination service и human-review component. Не сравнивай продукт с полной архитектурой конкурента.</p><h3>Шаг 4. Построй evidence matrix</h3><p>Для каждого must-have укажи:</p><ul><li>статус <code>native / configuration / application_code / external_component / unsupported / unknown</code>;</li><li>точный механизм;</li><li>источник, версию или результат теста;</li><li>остаточный риск.</li></ul><p>Не заполняй пробелы предположениями ИИ. <code>Unknown</code> — полезный результат исследования: он показывает, какой вопрос действительно нужно проверить.</p><h3>Шаг 5. Проведи один proof spike</h3><p>Выбери must-have, где одновременно высока цена ошибки и слабо evidence. Сначала запиши прогноз, затем протокол и критерий провала. Проверь не happy path, а сбой: restart, duplicate delivery, stale version или конфликт перед fan-in.</p><p>Есть три честных исхода:</p><ul><li><code>passed</code> — приложено наблюдаемое evidence;</li><li><code>failed</code> — кандидат не сохраняет гарантию в проверенной архитектуре;</li><li><code>not_run</code> — доступа нет; требование остаётся <code>unknown</code>, решение не получает безусловный <code>go</code>.</li></ul><h3>Шаг 6. Запиши решение</h3><p>Выбери один итог:</p><ul><li><code>go</code> — все must-have доказаны на достаточном уровне;</li><li><code>conditional</code> — архитектура предпочтительна, но перечисленные неизвестные должны быть закрыты до выпуска;</li><li><code>no-go</code> — хотя бы один must-have не поддержан в допустимых ограничениях.</li></ul><p>Обязательно назови rejected alternatives, application responsibilities, остаточные риски и escape hatch. Решение «берём LangGraph, потому что он гибкий» не проходит приёмку.</p><h3>Шаг 7. Подготовь handoff в Фазу 9</h3><p>Выбор движка влияет не только на код, но и на число исполнений. Запиши для одного успешного run:</p><ul><li>число worker branches;</li><li>ожидаемое число model calls по каждой ветви;</li><li>верхнюю границу автоматических retry;</li><li>долю runs, требующих human resolution;</li><li>сколько раз может повториться downstream после восстановления;</li><li>дневной или месячный объём запусков;</li><li>какие расходы пока не входят в токены: лицензия, storage, queue, managed runtime и работа команды.</li></ul><p>В 9.1 эти данные станут входом для расчёта стоимости модели. Инфраструктурные расходы останутся отдельной строкой, чтобы не выдавать token cost за полную стоимость владения (TCO).</p><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> делегируй ИИ сбор evidence и черновое сопоставление, но не передачу ответственности за архитектурный выбор.</li><li><strong>Description:</strong> передай точные R1–R8, допустимые компоненты, ограничения данных, версии кандидатов и словарь статусов. Запрос «сравни лучшие agent frameworks» создаст каталог, а не решение.</li><li><strong>Discernment:</strong> проверь, отличил ли ИИ native capability от application code, не превратил ли marketing claim в гарантию и не использовал ли устаревшую версию.</li><li><strong>Diligence:</strong> сохрани ссылки, дату, результат spike, неизвестные и автора решения. Перед выпуском человек отвечает за то, что must-have действительно доказаны.</li></ul><h2>ПЕРЕНОСИМЫЙ РЕЗУЛЬТАТ</h2><p><strong>Артефакт:</strong> evidence-based decision record → <a href="#f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-outputs-orchestration-matrix-md"><code>outputs/orchestration-matrix.md</code></a>.</p><p>Документ можно передать инженеру, владельцу процесса или security reviewer. Он показывает не только выбранный инструмент, но и границы компонентов, доказательства гарантий, неразрешённые риски, протокол повторной проверки и данные для FinOps.</p><p>Артефакт принят, когда:</p><ol><li>граница решения описывает один реальный процесс;</li><li>must-have сформулированы наблюдаемо, а preferences отделены;</li><li>сравниваются полные архитектуры, а не названия продуктов;</li><li>у каждой гарантии есть статус ответственности и evidence;</li><li>самый дорогой неизвестный риск получил spike со сбоем или честный <code>not_run</code>;</li><li>итог <code>go / conditional / no-go</code> следует из таблицы;</li><li>названы application responsibilities, rejected alternatives и escape hatch;</li><li>handoff в 9.1 содержит объём model calls, retry и запусков.</li></ol><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Начинать с любимого продукта.</strong> Тогда требования незаметно подгоняются под его функции. Сначала контракт процесса, потом shortlist.</li><li><strong>Считать capability гарантией.</strong> Наличие persistence не доказывает идемпотентность side effects; наличие reducer не решает содержательный конфликт.</li><li><strong>Сравнивать продукт с архитектурой.</strong> <code>n8n</code> нельзя честно сравнить с <code>LangGraph + Postgres + application policy</code>, пока для n8n не названы его storage и coordination components.</li><li><strong>Приравнивать <code>unknown</code> к <code>yes</code>.</strong> Отсутствие найденного ограничения не является доказательством поддержки.</li><li><strong>Проверять только happy path.</strong> Главный выбор движка проявляется на retry, restart, stale write и ручном разрешении конфликта.</li><li><strong>Считать visual canvas моделью state.</strong> Схема показывает маршрут, но не ownership, versioning и atomicity данных.</li><li><strong>Считать собственный код отсутствием зависимости от стека.</strong> Lock-in может перейти в уникальные внутренние API, storage schema и знания одного инженера.</li><li><strong>Выбирать один инструмент навсегда.</strong> Решение относится к текущим требованиям, версиям и команде; у него должны быть review trigger и escape hatch.</li><li><strong>Считать только token cost.</strong> Лицензия, инфраструктура и эксплуатация не исчезают; в 9.1 мы отдельно посчитаем модельные вызовы.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Вопросы ниже проверяют не память о названиях продуктов, а решения на границе process contract и orchestration runtime.</p><div class="quiz-section" data-lesson="8.4"></div><h2>Дополнительное чтение</h2><p>Это необязательные маршруты, а не программа ещё одного обзора рынка. Читать всё не нужно: выбери источник про оформление решения, материалы для главного proof spike и документацию одного кандидата из своего shortlist.</p><p><strong>Оформить и пересматривать решение</strong></p><ul><li><a href="https://docs.aws.amazon.com/prescriptive-guidance/latest/architectural-decision-records/adr-process.html" target="_blank" rel="noopener">AWS — Architectural decision record process</a> — начни с разделов <code>ADR contents</code> и <code>ADR review process</code>: они помогут зафиксировать context, decision, consequences, owner и момент пересмотра.</li><li><a href="https://martinfowler.com/bliki/ArchitectureDecisionRecord.html" target="_blank" rel="noopener">Martin Fowler — Architecture Decision Record</a> — прочитай, если хочешь глубже понять, зачем ADR хранит не только итог, но и контекст обсуждения. Это дополнение к шаблону урока, а не обязательный второй формат.</li></ul><p><strong>Разобрать retry и recovery на примере LangGraph</strong></p><ul><li><a href="https://docs.langchain.com/oss/python/langgraph/overview" target="_blank" rel="noopener">LangGraph — Overview</a> — раздел <code>Core benefits</code> показывает возможности orchestration runtime: persistence, interrupts и сочетание детерминированных и agentic-шагов. Он помогает определить уровень системы, но сам по себе не доказывает R3–R8 для приложения.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/functional-api" target="_blank" rel="noopener">LangGraph — Functional API</a> — разделы <code>Determinism</code>, <code>Idempotency</code> и <code>Common pitfalls</code> объясняют, почему task может выполниться повторно после resume и почему внешний side effect должен иметь собственную защиту от дублей. Это основной источник для proof spike из урока.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/persistence" target="_blank" rel="noopener">LangGraph — Persistence</a> — разделы о fault tolerance и pending writes помогут проверить, что именно сохраняет checkpoint и с какой точки продолжается исполнение после сбоя.</li></ul><p><strong>Проверить low-code-архитектуру на примере n8n</strong></p><ul><li><a href="https://docs.n8n.io/build/manage-workflows/configure-workflow-settings/" target="_blank" rel="noopener">n8n — Workflow settings</a> — проверь настройки сохранения progress и execution data. Они дают evidence о восстановлении workflow, но не заменяют operation-level idempotency в Coordination API.</li><li><a href="https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.executeworkflow/" target="_blank" rel="noopener">n8n — Execute Sub-workflow</a> — разделы <code>Workflow Inputs</code> и <code>Wait for Sub-Workflow Completion</code> помогут явно провести границу между внешним маршрутом, входным контрактом и исполняемым сервисом.</li></ul><p><strong>Сравнить одну альтернативную code-first-модель</strong></p><ul><li><a href="https://docs.crewai.com/en/concepts/flows" target="_blank" rel="noopener">CrewAI — Flows</a> — посмотри state management, persistence, branching и loops. Не смешивай Flows, управляющие процессом, с Crews, организующими ролевую работу агентов.</li><li><a href="https://learn.microsoft.com/en-us/agent-framework/workflows/workflows" target="_blank" rel="noopener">Microsoft Agent Framework — Workflows</a> — раздел <code>Execution Model</code> описывает executors, edges, supersteps, synchronization barrier и checkpoints; сопоставь эту модель прежде всего с R1, R6 и R7.</li><li><a href="https://adk.dev/agents/multi-agents/" target="_blank" rel="noopener">Google ADK — Multi-agent systems</a> — сравни graph-based, dynamic, collaborative и template workflows и проверь версию документации перед фиксацией evidence.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Артефакт встроен прямо здесь — открывать GitHub не нужно.</p><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-outputs-orchestration-matrix-md" open><summary><span class="fname">outputs/orchestration-matrix.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Decision record: выбор движка оркестрации
 
+Этот шаблон превращает сравнение инструментов в проверяемое архитектурное решение.
+Заполняй его для одного процесса. Не выбирай `go`, пока у обязательного требования есть
+`unknown`, `unsupported` или непроверенный критичный failure mode.
 
-def test_linear_graph():
-    g = Graph()
-    g.add_node("a", lambda s: {**s, "log": s["log"] + ["a"]})
-    g.add_node("b", lambda s: {**s, "log": s["log"] + ["b"]})
-    g.set_entry("a")
-    g.add_edge("a", "b")
-    g.add_edge("b", END)
-    state, path = g.run({"log": []})
-    assert path == ["a", "b"]
-    assert state["log"] == ["a", "b"]
+## 1. Паспорт решения
 
+| Поле | Значение |
+|---|---|
+| Процесс и граница решения | |
+| Decision owner | |
+| Участники review | |
+| Дата evidence | |
+| Версии кандидатов | |
+| Итог | `go / conditional / no-go` |
+| Review trigger | Когда решение обязательно пересмотреть |
 
-def test_conditional_branch():
-    g = Graph()
-    g.add_node("check", lambda s: s)
-    g.add_node("big", lambda s: {**s, "label": "big"})
-    g.add_node("small", lambda s: {**s, "label": "small"})
-    g.set_entry("check")
-    g.add_conditional("check", lambda s: "big" if s["x"] &gt; 10 else "small")
-    g.add_edge("big", END)
-    g.add_edge("small", END)
-    assert g.run({"x": 42})[0]["label"] == "big"
-    assert g.run({"x": 3})[0]["label"] == "small"
+### Что находится внутри решения
 
+Опиши компоненты, которыми управляет выбранная архитектура: orchestration runtime,
+workers, coordination storage, queue, human review и delivery integrations.
 
-def test_loop_with_exit():
-    g = Graph()
-    g.add_node("inc", lambda s: {**s, "n": s["n"] + 1})
-    g.set_entry("inc")
-    g.add_conditional("inc", lambda s: "inc" if s["n"] &lt; 3 else END)
-    state, path = g.run({"n": 0})
-    assert state["n"] == 3
-    assert path == ["inc", "inc", "inc"]
+### Что остаётся снаружи
 
+Назови внешние model APIs, A2A services, источники данных, каналы и организационные
+процессы, которые решение не покрывает.
 
-def test_max_steps_guard():
-    g = Graph()
-    g.add_node("loop", lambda s: s)
-    g.set_entry("loop")
-    g.add_conditional("loop", lambda s: "loop")     # бесконечный цикл
-    _, path = g.run({}, max_steps=5)
-    assert len(path) == 5                            # лимит сработал
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-code-mini-graph-py"><summary><span class="fname">code/mini_graph.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Оркестрация: мини-граф процесса (как LangGraph) — Build It 8.4.
+## 2. Требования процесса
 
-Без зависимостей. Фреймворки оркестрации (LangGraph и т.п.) — это граф: узлы-шаги,
-рёбра-переходы, условные ветвления и циклы поверх общего состояния. Собираем
-уменьшенную версию, чтобы понять, что no-code/фреймворк делают под капотом.
-В USE IT — тот же процесс в LangGraph / n8n.
-"""
+Для must-have acceptance scenario должен содержать событие, ожидаемый исход и
+наблюдаемое evidence. Preference влияет на сравнение, но не маскирует провал must-have.
 
-END = "__end__"
+| ID | Тип | Проверяемое требование | Почему нужно | Acceptance scenario |
+|---|---|---|---|---|
+| R1 | `must-have / preference` | | | |
+| R2 | | | | |
+| R3 | | | | |
+| R4 | | | | |
+| R5 | | | | |
+| R6 | | | | |
+| R7 | | | | |
+| R8 | | | | |
 
+Минимум для процесса из 8.3: fan-out/fan-in, ограниченные context packets, task-slots,
+идемпотентный retry, competing publish без last-write-wins, conflict gate,
+checkpoint/resume и расследуемый audit trail.
 
-class Graph:
-    """Граф процесса: узлы (fn над состоянием) + рёбра (обычные и условные)."""
+## 3. Shortlist архитектур
 
-    def __init__(self):
-        self.nodes = {}
-        self.edges = {}        # node -&gt; next node
-        self.cond = {}         # node -&gt; router(state) -&gt; next node
-        self.entry = None
+Описывай полный состав кандидата, а не один бренд.
 
-    def add_node(self, name, fn):
-        self.nodes[name] = fn
-        return self
+| Кандидат | Движок | Storage / queue | Coordination policy | Human review | Почему в shortlist |
+|---|---|---|---|---|---|
+| A | | | | | |
+| B | | | | | |
+| C | | | | | |
 
-    def set_entry(self, name):
-        self.entry = name
-        return self
+## 4. Evidence matrix
 
-    def add_edge(self, src, dst):
-        self.edges[src] = dst
-        return self
+Допустимые статусы поддержки:
 
-    def add_conditional(self, src, router):
-        self.cond[src] = router
-        return self
+- `native` — явная семантика движка;
+- `configuration` — обязательная настройка среды;
+- `application_code` — гарантию реализует наш код;
+- `external_component` — нужен отдельный storage/service;
+- `unsupported` — требование не закрывается в допустимых ограничениях;
+- `unknown` — доказательства пока нет.
 
-    def run(self, state, max_steps=100):
-        """Прогнать состояние по графу от entry до END. Возвращает (state, путь)."""
-        node, path = self.entry, []
-        for _ in range(max_steps):
-            if node == END or node is None:
-                break
-            path.append(node)
-            state = self.nodes[node](state)
-            if node in self.cond:
-                node = self.cond[node](state)
-            elif node in self.edges:
-                node = self.edges[node]
-            else:
-                node = END
-        return state, path
+Скопируй таблицу для каждого кандидата.
 
+### Кандидат A: название и полный состав
 
-if __name__ == "__main__":
-    g = Graph()
-    g.add_node("inc", lambda s: {**s, "n": s["n"] + 1})
-    g.add_node("done", lambda s: {**s, "status": "готово"})
-    g.set_entry("inc")
-    # цикл: пока n &lt; 3 — обратно в inc, иначе в done
-    g.add_conditional("inc", lambda s: "inc" if s["n"] &lt; 3 else "done")
-    g.add_edge("done", END)
-    state, path = g.run({"n": 0})
-    print("итог:", state, "| путь:", path)
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-04-frameworks-vs-nocode-outputs-orchestration-matrix-md" open><summary><span class="fname">outputs/orchestration-matrix.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: матрица «когда фреймворк, когда no-code»
+| Req ID | Статус | Точный механизм и владелец | Evidence: источник / тест / версия / дата | Остаточный риск |
+|---|---|---|---|---|
+| R1 | | | | |
+| R2 | | | | |
+| R3 | | | | |
+| R4 | | | | |
+| R5 | | | | |
+| R6 | | | | |
+| R7 | | | | |
+| R8 | | | | |
 
-Карта выбора инструмента оркестрации. Ядро у всех одно — граф процесса (см. [`code/mini_graph.py`](../code/mini_graph.py)).
+### Кандидат B: название и полный состав
 
-## Классы инструментов
+| Req ID | Статус | Точный механизм и владелец | Evidence: источник / тест / версия / дата | Остаточный риск |
+|---|---|---|---|---|
+| R1 | | | | |
+| R2 | | | | |
+| R3 | | | | |
+| R4 | | | | |
+| R5 | | | | |
+| R6 | | | | |
+| R7 | | | | |
+| R8 | | | | |
 
-| Класс | Примеры | Когда брать | Минусы |
-|---|---|---|---|
-| From-scratch / SDK | свой `orchestrator`/`mini_graph`, Claude/OpenAI Agent SDK | максимальный контроль, нет лок-ина, кастомная логика | всё пишешь сам |
-| Код-фреймворк (граф) | **LangGraph** | сложная агентная логика: циклы, ветвления, persistence, HITL | кривая входа |
-| Код-фреймворк (роли) | **CrewAI** | команда агентов по ролям, быстрый старт | «opinionated», труднее кастомизировать |
-| Код-фреймворк (диалоги) | **AutoGen** | мультиагентные «беседы» | свои абстракции |
-| No-code / workflow | **n8n** | детерминированная автоматизация + пара ИИ-шагов, 400+ интеграций | сложную агентную логику тянет хуже |
-| Gateway-платформа | **OpenClaw / Hermes** (4.5) | персональный агент, каналы, self-host | не для серверных пайплайнов |
+### Кандидат C: название и полный состав
 
-## Правило выбора
+| Req ID | Статус | Точный механизм и владелец | Evidence: источник / тест / версия / дата | Остаточный риск |
+|---|---|---|---|---|
+| R1 | | | | |
+| R2 | | | | |
+| R3 | | | | |
+| R4 | | | | |
+| R5 | | | | |
+| R6 | | | | |
+| R7 | | | | |
+| R8 | | | | |
 
-```
-нужна автоматизация процессов с интеграциями и парой ИИ-шагов? → n8n (no-code)
-сложная агентная логика (циклы, состояние, HITL)?            → LangGraph / свой граф
-команда агентов по ролям?                                    → CrewAI
-персональный агент с мессенджерами, self-host?               → OpenClaw / Hermes
-максимальный контроль / встраивание в свой код?              → SDK / from-scratch
-```
+## 5. Proof spike критичного риска
 
-## Правила
+| Поле | Запись |
+|---|---|
+| Проверяемое требование | |
+| Почему это самый дорогой неизвестный риск | |
+| Кандидат и версия | |
+| Начальное состояние | |
+| Вводимый сбой | `restart / duplicate delivery / stale write / conflict / другое` |
+| Прогноз до запуска | |
+| Наблюдаемое evidence | trace, state snapshot, audit events, counter side effects |
+| Критерий успеха | |
+| Критерий провала | |
+| Результат | `passed / failed / not_run` |
+| Вывод для решения | |
 
-- **Под капотом — один граф** (узлы/рёбра/state). Сначала пойми механизм (8.1, mini_graph), потом выбирай обёртку.
-- **No-code ≠ слабее** — для интеграционных workflow n8n быстрее и надёжнее кода.
-- **Не тащи фреймворк ради двух шагов** — и не пиши свой граф там, где хватит n8n.
-- Лимиты/циклы и предохранители обязательны в любом инструменте (урок 7.4).
-- Стоимость растёт с числом агентов (4–15×) — считай (Ф9).
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+Сильный spike проверяет сбой. Обычный happy path не доказывает retry, recovery или
+conflict semantics.
+
+## 6. Решение
+
+### Выбранная архитектура и статус
+
+Запиши `go`, `conditional` или `no-go` и один абзац вывода, который прямо опирается на
+must-have и evidence matrix.
+
+### Почему это решение следует из evidence
+
+Перечисли доказанные гарантии, а не общие достоинства продукта.
+
+### Application responsibilities
+
+Что движок не обещает и что обязаны реализовать и проверить мы: schemas, task-slots,
+operation IDs, conflict policy, storage transactions, observability или другое.
+
+### Условия до выпуска
+
+Для `conditional` перечисли владельца, проверку и срок закрытия каждого `unknown`.
+
+### Отклонённые альтернативы
+
+| Кандидат | Почему отклонён сейчас | При каком изменении вернётся в shortlist |
+|---|---|---|
+| | | |
+| | | |
+
+### Escape hatch
+
+Какие contracts, schemas и domain policies остаются независимыми от движка? Как
+экспортируются durable state и audit trail? Какие framework-specific ID не выходят в
+публичный контракт?
+
+## 7. Handoff в Фазу 9
+
+Оценки относятся к одному логическому run. Не добавляй cache или batch заранее — это
+решения следующих уроков.
+
+| Параметр | Оценка | Evidence / предположение |
+|---|---:|---|
+| Worker branches | | |
+| Model calls по ветвям | | |
+| Model calls fan-in / review | | |
+| Максимум автоматических retry | | |
+| Доля runs с human resolution | | |
+| Допустимое число повторных downstream effects | | Должно следовать из idempotency contract |
+| Runs в день / месяц | | |
+| Средние input tokens на вызов | | Если неизвестно — измерить в 9.1 |
+| Средние output tokens на вызов | | Если неизвестно — измерить в 9.1 |
+
+### Расходы вне token cost
+
+Перечисли отдельно: лицензии, managed runtime, compute, storage, queue, observability,
+поддержку и время команды. Урок 9.1 посчитает модельные токены, но не должен выдавать их
+за полный TCO.
+
+## 8. Рубрика приёмки
+
+Поставь `0 / 1 / 2`: `0` — отсутствует, `1` — заявлено без достаточного evidence,
+`2` — проверяемо и согласовано с остальным решением.
+
+| Критерий | Балл | Evidence |
+|---|---:|---|
+| Граница описывает один процесс | | |
+| Must-have отделены от preferences | | |
+| Требования сформулированы через наблюдаемые исходы | | |
+| Сравниваются полные архитектуры | | |
+| У каждой гарантии указан владелец и evidence | | |
+| Критичный failure mode проверен или честно оставлен `not_run` | | |
+| Итог следует из evidence matrix | | |
+| Есть responsibilities, rejected alternatives и escape hatch | | |
+| Handoff в Фазу 9 содержит объём вызовов и retry | | |
+
+**Приёмка:** нет нулей; для `go` все must-have имеют достаточное evidence и spike не
+равен `failed` или `not_run`. `Conditional` обязан перечислять закрывающие действия.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> decision record принят по восьми критериям; must-have отделены от preferences; главный риск проверен spike либо честно оставлен условием; handoff в 9.1 заполнен. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/coordination-and-context/"><small>← 8.3</small>Координация и контекст</a><a href="../../lessons/pricing-2026/" style="text-align:right"><small>9.1 →</small>Цены 2026 и за что платишь</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=ca10c3a1b16c"></script>
-  <script src="../../progress.js?v=ca10c3a1b16c"></script>
-  <script src="../../header.js?v=ca10c3a1b16c"></script>
-  <script src="../../app.js?v=ca10c3a1b16c"></script>
+  <script src="../../data.js?v=a7c6113fed24"></script>
+  <script src="../../progress.js?v=a7c6113fed24"></script>
+  <script src="../../header.js?v=a7c6113fed24"></script>
+  <script src="../../app.js?v=a7c6113fed24"></script>
 </body>
 </html>
