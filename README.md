@@ -401,7 +401,7 @@ side effect для завершения фазы не нужен: механик
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
 | 8.1 | Оркестратор и субагенты | Контрактный fan-out/fan-in с проверкой результатов и контролируемым отказом | Две независимые ветви и одна сборка в доступной среде субагентов | Проект мульти-агентного сценария | `phases/08-multi-agent-orchestration/01-orchestrator-and-subagents` |
-| 8.2 | A2A и MCP Server Cards | Протокол передачи задач между агентами | Автообнаружение инструментов | Схема A2A-взаимодействия | `phases/08-multi-agent-orchestration/02-a2a-and-server-cards` |
+| 8.2 | A2A: Agent Cards и удалённая передача задач | Офлайн-адаптер: совместимость Agent Card и приёмка Task/Artifact | Один handoff через официальный A2A SDK | Спецификация удалённого A2A-handoff | `phases/08-multi-agent-orchestration/02-a2a-and-server-cards` |
 | 8.3 | Координация и контекст | Передача состояния и предотвращение конфликтов | Прогон мульти-агентного процесса | Рабочий мульти-агентный процесс | `phases/08-multi-agent-orchestration/03-coordination-and-context` |
 | 8.4 | Оркестрация: фреймворки vs no-code | Мини-граф процесса своими руками (как LangGraph) | Тот же процесс в LangGraph / n8n | Матрица «когда фреймворк, когда no-code» | `phases/08-multi-agent-orchestration/04-frameworks-vs-nocode` |
 
@@ -409,7 +409,7 @@ side effect для завершения фазы не нужен: механик
 необходимость команды, задать task/result contracts и зависимости, показать успешный
 fan-out/fan-in и контролируемую блокировку после отказа обязательной ветви.
 
-**Ресурсы.** Multi-LLM Orchestration patterns 2026; MCP Roadmap (A2A)
+**Ресурсы.** A2A v1.0 Specification; MCP Architecture; Multi-Agent Collaboration Mechanisms
 
 ## Фаза 9. Экономика и оркестрация моделей (FinOps)
 

@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>8.2 A2A и MCP Server Cards — AI Native</title>
-  <meta name="description" content="Чтобы агенты сотрудничали, им нужен общий язык: карточки возможностей + конверт задачи.">
+  <title>8.2 A2A: Agent Cards и удалённая передача задач — AI Native</title>
+  <meta name="description" content="Урок 8.2 курса AI Native: A2A: Agent Cards и удалённая передача задач. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/a2a-and-server-cards/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="8.2 A2A и MCP Server Cards — AI Native">
-  <meta property="og:description" content="Чтобы агенты сотрудничали, им нужен общий язык: карточки возможностей + конверт задачи.">
+  <meta property="og:title" content="8.2 A2A: Agent Cards и удалённая передача задач — AI Native">
+  <meta property="og:description" content="Урок 8.2 курса AI Native: A2A: Agent Cards и удалённая передача задач. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/a2a-and-server-cards/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=16bb3333cb40">
+  <link rel="stylesheet" href="../../style.css?v=c7abe8e87e8c">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,163 +31,908 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.2 · A2A и MCP Server Cards</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> A2A-совместимый агент/SDK. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В 8.1 оркестратор назначал каждому <code>TaskSpec</code> явного owner из локального реестра.</strong> Так можно доказать fan-out/fan-in и result contract, пока ведущий заранее знает всех исполнителей. Но в реальности агенты принадлежат разным командам, работают на разных фреймворках и могут появляться независимо. Оркестратору нужно находить подходящего исполнителя и передавать тот же ограниченный контракт <strong>без отдельной ручной интеграции под каждого агента</strong>. Это та же проблема, что решал MCP для инструментов (6.2), только теперь для агентов.</p><blockquote><strong>MOTTO.</strong> Чтобы агенты сотрудничали, им нужен общий язык: карточки возможностей + конверт задачи.</blockquote><h2>PROBLEM</h2><p>Твой агент умеет ресёрч, агент соседней команды — генерацию SQL, сторонний сервис — поиск по документам. Чтобы твой агент позвал чужой, без стандарта пришлось бы писать интеграцию под каждый: его адрес, его формат запроса, его авторизацию. N агентов × M интеграций — снова хаос, как было с инструментами до MCP.</p><p><strong>A2A (agent-to-agent)</strong> решает это так же, как MCP: стандартом. Агент публикует <strong>карточку</strong> (Agent Card) — кто он и что умеет, — другой агент находит её и шлёт <strong>задачу</strong> в стандартном конверте. Собрав discovery + handoff руками, увидим механику.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>A2A — это <strong>визитки и бланк заявки</strong> в мире агентов. У каждого агента есть визитка с навыками («умею SQL», «умею поиск по докам») и адресом. Хочешь делегировать — смотришь визитки, выбираешь подходящего по навыку, отправляешь ему <strong>заявку стандартного образца</strong> (задача), получаешь <strong>результат стандартного образца</strong> (артефакт). Не нужно знать его внутреннее устройство — только читать визитку и заполнять бланк.</p><p>Ключевое разделение: <strong>MCP</strong> соединяет агента с <strong>инструментами</strong>, <strong>A2A</strong> — агента с <strong>агентом</strong>. По формулировке стандарта: «MCP is for agent-to-tool communication, A2A is for agent-to-agent communication». Оба стоят на JSON-RPC/HTTP и discovery через карточки — это два слоя одной идеи.</p><h3>Как это работает</h3><pre><code>Agent Card (JSON): {name, skills, endpoint, auth}   ← discovery (визитка)
-        │ find_agent: подобрать по навыкам
-        ▼
-Task (id, message) ──► agent ──► Artifact (результат)   ← A2A-конверт</code></pre><ul><li><code>AgentCard(name, skills, handler)</code> — карточка возможностей агента.</li><li><code>find_agent(task, cards)</code> — discovery: подобрать агента, чьи навыки лучше всего покрывают задачу.</li><li><code>send_task(task, card)</code> — отправить задачу и вернуть <strong>конверт результата</strong> (<code>status</code>, <code>agent</code>, <code>result</code>); нет агента → <code>status: no_agent</code>.</li><li><code>route_and_run(task, cards)</code> — найти и выполнить за один шаг.</li></ul><p>В проде карточка лежит по «известному адресу» (<code>/.well-known/agent-card.json</code>), а конверт — это объекты <code>Task</code> / <code>Message</code> / <code>Artifact</code>. Наш матч по навыкам наивный (ключевые слова); настоящий A2A матчит по структурированным capability-картам.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Две карточки и три задачи:</p><pre><code>sql-agent : skills = [sql, база, запрос]      handler → "SELECT ..."
-doc-agent : skills = [документ, поиск, rag]    handler → "найдено 3 документа"</code></pre><p><code>route_and_run</code> для каждой задачи делает discovery → handoff:</p><pre><code>1. "сделай sql запрос"
-   слова {сделай, sql, запрос} ∩ sql-agent [sql,база,запрос] = {sql,запрос} → 2
-                                ∩ doc-agent = {}                              → 0
-   find_agent → sql-agent → send_task → {status:done, agent:"sql-agent", result:"SELECT ..."}
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.2 · A2A: Agent Cards и удалённая передача задач</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Результат урока.</strong> После урока ты сможешь перенести capability-требование из 8.1 на границу удалённого агента: проверить его Agent Card на функциональную совместимость и доверенность, преобразовать локальный <code>TaskSpec</code> в A2A-сообщение и принять только такой <code>Task</code>/<code>Artifact</code>, который выполняет локальный result contract.</p><p><strong>Requires:</strong> обязательная практика работает офлайн на Python 3 и стандартной библиотеке. Для необязательного переноса в настоящий A2A SDK потребуется отдельное окружение; ключ или доступ к удалённому агенту для завершения урока не нужен.</p><h2>От локального owner к удалённому исполнителю</h2><p>В 8.1 оркестратор находил <code>owner</code> в собственном Python-словаре. Он заранее знал, как вызвать каждого worker, и получал объект <code>TaskResult</code> прямо из локальной функции. В конце своего <code>multi-agent-scenario.md</code> ты отделил роль от реализации и записал требования к будущему исполнителю:</p><pre><code>capability + формат входа + формат выхода + auth/trust boundary</code></pre><p>Теперь представь, что роль <code>researcher</code> исполняет сервис другой команды. Оркестратор больше не может вызвать <code>workers["researcher"](...)</code>: у сервиса свой адрес, версия протокола, форматы данных и способ аутентификации. Даже карточка с обещанием «умею research» ещё не доказывает, что клиент сможет безопасно отправить ей задачу и принять результат.</p><p><strong>A2A (Agent2Agent Protocol)</strong> задаёт общий контракт взаимодействия между независимыми агентами. Он позволяет клиенту прочитать самоописание удалённого агента, отправить сообщение и наблюдать задачу с результатами, не зная внутреннего фреймворка или модели исполнителя.</p><blockquote>Общий формат снимает ручную интеграцию, но не снимает ответственность клиента за выбор, доверие и проверку результата.</blockquote><h2>Три решения, которые нельзя смешивать</h2><p>Фраза «найти агента по карточке» скрывает три разных действия.</p><h3>1. Обнаружить карточку</h3><p><strong>Agent Card</strong> — JSON-документ, в котором агент описывает себя: имя, назначение, навыки, поддерживаемые интерфейсы, возможности и схемы безопасности. Карточку можно получить по известному адресу <code>/.well-known/agent-card.json</code>, из внутреннего реестра компании или из явной конфигурации.</p><p>A2A стандартизует форму самоописания, но не обещает глобальный каталог и не задаёт универсальный <code>find_best_agent()</code>. Если реестр ранжирует кандидатов по цене, качеству или семантической близости, это политика реестра или приложения, а не сам протокол A2A.</p><h3>2. Решить, совместим ли кандидат</h3><p>Слово «совместим» здесь означает не просто «в описании встретилось research». Клиенту нужно проверить несколько независимых измерений:</p><table><thead><tr><th>Что проверить</th><th>Вопрос клиента</th><th>Пример отказа</th></tr></thead><tbody><tr><td>Skill</td><td>Есть ли нужная способность?</td><td>нужен <code>evidence-research</code>, есть только <code>translation</code></td></tr><tr><td>Input mode</td><td>Примет ли агент наш формат входа?</td><td>клиент отправляет <code>application/json</code>, агент принимает только <code>text/plain</code></td></tr><tr><td>Output mode</td><td>Сможем ли разобрать результат?</td><td>нужен JSON, агент возвращает только PDF</td></tr><tr><td>Interface</td><td>Совпадают ли binding, версия и адрес?</td><td>клиент реализует <code>HTTP+JSON</code> 1.0, карточка предлагает только другой вариант</td></tr><tr><td>Security</td><td>Есть ли общий поддерживаемый способ аутентификации?</td><td>клиент умеет OAuth 2.0, агент требует mTLS</td></tr><tr><td>Trust</td><td>Разрешён ли этот агент нашей политикой?</td><td>публичная карточка найдена, но источник не доверенный</td></tr></tbody></table><p><strong>Интерфейс</strong> — конкретный способ обратиться к агенту: URL, вариант переноса протокола (<code>protocol binding</code>) и версия. В A2A v1.0 предусмотрены разные bindings, включая JSON-RPC, gRPC и HTTP+JSON. Поэтому «A2A всегда равен JSON-RPC по HTTP» — слишком узкая модель. Клиент выбирает совместимый интерфейс из заявленных карточкой.</p><p>Карточка объявляет <strong>схему безопасности</strong>, например OAuth 2.0, но не содержит сам access token. Учетные данные получают отдельно и передают на транспортном уровне. Секрет внутри Agent Card или содержательного payload задачи — утечка, а не discovery.</p><h3>3. Передать работу и проверить ответ</h3><p>После выбора агента начинается собственно A2A-взаимодействие. Для основного сценария нужны четыре объекта:</p><table><thead><tr><th>Объект</th><th>Обычное объяснение</th><th>Что важно оркестратору</th></tr></thead><tbody><tr><td><code>Message</code></td><td>один ход общения</td><td>содержит роль отправителя и части данных (<code>Parts</code>)</td></tr><tr><td><code>Part</code></td><td>минимальная часть содержимого</td><td>может нести текст, файл или структурированные данные</td></tr><tr><td><code>Task</code></td><td>отслеживаемая единица работы</td><td>имеет выданный сервером ID и меняет состояния</td></tr><tr><td><code>Artifact</code></td><td>результат работы</td><td>содержит выходные части; не подменяется сообщением «готово»</td></tr></tbody></table><p>Клиент начинает взаимодействие через <code>Message</code>. Сервер может ответить прямым <code>Message</code> для короткого диалога либо создать отслеживаемый <code>Task</code>. В нашем рабочем сценарии нужны проверяемые выходные поля и evidence, поэтому локальный оркестратор принимает только <code>Task</code> с подходящим <code>Artifact</code>. Прямой текст «готово» может быть корректным A2A-ответом, но он недостаточен именно для result contract из 8.1.</p><p>Не путай два идентификатора:</p><ul><li>локальный <code>TaskSpec.task_id</code> создаёт оркестратор и использует в своём графе;</li><li>удалённый <code>Task.id</code> создаёт A2A-сервер и использует для статусов, продолжения или отмены.</li></ul><p>Чтобы не принять чужой результат, учебный адаптер кладёт локальный ID в поле <code>clientTaskId</code> доменного payload и требует тот же ID внутри результата. Это наша схема данных поверх A2A, а не универсальное поле спецификации.</p><h2>Жизненный цикл вместо одного <code>done</code></h2><p>Удалённая работа не обязана завершиться одним синхронным вызовом. <code>Task.status.state</code> показывает, что происходит:</p><table><thead><tr><th>A2A state</th><th>Смысл</th><th>Решение локального адаптера</th></tr></thead><tbody><tr><td><code>TASK_STATE_COMPLETED</code></td><td>работа завершена</td><td>проверить Artifact, output keys и evidence; только затем <code>completed</code></td></tr><tr><td><code>TASK_STATE_INPUT_REQUIRED</code></td><td>агенту не хватает уточнения</td><td><code>blocked</code>, показать вопрос и решить, можно ли продолжить</td></tr><tr><td><code>TASK_STATE_AUTH_REQUIRED</code></td><td>требуется дополнительная авторизация</td><td><code>blocked</code>, не класть credential в содержательный ответ</td></tr><tr><td><code>TASK_STATE_FAILED</code></td><td>выполнение закончилось ошибкой</td><td><code>failed</code></td></tr><tr><td><code>TASK_STATE_CANCELED</code></td><td>задачу отменили</td><td><code>failed</code> для текущего локального прогона</td></tr><tr><td><code>TASK_STATE_REJECTED</code></td><td>агент отказался принимать работу</td><td><code>failed</code>; нужен другой агент или новый план</td></tr><tr><td><code>TASK_STATE_SUBMITTED</code> / <code>WORKING</code></td><td>работа ещё продолжается</td><td>результата пока нет; нельзя отправлять в <code>fan-in</code></td></tr></tbody></table><p><code>INPUT_REQUIRED</code> — не то же самое, что <code>FAILED</code>: работа может продолжиться после уточнения. Но оба состояния не дают готового результата для зависимой ветви. Политику повтора и продолжения определяет оркестратор; этот урок ограничивается правильной классификацией ответа.</p><h2>A2A и MCP: соседние, но разные границы</h2><p>MCP и A2A дополняют друг друга, но устроены не как две одинаковые «карточки».</p><table><thead><tr><th></th><th>MCP</th><th>A2A</th></tr></thead><tbody><tr><td>Основная граница</td><td>AI-приложение ↔ сервер контекста и инструментов</td><td>A2A-клиент ↔ независимый удалённый агент</td></tr><tr><td>Что открывается клиенту</td><td>версии/capabilities/identity через <code>server/discover</code>, затем конкретные primitives через <code>*/list</code></td><td>навыки, интерфейсы и security schemes через Agent Card</td></tr><tr><td>Основное действие</td><td>вызвать инструмент или получить контекст</td><td>начать/продолжить взаимодействие и наблюдать Task</td></tr><tr><td>Кто владеет выполнением</td><td>MCP host управляет клиентами и использованием результатов</td><td>удалённый агент остаётся непрозрачным и владеет жизненным циклом Task</td></tr></tbody></table><p>В актуальном MCP 2026-07-28 <code>server/discover</code> возвращает поддерживаемые версии, capabilities и самоописание сервера, а <code>tools/list</code>, <code>resources/list</code> и <code>prompts/list</code> перечисляют конкретные primitives. Результат discovery не называется <strong>MCP Server Card</strong> и не является симметричным A2A Agent Card; более того, MCP прямо предупреждает, что <code>serverInfo</code> сообщается самим сервером и не подходит для решений о безопасности. На практике один удалённый агент может внутри использовать MCP для своих инструментов, а с оркестратором общаться по A2A.</p><h2>Разберём один handoff по шагам</h2><p>Допустим, из 8.1 остался локальный контракт:</p><pre><code>task_id: research-risks
+owner: researcher
+goal: найти подтверждённый риск
+success criterion: вернуть хотя бы один риск со ссылкой
+required output: risks</code></pre><p>И capability-требование:</p><pre><code>skill: evidence-research
+input/output: application/json → application/json
+interface: HTTP+JSON, version 1.0
+security: oauth2
+trusted agents: research.example</code></pre><h3>Шаг 1. Проверь карточку целиком</h3><pre><code>{
+  "name": "research.example",
+  "skills": [{
+    "id": "evidence-research",
+    "inputModes": ["application/json"],
+    "outputModes": ["application/json"]
+  }],
+  "supportedInterfaces": [{
+    "url": "https://agents.example/a2a",
+    "protocolBinding": "HTTP+JSON",
+    "protocolVersion": "1.0"
+  }],
+  "securitySchemes": {"oauth2": {"...": "описание схемы, не token"}}
+}</code></pre><p>Все измерения совпали, URL использует HTTPS, агент разрешён trust policy — карточку можно принять. Если output mode был бы <code>text/csv</code>, одно совпавшее имя skill не спасло бы кандидата.</p><h3>Шаг 2. Преобразуй локальный контракт в Message</h3><p>Учебный адаптер помещает ограниченный <code>TaskSpec</code> в структурированный <code>Part</code>:</p><pre><code>{
+  "message": {
+    "role": "ROLE_USER",
+    "messageId": "msg-001",
+    "parts": [{"data": {
+      "clientTaskId": "research-risks",
+      "logicalOwner": "researcher",
+      "goal": "Найти подтверждённый риск",
+      "successCriterion": "Вернуть хотя бы один риск со ссылкой",
+      "input": {"topic": "рынок"},
+      "requiredOutputKeys": ["risks"]
+    }}]
+  }
+}</code></pre><p>Полный чат, внутренние рассуждения и credentials сюда не попадают. A2A не отменяет принцип минимального контекста из 8.1.</p><h3>Шаг 3. Не верь одному слову <code>COMPLETED</code></h3><p>После ответа адаптер проверяет последовательно:</p><ol><li>есть ли <code>Task</code> со стабильным удалённым ID;</li><li>достиг ли он терминального или прерванного состояния;</li><li>есть ли у <code>COMPLETED</code> хотя бы один <code>Artifact</code>;</li><li>совпадает ли <code>clientTaskId</code> с локальной задачей;</li><li>присутствуют ли обязательные output keys;</li><li>приложено ли непустое evidence.</li></ol><p>Только после этого удалённый ответ становится локальным <code>TaskResult(status="completed")</code> и может участвовать в <code>fan-in</code> из 8.1. Так граница протокола не разрушает уже построенный контракт оркестратора.</p><h2>BUILD IT: офлайн-адаптер контрактов</h2><p>Код здесь нужен: совместимость и приёмка результата — программные решения, которые должны одинаково работать на успехе и на реалистичных отказах. Но сеть и полный SDK не нужны, чтобы увидеть механизм.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/8.2-a2a/</code>), файлы клади в <code>code/</code>. Нужны Python 3 и <code>pytest</code>; API-ключи и доступ к репозиторию курса не нужны.</blockquote><p>Создай <code>code/a2a.py</code> и реализуй минимальное учебное подмножество:</p><ol><li>Контракты <code>TaskSpec</code>, <code>TaskResult</code>, <code>AgentSkill</code>, <code>AgentInterface</code>, <code>AgentCard</code> и <code>CapabilityRequirement</code>.</li><li><code>evaluate_card(requirement, card)</code> — вернуть объяснимый отчёт по skill, modes, binding/version, HTTPS, security scheme и trust policy.</li><li><code>select_agent(requirement, cards)</code> — взять первую совместимую карточку из списка, который приложение уже расположило в своём приоритетном порядке. Если подходящих нет, вернуть ошибку с причинами отказа, а не случайного кандидата.</li><li><code>make_send_message(task, selection, message_id=...)</code> — собрать Message с data Part и отклонить secret-like поля во входе.</li><li><code>accept_task_response(task, selection, response)</code> — преобразовать Task/Artifact в локальный результат, различая <code>completed</code>, <code>blocked</code>, <code>failed</code> и ещё не готовый Task.</li></ol><p>Это <strong>не полная реализация A2A</strong>: мы не пишем HTTP-клиент, сервер, streaming, polling, push notifications и multi-turn. Учебные dataclasses повторяют только поля, которые меняют решение оркестратора. В рабочем проекте используй официальный SDK и его типы, а свой доменный payload и result contract сохрани поверх них.</p><p><strong>Готово, когда проходят 15 тестов.</strong> Они проверяют:</p><ul><li>совместимую карточку и объяснимые отказы по формату, версии, HTTPS и trust policy;</li><li>отсутствие подходящего агента без fallback на случайного;</li><li>перенос ограниченного TaskSpec в Message без credentials;</li><li>успешный Artifact с правильными ID, output keys и evidence;</li><li><code>COMPLETED</code> без Artifact, чужой <code>clientTaskId</code> и сломанный result contract;</li><li>различие <code>INPUT_REQUIRED</code>, terminal failure и ещё работающего Task;</li><li>отказ принимать прямое сообщение как доказанный результат этого workflow.</li></ul><pre><code>pytest code -q
+python code/a2a.py</code></pre><p>Перед запуском тестов предскажи три исхода: карточка с правильным skill и неправильным output mode; <code>INPUT_REQUIRED</code> с вопросом агента; <code>COMPLETED</code> без Artifact. После зелёного прогона объясни, почему каждый из них нельзя отправить в <code>fan-in</code> как успех.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — эталон и тесты-ТЗ. Если делегируешь код ИИ, сначала самостоятельно заполни матрицу совместимости, а затем проверь объяснения отказов, а не только итог <code>15 passed</code>.</p><h2>Самостоятельная практика и перенос</h2><p>Открой <code>Handoff в урок 8.2</code> из своего артефакта 8.1 и выбери одну роль, которую действительно можно исполнить удалённо.</p><ol><li>Сформулируй <code>CapabilityRequirement</code> без имени конкретного продукта.</li><li>Опиши одну подходящую и минимум две правдоподобно неподходящие Agent Cards. Пусть одна ошибается не в skill, а в формате, версии, security или trust.</li><li>Зафиксируй решение по каждой карточке с конкретной причиной.</li><li>Покажи отображение <code>TaskSpec → Message/Part</code> и не передавай лишний контекст.</li><li>Подготовь два ответа: корректный <code>COMPLETED + Artifact</code> и контролируемый отказ либо <code>INPUT_REQUIRED</code>.</li><li>Покажи, как оба ответа переводятся обратно в локальный <code>TaskResult</code> и что увидит зависимая ветвь.</li></ol><p>Заполни переносимую спецификацию в <a href="#f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-outputs-a2a-schema-md"><code>outputs/a2a-schema.md</code></a>. Другой инженер должен по ней понять, почему выбранный агент совместим, какие данные пересекают границу и какой ответ нельзя считать успехом.</p><h2>USE IT: перенос в настоящий A2A</h2><p>После обязательного офлайн-ядра можно повторить тот же путь с одним официальным A2A SDK:</p><ol><li>зафиксировать версию спецификации и SDK;</li><li>получить Agent Card из известного доверенного источника;</li><li>проверить заявленные interfaces, modes и security до отправки;</li><li>получить credentials отдельно от карточки и payload;</li><li>отправить Message через один поддерживаемый binding;</li><li>сохранить remote Task ID и принимать Artifact по своему result contract;</li><li>записать один успешный и один контролируемый отказ без чувствительных данных.</li></ol><p>Не нужно поднимать несколько фреймворков, реализовывать все bindings или публиковать агента в открытом реестре. Цель переноса — убедиться, что локальное решение о совместимости и приёмке сохраняется при появлении настоящего транспорта.</p><h2>Частые ошибки</h2><ul><li><strong>Считать keyword matching частью A2A.</strong> Протокол описывает карточку и взаимодействие; поиск и ранжирование кандидатов остаются политикой клиента или реестра.</li><li><strong>Выбирать агента только по skill.</strong> Неподдерживаемый output mode, версия или auth делают красивое описание бесполезным для конкретного клиента.</li><li><strong>Доверять любой доступной Agent Card.</strong> Обнаружение адреса не доказывает владельца и не выдаёт разрешение отправлять данные. Нужна явная trust policy.</li><li><strong>Класть token в карточку или Message.</strong> Карточка объявляет security scheme; credentials получают отдельно и передают транспортом.</li><li><strong>Считать <code>COMPLETED</code> достаточным.</strong> Без ожидаемого Artifact, локального correlation ID, обязательных полей и evidence контракт не выполнен.</li><li><strong>Путать Message и Artifact.</strong> Message поддерживает диалог и уточнения; Artifact несёт результат отслеживаемой работы. Прямой Message может быть валидным A2A, но не обязан удовлетворять твоему workflow.</li><li><strong>Считать <code>INPUT_REQUIRED</code> окончательным провалом.</strong> Это остановка до уточнения, а не доказательство неуспеха; оркестратор должен решить, продолжать, перепланировать или остановиться.</li><li><strong>Путать локальный и удалённый task ID.</strong> Первый связывает граф оркестратора, второй — жизненный цикл удалённого сервера. Для аудита нужны оба.</li><li><strong>Называть <code>server/discover</code> или <code>tools/list</code> MCP Server Card.</strong> MCP и A2A дополняют друг друга, но имеют разные discovery-механизмы и объекты.</li></ul><h2>Проверь себя</h2><p>Ответь на сценарные вопросы. В каждом выбери решение, после которого локальный оркестратор не примет несовместимость или незавершённость за успешный handoff.</p><div class="quiz-section" data-lesson="8.2"></div><h2>Дополнительное чтение</h2><p>Это факультативные ветки, а не продолжение DoD. Читать всё не нужно: для ближайшего углубления выбери <strong>Life of a Task</strong>; для реализации — <strong>Python Quickstart</strong>; для границы MCP/A2A — официальное сравнение и независимое исследование; для threat modeling — OWASP и security paper.</p><ul><li><strong>Центральная модель:</strong> <a href="https://a2a-protocol.org/latest/topics/life-of-a-task/" target="_blank" rel="noopener">A2A — Life of a Task</a> — сначала разберись, когда агент отвечает обычным Message, когда создаёт stateful Task и почему terminal Task нельзя «перезапустить».</li><li><strong>Точный контракт:</strong> <a href="https://a2a-protocol.org/latest/specification/" target="_blank" rel="noopener">A2A Protocol v1.0 — Specification</a> — обращайся к разделам Core Objects, Agent Discovery, Security и выбранному binding, когда нужны нормативные поля и состояния.</li><li><strong>Миграция со старых примеров:</strong> <a href="https://a2a-protocol.org/latest/whats-new-v1/" target="_blank" rel="noopener">A2A — What’s New in v1.0</a> — показывает breaking changes относительно 0.3: <code>supportedInterfaces</code>, новые имена операций, enum states и структуру Parts.</li><li><strong>Discovery и trust:</strong> <a href="https://a2a-protocol.org/latest/topics/agent-discovery/" target="_blank" rel="noopener">A2A — Agent Discovery</a> — сравни well-known URL, curated registry и direct configuration; обрати внимание на отсутствие стандартного API реестра и на защиту карточек.</li><li><strong>Граница с MCP:</strong> <a href="https://a2a-protocol.org/latest/topics/a2a-and-mcp/" target="_blank" rel="noopener">A2A — A2A and MCP</a> — официальная модель совместного применения: MCP даёт агенту capabilities, A2A связывает независимых агентов.</li><li><strong>Актуальный MCP-контраст:</strong> <a href="https://modelcontextprotocol.io/specification/2026-07-28/server/discover" target="_blank" rel="noopener">MCP — <code>server/discover</code></a> — сравни DiscoverResult с Agent Card и отдельно отметь, что self-reported <code>serverInfo</code> нельзя использовать как security proof.</li><li><strong>Практика на SDK:</strong> <a href="https://a2a-protocol.org/latest/tutorials/python/1-introduction/" target="_blank" rel="noopener">A2A — Python Quickstart</a> — последовательный маршрут от Agent Skill и Agent Card до сервера, клиента и Task lifecycle; проходи после офлайн-адаптера урока.</li><li><strong>Код и версии:</strong> <a href="https://github.com/a2aproject/A2A" target="_blank" rel="noopener">a2aproject/A2A</a> — официальный репозиторий проекта; используй ссылки на SDK, release notes и protocol definitions, а не копируй старый sample без проверки версии.</li><li><strong>Практический threat modeling:</strong> <a href="https://cornucopia.owasp.org/cards/AAIJ" target="_blank" rel="noopener">OWASP Cornucopia — Agent-to-agent identity</a> — сценарий подмены peer-агента и меры на границе: проверяемая identity, allowlist, scope policy и audit trail.</li><li><strong>Независимое сравнение:</strong> <a href="https://arxiv.org/abs/2607.23884" target="_blank" rel="noopener">Predoaia et al., 2026 — A Comparative Study of MCP and A2A</a> — реализационное сравнение одной координационной задачи; полезно для trade-off между лёгкостью MCP и встроенным Task lifecycle A2A, но не как универсальный рейтинг протоколов.</li><li><strong>Исследование безопасности:</strong> <a href="https://arxiv.org/abs/2602.11327" target="_blank" rel="noopener">Anbiaee et al., 2026 — Security Threat Modeling for Emerging AI-Agent Protocols</a> — двенадцать протокольных рисков и lifecycle-aware рамка для проверки trust assumptions за пределами счастливого пути урока.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-code-test-a2a-py" open data-test="1"><summary><span class="fname">code/test_a2a.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from dataclasses import replace
 
-2. "поиск по документам"
-   ∩ doc-agent [документ,поиск,rag] = {поиск} → 1 (выигрывает)
-   → {status:done, agent:"doc-agent", result:"найдено 3 документа"}
+import pytest
 
-3. "нарисуй картинку"
-   ∩ обоих = {} → 0 → find_agent = None
-   → send_task(None) → {status:"no_agent", result:None}</code></pre><p>Видно две фазы A2A: <strong>discovery</strong> (по карточкам выбрали, кто умеет) и <strong>handoff</strong> (отдали задачу, получили конверт результата). Незнакомая задача честно даёт <code>no_agent</code>, а не падает. Это та же идея, что discovery в MCP (6.3), только подбирается <strong>агент</strong>, а не инструмент. Поменяй наивный матч на capability-карты и HTTP — протокол тот же.</p><h2>BUILD IT</h2><p><strong>Задание: собери A2A-discovery и handoff</strong> — карточки агентов, подбор по навыкам, конверт задачи. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/8.2-a2a/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>a2a.py</code>:</p><ul><li><strong><code>AgentCard(name, skills, handler)</code></strong> — dataclass карточки (навыки — список слов, <code>handler</code> — функция-исполнитель).</li><li><strong><code>find_agent(task, cards)</code></strong> — вернуть карточку с наибольшим числом навыков, встречающихся в словах задачи; нет совпадений → <code>None</code>.</li><li><strong><code>send_task(task, card)</code></strong> — если <code>card is None</code> → <code>{"status": "no_agent", "task", "result": None}</code>; иначе <code>{"status": "done", "agent": card.name, "task", "result": card.handler(task)}</code>.</li><li><strong><code>route_and_run(task, cards)</code></strong> — <code>send_task(task, find_agent(task, cards))</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_a2a.py</code> зелёные — они проверяют: <code>find_agent</code> матчит по навыкам (sql-задача → sql-agent); нет совпадений → <code>None</code>; <code>send_task</code> собирает конверт с результатом; нет агента → <code>status: no_agent</code>; <code>route_and_run</code> работает end-to-end.</p><pre><code>pytest code -q      # красное → реализуй A2A → зелёное
-python code/a2a.py  # демо: sql → sql-agent, поиск → doc-agent, картинка → нет агента</code></pre><p><strong>Подсказка.</strong> Слова задачи — <code>set(task.lower().split())</code>. Score карточки — <code>sum(1 for skill in card.skills if skill in words)</code>. Конверт — обычный словарь со <code>status</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Автообнаружение агентов и инструментов — готовыми стандартами (мульти-платформа):</p><ul><li><strong>A2A Protocol</strong> — открытый стандарт agent-to-agent; Google разработал и <strong>передал его Linux Foundation</strong> (TSC из AWS, Cisco, Google, IBM, Microsoft, Salesforce, SAP, ServiceNow). Agent Card по <code>/.well-known/agent-card.json</code>, объекты <code>Task</code> / <code>Message</code> / <code>Artifact</code>, транспорт JSON-RPC over HTTP + стриминг через SSE, enterprise-аутентификация и мульти-тенантность.</li><li><strong>MCP discovery</strong> — <code>tools/list</code> и server cards: клиент сам узнаёт, что умеет сервер (6.3).</li><li>Комбинация: <strong>MCP даёт агенту инструменты, A2A оркеструет агентов между собой</strong> — два слоя одной системы.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Схема A2A-взаимодействия → <a href="#f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-outputs-a2a-schema-md"><code>outputs/a2a-schema.md</code></a></p><p>Схема: карточки агентов твоего процесса, какие навыки, как находят друг друга, формат задачи. Дальше: как агенты делят общий контекст и не конфликтуют (8.3), когда вообще нужен фреймворк (8.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Жёстко прописывать адреса агентов вместо discovery.</strong> Смысл A2A — найти агента по карточке навыков, как в MCP <code>tools/list</code>. Хардкод ломает переносимость и связывает команды намертво.</li><li><strong>Путать A2A и MCP.</strong> MCP — агент↔инструменты, A2A — агент↔агент. Это разные слои: один даёт агенту руки, другой связывает агентов между собой.</li><li><strong>Возвращать сырой результат вместо конверта.</strong> Ответ идёт в стандартном виде (<code>Task</code>/<code>Artifact</code>, у нас — словарь со <code>status</code>), чтобы вызывающий одинаково обрабатывал успех, отказ и «нет агента».</li><li><strong>Не обрабатывать «нет подходящего агента».</strong> Если ни одна карточка не подходит, верни <code>no_agent</code>, а не падай. Делегирование может промахнуться — это нормальный исход.</li><li><strong>Навыки карточки одним словом или слишком общо.</strong> Скудные навыки → discovery промахивается. Описывай возможности так, чтобы по ним можно было точно выбрать агента (как <code>description</code> скилла в 4.1).</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="8.2"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://a2a-protocol.org/latest/" target="_blank" rel="noopener">A2A Protocol</a> — стандарт agent-to-agent (карточки, Task/Artifact).</li><li><a href="https://github.com/a2aproject/A2A" target="_blank" rel="noopener">a2aproject/A2A</a> — спецификация и реализации.</li><li><a href="https://modelcontextprotocol.io/specification/2025-11-25" target="_blank" rel="noopener">MCP — Specification</a> — discovery и server cards.</li><li><a href="https://developers.googleblog.com/en/a2a-a-new-era-of-agent-interoperability/" target="_blank" rel="noopener">Google — Announcing the Agent2Agent Protocol (A2A)</a> — первоисточник (апр. 2025; 50+ партнёров, ныне под Linux Foundation).</li><li><a href="https://a2a-protocol.org/latest/topics/a2a-and-mcp/" target="_blank" rel="noopener">A2A — A2A and MCP: Detailed Comparison</a> — вертикаль (agent↔tool, MCP) vs горизонталь (agent↔agent, A2A); аналогия автосервиса.</li><li><a href="https://a2a-protocol.org/latest/topics/agent-discovery/" target="_blank" rel="noopener">A2A — Agent Discovery (Agent Card)</a> — <code>/.well-known/agent-card.json</code>: автообнаружение агентов и их навыков.</li><li><a href="https://arxiv.org/abs/2505.02279" target="_blank" rel="noopener">Ehtesham et al., 2025 — A Survey of Agent Interoperability Protocols</a> — карта ландшафта: MCP / ACP / A2A / ANP и когда что.</li><li><a href="https://developers.redhat.com/articles/2025/08/19/how-enhance-agent2agent-security" target="_blank" rel="noopener">Red Hat — How to enhance A2A security</a> — TLS 1.3, аутентификация Agent Card, out-of-band креды.</li><li><a href="https://codelabs.developers.google.com/intro-a2a-purchasing-concierge" target="_blank" rel="noopener">Google Codelab — Getting Started with A2A</a> — hands-on: purchasing concierge + remote seller.</li><li><a href="https://medium.com/@anil.jain.baba/agentic-mcp-and-a2a-architecture-a-comprehensive-guide-0ddf4359e152" target="_blank" rel="noopener">Anil Jain — Agentic MCP and A2A Architecture (Medium)</a> — комплексный разбор связки.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-code-test-a2a-py" open data-test="1"><summary><span class="fname">code/test_a2a.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from a2a import AgentCard, find_agent, send_task, route_and_run
-
-CARDS = [
-    AgentCard("sql-agent", ["sql", "база", "запрос"], lambda t: "SELECT ..."),
-    AgentCard("doc-agent", ["документ", "поиск", "rag"], lambda t: "3 документа"),
-]
-
-
-def test_find_agent_matches_by_skill():
-    assert find_agent("сделай sql запрос", CARDS).name == "sql-agent"
-    assert find_agent("поиск по документам", CARDS).name == "doc-agent"
+from a2a import (
+    A2AContractError,
+    AgentCard,
+    AgentInterface,
+    AgentSkill,
+    CapabilityRequirement,
+    TaskSpec,
+    accept_task_response,
+    evaluate_card,
+    make_send_message,
+    select_agent,
+)
 
 
-def test_find_agent_no_match_returns_none():
-    assert find_agent("нарисуй картинку", CARDS) is None
+SKILL = AgentSkill(
+    "evidence-research",
+    "Собирает факты со ссылками",
+    ("application/json",),
+    ("application/json",),
+)
+CARD = AgentCard(
+    "research.example",
+    "Удалённый исследователь",
+    (SKILL,),
+    (AgentInterface("https://agents.example/a2a", "HTTP+JSON", "1.0"),),
+    ("oauth2",),
+)
+REQUIREMENT = CapabilityRequirement(
+    "evidence-research",
+    "application/json",
+    "application/json",
+    "HTTP+JSON",
+    "1.0",
+    ("oauth2",),
+    ("research.example",),
+)
+TASK = TaskSpec(
+    "research-risks",
+    "researcher",
+    "Найти подтверждённый риск",
+    "Вернуть хотя бы один риск со ссылкой",
+    input={"topic": "рынок"},
+    required_output_keys=("risks",),
+    allowed_tools=("web-search",),
+    max_steps=4,
+)
 
 
-def test_send_task_envelope():
-    env = send_task("sql запрос", CARDS[0])
-    assert env["status"] == "done"
-    assert env["agent"] == "sql-agent"
-    assert env["result"] == "SELECT ..."
+def completed_response(
+    *,
+    client_task_id="research-risks",
+    output=None,
+    evidence=None,
+):
+    return {
+        "task": {
+            "id": "remote-77",
+            "status": {"state": "TASK_STATE_COMPLETED"},
+            "artifacts": [
+                {
+                    "artifactId": "report-1",
+                    "parts": [
+                        {
+                            "data": {
+                                "clientTaskId": client_task_id,
+                                "output": output if output is not None else {"risks": ["r1"]},
+                                "evidence": evidence if evidence is not None else ["source:1"],
+                            }
+                        }
+                    ],
+                }
+            ],
+        }
+    }
 
 
-def test_send_task_no_agent():
-    env = send_task("задача", None)
-    assert env["status"] == "no_agent"
-    assert env["result"] is None
+def test_evaluate_card_accepts_every_required_dimension():
+    report = evaluate_card(REQUIREMENT, CARD)
+
+    assert report.accepted is True
+    assert report.interface.url == "https://agents.example/a2a"
+    assert report.security_scheme == "oauth2"
 
 
-def test_route_and_run_end_to_end():
-    assert route_and_run("поиск документ", CARDS)["agent"] == "doc-agent"
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-code-a2a-py"><summary><span class="fname">code/a2a.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""A2A и MCP Server Cards — Build It для урока 8.2.
+def test_evaluate_card_explains_mode_and_version_mismatches():
+    requirement = replace(
+        REQUIREMENT,
+        output_mode="text/csv",
+        protocol_version="9.9",
+    )
 
-Без зависимостей. Агенты находят друг друга по «карточкам» (что умеет агент) и
-передают задачи в стандартном конверте — суть A2A (agent-to-agent) и discovery
-через server/agent cards. Здесь матч по навыкам наивный (ключевые слова);
-в проде — семантический и по структурированным capability-картам.
+    report = evaluate_card(requirement, CARD)
+
+    assert report.accepted is False
+    assert "unsupported output mode 'text/csv'" in report.reasons
+    assert any("binding/version" in reason for reason in report.reasons)
+
+
+def test_evaluate_card_rejects_untrusted_or_insecure_agent():
+    insecure = replace(
+        CARD,
+        supported_interfaces=(
+            AgentInterface("http://agents.example/a2a", "HTTP+JSON", "1.0"),
+        ),
+    )
+    requirement = replace(REQUIREMENT, trusted_agent_names=("another.example",))
+
+    report = evaluate_card(requirement, insecure)
+
+    assert report.accepted is False
+    assert any("trust policy" in reason for reason in report.reasons)
+    assert "remote A2A endpoint must use HTTPS" in report.reasons
+
+
+def test_select_agent_uses_caller_order_and_skips_incompatible_card():
+    wrong = replace(CARD, name="wrong.example", skills=())
+
+    selected = select_agent(REQUIREMENT, [wrong, CARD])
+
+    assert selected.card.name == "research.example"
+    assert selected.interface.protocol_binding == "HTTP+JSON"
+
+
+def test_select_agent_reports_why_nobody_is_compatible():
+    with pytest.raises(A2AContractError, match="missing skill"):
+        select_agent(REQUIREMENT, [replace(CARD, skills=())])
+
+
+def test_make_send_message_maps_local_contract_without_credentials():
+    selected = select_agent(REQUIREMENT, [CARD])
+
+    request = make_send_message(TASK, selected, message_id="msg-001")
+    payload = request["message"]["parts"][0]["data"]
+
+    assert request["message"]["role"] == "ROLE_USER"
+    assert request["message"]["messageId"] == "msg-001"
+    assert payload["clientTaskId"] == TASK.task_id
+    assert payload["logicalOwner"] == TASK.owner
+    assert payload["requiredOutputKeys"] == ["risks"]
+    assert payload["maxSteps"] == 4
+    assert "oauth" not in str(request).lower()
+    assert "token" not in str(request).lower()
+
+
+def test_make_send_message_rejects_nested_secret_field():
+    selected = select_agent(REQUIREMENT, [CARD])
+    unsafe = replace(TASK, input={"topic": "рынок", "auth": {"api-token": "value"}})
+
+    with pytest.raises(A2AContractError, match="secret-like"):
+        make_send_message(unsafe, selected, message_id="msg-001")
+
+
+def test_accept_completed_task_maps_artifact_to_local_result():
+    selected = select_agent(REQUIREMENT, [CARD])
+
+    result = accept_task_response(TASK, selected, completed_response())
+
+    assert result.status == "completed"
+    assert result.task_id == TASK.task_id
+    assert result.owner == TASK.owner
+    assert result.remote_agent == "research.example"
+    assert result.remote_task_id == "remote-77"
+    assert result.output == {"risks": ["r1"]}
+    assert result.evidence == ("source:1",)
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [
+        (
+            {
+                "task": {
+                    "id": "remote-77",
+                    "status": {"state": "TASK_STATE_COMPLETED"},
+                    "artifacts": [],
+                }
+            },
+            "no Artifact",
+        ),
+        (completed_response(client_task_id="another-task"), "matching clientTaskId"),
+        (completed_response(output={"summary": "missing risks"}), "required output keys"),
+        (completed_response(evidence=[]), "non-empty evidence"),
+    ],
+)
+def test_accept_completed_task_rejects_broken_result_contract(response, error):
+    selected = select_agent(REQUIREMENT, [CARD])
+
+    with pytest.raises(A2AContractError, match=error):
+        accept_task_response(TASK, selected, response)
+
+
+def test_input_required_is_blocked_not_failed():
+    selected = select_agent(REQUIREMENT, [CARD])
+    response = {
+        "task": {
+            "id": "remote-77",
+            "status": {
+                "state": "TASK_STATE_INPUT_REQUIRED",
+                "message": {
+                    "role": "ROLE_AGENT",
+                    "parts": [{"text": "Уточни период исследования"}],
+                },
+            },
+        }
+    }
+
+    result = accept_task_response(TASK, selected, response)
+
+    assert result.status == "blocked"
+    assert result.error == "Уточни период исследования"
+
+
+def test_failed_remote_task_becomes_failed_local_result():
+    selected = select_agent(REQUIREMENT, [CARD])
+    response = {
+        "task": {
+            "id": "remote-77",
+            "status": {"state": "TASK_STATE_REJECTED"},
+        }
+    }
+
+    result = accept_task_response(TASK, selected, response)
+
+    assert result.status == "failed"
+    assert result.error == "TASK_STATE_REJECTED"
+
+
+def test_nonterminal_or_direct_message_cannot_be_accepted_as_task_result():
+    selected = select_agent(REQUIREMENT, [CARD])
+
+    with pytest.raises(A2AContractError, match="not terminal"):
+        accept_task_response(
+            TASK,
+            selected,
+            {"task": {"id": "remote-77", "status": {"state": "TASK_STATE_WORKING"}}},
+        )
+    with pytest.raises(A2AContractError, match="tracked Task"):
+        accept_task_response(
+            TASK,
+            selected,
+            {"message": {"role": "ROLE_AGENT", "parts": [{"text": "готово"}]}},
+        )
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-code-a2a-py"><summary><span class="fname">code/a2a.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Минимальный офлайн-адаптер A2A-контракта для урока 8.2.
+
+Это не сетевой сервер и не полная реализация спецификации A2A. Код делает три
+проверяемых шага на границе оркестратора: проверяет совместимость Agent Card,
+собирает протокольно похожее Message и принимает Task/Artifact обратно в локальный
+TaskResult из модели урока 8.1.
 """
+
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Any, Mapping, Sequence
+from urllib.parse import urlparse
 
 
-@dataclass
+class A2AContractError(ValueError):
+    """Удалённому агенту нельзя безопасно отдать задачу или принять его ответ."""
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """Самодостаточная копия нужной части контракта задачи из урока 8.1."""
+
+    task_id: str
+    owner: str
+    goal: str
+    success_criterion: str
+    input: Mapping[str, Any] = field(default_factory=dict)
+    required_output_keys: tuple[str, ...] = ()
+    allowed_tools: tuple[str, ...] = ()
+    max_steps: int | None = None
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """Локальный результат с аудиторской привязкой к удалённому исполнителю."""
+
+    task_id: str
+    owner: str
+    status: str
+    output: Mapping[str, Any] = field(default_factory=dict)
+    evidence: tuple[str, ...] = ()
+    error: str | None = None
+    remote_agent: str | None = None
+    remote_task_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentSkill:
+    """Одна заявленная способность и поддерживаемые форматы её данных."""
+
+    skill_id: str
+    description: str
+    input_modes: tuple[str, ...]
+    output_modes: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class AgentInterface:
+    """Адрес и вариант протокола, по которому клиент умеет вызвать агента."""
+
+    url: str
+    protocol_binding: str
+    protocol_version: str
+
+
+@dataclass(frozen=True)
 class AgentCard:
-    """Карточка агента: имя + навыки (что умеет) + обработчик."""
+    """Учебное подмножество публичной Agent Card A2A."""
+
     name: str
-    skills: list = field(default_factory=list)
-    handler: Callable = None
+    description: str
+    skills: tuple[AgentSkill, ...]
+    supported_interfaces: tuple[AgentInterface, ...]
+    security_schemes: tuple[str, ...]
 
 
-def find_agent(task, cards):
-    """Выбрать агента, чьи навыки лучше всего покрывают слова задачи (discovery)."""
-    words = set(task.lower().split())
-    best, best_score = None, 0
+@dataclass(frozen=True)
+class CapabilityRequirement:
+    """Что локальному оркестратору действительно нужно от удалённого агента."""
+
+    skill_id: str
+    input_mode: str
+    output_mode: str
+    protocol_binding: str
+    protocol_version: str
+    accepted_security_schemes: tuple[str, ...]
+    trusted_agent_names: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CompatibilityReport:
+    """Объяснимое решение о карточке, а не неявный score по словам."""
+
+    accepted: bool
+    reasons: tuple[str, ...]
+    interface: AgentInterface | None = None
+    security_scheme: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentSelection:
+    """Проверенная карточка и конкретный совместимый интерфейс для отправки."""
+
+    card: AgentCard
+    interface: AgentInterface
+    security_scheme: str
+
+
+def evaluate_card(
+    requirement: CapabilityRequirement,
+    card: AgentCard,
+) -&gt; CompatibilityReport:
+    """Проверить capability, форматы, binding/version, HTTPS, auth и trust policy."""
+
+    reasons: list[str] = []
+
+    if card.name not in requirement.trusted_agent_names:
+        reasons.append(f"agent {card.name!r} is outside the trust policy")
+
+    skill = next(
+        (candidate for candidate in card.skills if candidate.skill_id == requirement.skill_id),
+        None,
+    )
+    if skill is None:
+        reasons.append(f"missing skill {requirement.skill_id!r}")
+    else:
+        if requirement.input_mode not in skill.input_modes:
+            reasons.append(f"unsupported input mode {requirement.input_mode!r}")
+        if requirement.output_mode not in skill.output_modes:
+            reasons.append(f"unsupported output mode {requirement.output_mode!r}")
+
+    interface = next(
+        (
+            candidate
+            for candidate in card.supported_interfaces
+            if candidate.protocol_binding == requirement.protocol_binding
+            and candidate.protocol_version == requirement.protocol_version
+        ),
+        None,
+    )
+    if interface is None:
+        reasons.append(
+            "no compatible protocol binding/version "
+            f"{requirement.protocol_binding!r}/{requirement.protocol_version!r}"
+        )
+    elif urlparse(interface.url).scheme.lower() != "https":
+        reasons.append("remote A2A endpoint must use HTTPS")
+
+    security_scheme = next(
+        (
+            scheme
+            for scheme in requirement.accepted_security_schemes
+            if scheme in card.security_schemes
+        ),
+        None,
+    )
+    if security_scheme is None:
+        reasons.append("no mutually accepted security scheme")
+
+    return CompatibilityReport(
+        accepted=not reasons,
+        reasons=tuple(reasons),
+        interface=interface if not reasons else None,
+        security_scheme=security_scheme if not reasons else None,
+    )
+
+
+def select_agent(
+    requirement: CapabilityRequirement,
+    cards: Sequence[AgentCard],
+) -&gt; AgentSelection:
+    """Взять первую совместимую карточку из уже ранжированного клиентом списка.
+
+    A2A задаёт форму Agent Card, но не универсальный алгоритм ранжирования агентов.
+    Поэтому порядок ``cards`` здесь — явная политика вызывающего приложения/реестра.
+    """
+
+    rejected: list[str] = []
     for card in cards:
-        score = sum(1 for skill in card.skills if skill in words)
-        if score &gt; best_score:
-            best, best_score = card, score
-    return best
+        report = evaluate_card(requirement, card)
+        if report.accepted:
+            assert report.interface is not None
+            assert report.security_scheme is not None
+            return AgentSelection(card, report.interface, report.security_scheme)
+        rejected.append(f"{card.name}: {', '.join(report.reasons)}")
+
+    details = "; ".join(rejected) if rejected else "no Agent Cards supplied"
+    raise A2AContractError(f"no compatible remote agent: {details}")
 
 
-def send_task(task, card):
-    """A2A: передать задачу агенту, вернуть конверт результата."""
-    if card is None:
-        return {"status": "no_agent", "task": task, "result": None}
-    return {"status": "done", "agent": card.name, "task": task,
-            "result": card.handler(task)}
+_SECRET_MARKERS = ("secret", "token", "password", "api_key", "apikey")
 
 
-def route_and_run(task, cards):
-    """Найти подходящего агента по карточкам и выполнить задачу."""
-    return send_task(task, find_agent(task, cards))
+def _contains_secret_key(value: Any) -&gt; bool:
+    if isinstance(value, Mapping):
+        for key, nested in value.items():
+            normalized = str(key).lower().replace("-", "_")
+            if any(marker in normalized for marker in _SECRET_MARKERS):
+                return True
+            if _contains_secret_key(nested):
+                return True
+    elif isinstance(value, (list, tuple)):
+        return any(_contains_secret_key(item) for item in value)
+    return False
+
+
+def make_send_message(
+    task: TaskSpec,
+    selection: AgentSelection,
+    *,
+    message_id: str,
+) -&gt; dict[str, Any]:
+    """Преобразовать локальный TaskSpec в JSON-shaped A2A SendMessage request.
+
+    Credentials намеренно отсутствуют: Agent Card объявляет схему, а реальные токены
+    передаются транспортом после отдельного процесса аутентификации.
+    """
+
+    if not task.task_id or not task.owner or not task.goal or not task.success_criterion:
+        raise A2AContractError("TaskSpec identifiers, goal and criterion must be non-empty")
+    if not message_id:
+        raise A2AContractError("message_id must be non-empty")
+    if _contains_secret_key(task.input):
+        raise A2AContractError("task input contains a secret-like field")
+
+    payload = {
+        "clientTaskId": task.task_id,
+        "logicalOwner": task.owner,
+        "goal": task.goal,
+        "successCriterion": task.success_criterion,
+        "input": dict(task.input),
+        "requiredOutputKeys": list(task.required_output_keys),
+        "allowedTools": list(task.allowed_tools),
+        "maxSteps": task.max_steps,
+    }
+    return {
+        "message": {
+            "role": "ROLE_USER",
+            "messageId": message_id,
+            "parts": [{"data": payload}],
+        },
+        "metadata": {
+            "selectedAgent": selection.card.name,
+            "protocolBinding": selection.interface.protocol_binding,
+        },
+    }
+
+
+def _status_text(status: Mapping[str, Any]) -&gt; str | None:
+    message = status.get("message")
+    if not isinstance(message, Mapping):
+        return None
+    parts = message.get("parts", ())
+    texts = [part.get("text") for part in parts if isinstance(part, Mapping)]
+    joined = " ".join(text for text in texts if isinstance(text, str) and text)
+    return joined or None
+
+
+def _result_payload(task_object: Mapping[str, Any], client_task_id: str) -&gt; Mapping[str, Any]:
+    artifacts = task_object.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts:
+        raise A2AContractError("completed remote task has no Artifact")
+
+    candidates: list[Mapping[str, Any]] = []
+    for artifact in artifacts:
+        if not isinstance(artifact, Mapping):
+            continue
+        parts = artifact.get("parts", ())
+        for part in parts if isinstance(parts, list) else ():
+            if isinstance(part, Mapping) and isinstance(part.get("data"), Mapping):
+                candidates.append(part["data"])
+
+    matching = [item for item in candidates if item.get("clientTaskId") == client_task_id]
+    if not matching:
+        raise A2AContractError("Artifact is missing the matching clientTaskId")
+    return matching[0]
+
+
+def accept_task_response(
+    task: TaskSpec,
+    selection: AgentSelection,
+    response: Mapping[str, Any],
+) -&gt; TaskResult:
+    """Принять Task/Artifact и преобразовать его в проверяемый локальный TaskResult."""
+
+    task_object = response.get("task")
+    if not isinstance(task_object, Mapping):
+        raise A2AContractError(
+            "this workflow requires a tracked Task; a direct Message is not enough"
+        )
+    remote_task_id = task_object.get("id")
+    status = task_object.get("status")
+    if not isinstance(remote_task_id, str) or not remote_task_id:
+        raise A2AContractError("remote Task has no stable id")
+    if not isinstance(status, Mapping) or not isinstance(status.get("state"), str):
+        raise A2AContractError("remote Task has no valid status.state")
+
+    state = status["state"]
+    common = {
+        "task_id": task.task_id,
+        "owner": task.owner,
+        "remote_agent": selection.card.name,
+        "remote_task_id": remote_task_id,
+    }
+
+    if state == "TASK_STATE_COMPLETED":
+        payload = _result_payload(task_object, task.task_id)
+        output = payload.get("output")
+        evidence = payload.get("evidence")
+        if not isinstance(output, Mapping):
+            raise A2AContractError("Artifact output must be an object")
+        missing = set(task.required_output_keys) - set(output)
+        if missing:
+            raise A2AContractError(f"Artifact misses required output keys: {sorted(missing)}")
+        if not isinstance(evidence, list) or not evidence or not all(
+            isinstance(item, str) and item for item in evidence
+        ):
+            raise A2AContractError("completed result must contain non-empty evidence")
+        return TaskResult(
+            status="completed",
+            output=dict(output),
+            evidence=tuple(evidence),
+            **common,
+        )
+
+    detail = _status_text(status) or state
+    if state in {"TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED"}:
+        return TaskResult(status="blocked", error=detail, **common)
+    if state in {
+        "TASK_STATE_FAILED",
+        "TASK_STATE_CANCELED",
+        "TASK_STATE_REJECTED",
+    }:
+        return TaskResult(status="failed", error=detail, **common)
+    raise A2AContractError(f"remote Task is not terminal or interrupted: {state}")
 
 
 if __name__ == "__main__":
-    cards = [
-        AgentCard("sql-agent", ["sql", "база", "запрос"], lambda t: "SELECT ..."),
-        AgentCard("doc-agent", ["документ", "поиск", "rag"], lambda t: "найдено 3 документа"),
-    ]
-    print(route_and_run("сделай sql запрос", cards))
-    print(route_and_run("поиск по документам", cards))
-    print(route_and_run("нарисуй картинку", cards))      # нет агента
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-outputs-a2a-schema-md" open><summary><span class="fname">outputs/a2a-schema.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: схема A2A-взаимодействия
+    skill = AgentSkill(
+        "evidence-research",
+        "Собирает факты со ссылками",
+        ("application/json",),
+        ("application/json",),
+    )
+    card = AgentCard(
+        "research.example",
+        "Удалённый исследователь",
+        (skill,),
+        (AgentInterface("https://agents.example/a2a", "HTTP+JSON", "1.0"),),
+        ("oauth2",),
+    )
+    requirement = CapabilityRequirement(
+        "evidence-research",
+        "application/json",
+        "application/json",
+        "HTTP+JSON",
+        "1.0",
+        ("oauth2",),
+        ("research.example",),
+    )
+    task = TaskSpec(
+        "research-risks",
+        "researcher",
+        "Найти подтверждённый риск",
+        "Вернуть хотя бы один риск со ссылкой",
+        input={"topic": "рынок"},
+        required_output_keys=("risks",),
+    )
 
-Как агенты находят друг друга и передают задачи. Код — [`code/a2a.py`](../code/a2a.py).
+    selected = select_agent(requirement, [card])
+    request = make_send_message(task, selected, message_id="msg-001")
+    response = {
+        "task": {
+            "id": "remote-77",
+            "status": {"state": "TASK_STATE_COMPLETED"},
+            "artifacts": [
+                {
+                    "artifactId": "report-1",
+                    "parts": [
+                        {
+                            "data": {
+                                "clientTaskId": "research-risks",
+                                "output": {"risks": ["спрос снизился"]},
+                                "evidence": ["https://example.org/source"],
+                            }
+                        }
+                    ],
+                }
+            ],
+        }
+    }
+    result = accept_task_response(task, selected, response)
+    print("endpoint:", selected.interface.url)
+    print("message:", request["message"])
+    print("result:", result)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-02-a2a-and-server-cards-outputs-a2a-schema-md" open><summary><span class="fname">outputs/a2a-schema.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Спецификация удалённого A2A-handoff
 
-## Agent Card (карточка возможностей)
+Заполни шаблон для одной роли из `Handoff в урок 8.2` своего артефакта 8.1. Не вставляй
+реальные credentials, чувствительные payloads или внутренние рассуждения агентов.
+Спецификация должна позволить другому инженеру воспроизвести решение: кого можно вызвать,
+что именно передать и какой ответ разрешено вернуть в `fan-in`.
+
+## 1. Граница handoff
+
+**Рабочий или учебный сценарий:**
+
+**Почему исполнителя можно вынести за процессную/командную границу:**
+
+**Что остаётся локальной ответственностью оркестратора:**
+
+- выбор и trust policy;
+- минимизация передаваемого контекста;
+- проверка result contract;
+- обработка отказа и зависимых задач;
+- ...
+
+**Что остаётся непрозрачным внутри удалённого агента:**
+
+- модель и внутренний workflow;
+- скрытые рассуждения;
+- локальные инструменты агента;
+- ...
+
+## 2. Опора из `TaskSpec` урока 8.1
+
+| Поле | Значение |
+|---|---|
+| Локальный `task_id` | |
+| Логический `owner` | |
+| `goal` | |
+| `success_criterion` | |
+| минимальный `input` | |
+| `required_output_keys` | |
+| `allowed_tools` / ограничения | |
+| `max_steps` / budget | |
+| требуемое evidence | |
+
+**Что из доступного контекста намеренно не пересекает границу и почему:**
+
+## 3. Capability requirement
+
+Сформулируй требования до просмотра конкретных продуктов. Иначе легко подогнать задачу
+под красивую найденную карточку.
+
+| Измерение | Требование | Почему обязательно |
+|---|---|---|
+| `skill_id` | | |
+| input mode | | |
+| output mode | | |
+| protocol binding | | |
+| protocol version | | |
+| допустимые security schemes | | |
+| доверенные агенты/издатели/реестры | | |
+| обязательный HTTPS | да | защита транспортной границы |
+
+**Какие требования желательны, но не блокируют handoff:**
+
+## 4. Кандидаты и решение о совместимости
+
+Опиши минимум три карточки: одну совместимую и две правдоподобно неподходящие. Хотя бы
+один отказ должен произойти не из-за отсутствующего skill, а из-за формата, интерфейса,
+security или trust.
+
+| Agent Card | Skill | Input/output modes | Binding/version/HTTPS | Security | Trust | Решение и точная причина |
+|---|---|---|---|---|---|---|
+| Кандидат A | | | | | | принять / отклонить, потому что ... |
+| Кандидат B | | | | | | принять / отклонить, потому что ... |
+| Кандидат C | | | | | | принять / отклонить, потому что ... |
+
+**Откуда получены карточки:** well-known URL / внутренний реестр / явная конфигурация
+
+**Кто и как ранжировал кандидатов до `select_agent`:**
+
+**Почему это политика клиента/реестра, а не гарантия A2A:**
+
+## 5. Выбранная Agent Card
+
+Покажи только поля, нужные для решения. Значения могут быть учебными; секретов здесь быть
+не должно.
 
 ```json
 {
-  "name": "sql-agent",
-  "description": "Отвечает на вопросы к БД через NL→SQL",
-  "skills": ["sql", "база", "запрос", "метрика"],
-  "endpoint": "https://.../a2a",
-  "auth": "oauth2"
+  "name": "...",
+  "description": "...",
+  "skills": [{
+    "id": "...",
+    "description": "...",
+    "inputModes": ["..."],
+    "outputModes": ["..."]
+  }],
+  "supportedInterfaces": [{
+    "url": "https://...",
+    "protocolBinding": "...",
+    "protocolVersion": "..."
+  }],
+  "securitySchemes": {
+    "scheme-name": {"type": "описание схемы, не credential"}
+  }
 }
 ```
 
-## Поток A2A
+**Чем подтверждён владелец/источник карточки:**
 
+**Где и кем получается credential:**
+
+**Почему credential не попадает в карточку или содержательный payload:**
+
+## 6. Отображение `TaskSpec → Message`
+
+| Локальное поле | Куда отображается | Что передаётся | Что исключено/сокращено |
+|---|---|---|---|
+| `task_id` | `data.clientTaskId` | | |
+| `owner` | `data.logicalOwner` | | |
+| `goal` | `data.goal` | | |
+| `success_criterion` | `data.successCriterion` | | |
+| `input` | `data.input` | | |
+| `required_output_keys` | `data.requiredOutputKeys` | | |
+| ограничения | доменные поля data | | |
+
+```json
+{
+  "message": {
+    "role": "ROLE_USER",
+    "messageId": "...",
+    "parts": [{"data": {}}]
+  }
+}
 ```
-1. discovery   client читает Agent Card (well-known URL) → знает навыки и endpoint
-2. task        client → {task_id, message} выбранному агенту
-3. work        агент выполняет (может стримить статус через SSE)
-4. artifact    агент → результат (текст/файл/структура) в конверте
-```
 
-## Конверт задачи/результата
+**Почему этого входа достаточно удалённому агенту:**
 
-```python
-from a2a import AgentCard, route_and_run
-cards = [AgentCard("sql-agent", ["sql","запрос"], handler), ...]
-env = route_and_run("сделай sql запрос по продажам", cards)
-# env: {status, agent, task, result}
-```
+**Какие данные нельзя отправлять выбранному агенту даже при технической совместимости:**
 
-## A2A vs MCP
+## 7. Отображение `Task/Artifact → TaskResult`
 
-| | MCP | A2A |
+| Проверка ответа | Критерий приёмки | Действие при нарушении |
 |---|---|---|
-| Соединяет | агент ↔ инструменты/данные | агент ↔ агент |
-| Discovery | `tools/list`, server card | Agent Card (well-known URL) |
-| Транспорт | JSON-RPC (STDIO/HTTP) | JSON-RPC/HTTP + SSE |
+| remote `Task.id` | непустой, сохраняется для аудита | |
+| `status.state` | terminal или interrupted state | |
+| локальная корреляция | `clientTaskId` совпадает с `TaskSpec.task_id` | |
+| Artifact | присутствует у `COMPLETED` | |
+| output schema | есть все `required_output_keys` | |
+| evidence | непустое и проверяемое | |
+| owner | локальный owner сохраняется, remote agent записан отдельно | |
 
-## Правила
+### Политика состояний
 
-- **Карточка — честная**: навыки и ограничения, по ним идёт discovery.
-- **Стандартный конверт** (Task/Message/Artifact) — не самописные форматы.
-- **Auth и аудит** на границе агентов (урок 6.5): не доверяй чужому агенту слепо.
-- MCP + A2A вместе: инструменты каждому агенту (MCP) + оркестрация агентов (A2A).
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| A2A state | Локальный status / действие | Что видит зависимая ветвь |
+|---|---|---|
+| `TASK_STATE_COMPLETED` + валидный Artifact | | |
+| `TASK_STATE_COMPLETED` + сломанный Artifact | | |
+| `TASK_STATE_INPUT_REQUIRED` | | |
+| `TASK_STATE_AUTH_REQUIRED` | | |
+| `TASK_STATE_FAILED` / `CANCELED` / `REJECTED` | | |
+| `TASK_STATE_SUBMITTED` / `WORKING` | | |
+
+## 8. Два доказательных прогона
+
+### Успешный handoff
+
+- выбранная карточка и почему она совместима:
+- локальный `task_id` / `messageId` / remote `Task.id`:
+- terminal state:
+- полученные output keys:
+- evidence:
+- чем доказано, что результат можно отдать в `fan-in`:
+
+Приложи обезличенный JSON или вывод офлайн-демо.
+
+### Контролируемый неуспех
+
+Выбери один случай: несовместимая карточка, `INPUT_REQUIRED`, чужой correlation ID,
+`COMPLETED` без Artifact или отсутствующее обязательное поле.
+
+- внесённая ошибка:
+- где она обнаружена:
+- локальный status или исключение:
+- почему результат не попал в `fan-in`:
+- что увидел оператор/пользователь:
+- продолжить / выбрать другого агента / перепланировать / остановить — и почему:
+
+## 9. Handoff в урок 8.3
+
+В 8.3 несколько исполнителей будут работать с общим состоянием. Определи, что из
+принятого результата станет общей записью, а что останется только аудиторским следом.
+
+| Данные после A2A | Общий контекст 8.3 / audit-only / не сохранять | Владелец записи | Правило конфликта |
+|---|---|---|---|
+| output | | | |
+| evidence | | | |
+| remote agent identity | | | |
+| remote `Task.id` | | | |
+| status/error | | | |
+
+**Какой ключ shared context может создать конфликт с результатом другого агента:**
+
+**Кто должен разрешить этот конфликт:**
+
+## Рубрика приёмки
+
+- [ ] Capability requirement сформулирован до выбора конкретного агента и связан с одним `TaskSpec` из 8.1.
+- [ ] Совместимость проверена по skill, обоим modes, binding/version, HTTPS, security и trust, а не по одному описанию.
+- [ ] Есть минимум две содержательные причины отказа; хотя бы одна не сводится к отсутствующему skill.
+- [ ] Ранжирование кандидатов явно названо политикой клиента или реестра, а не функцией стандарта A2A.
+- [ ] Message передаёт ограниченный контракт; в карточке и payload нет credentials, чувствительных данных и скрытых рассуждений.
+- [ ] Локальный `task_id`, `messageId` и remote `Task.id` не смешаны и позволяют восстановить аудит.
+- [ ] `COMPLETED` принимается только с коррелированным Artifact, всеми output keys и evidence.
+- [ ] `INPUT_REQUIRED`/`AUTH_REQUIRED`, terminal failure и ещё работающий Task различаются.
+- [ ] Успешный и контролируемо неуспешный прогоны доказывают поведение, а не только описывают намерение.
+- [ ] Для 8.3 определено, что попадёт в общий контекст и где возможен конфликт.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> 15 тестов зелёные; для собственного сценария доказана совместимость одной карточки и объяснён отказ минимум двух; <code>COMPLETED</code> принимается только с корректным Artifact, а прерванное состояние не попадает в fan-in как успех.</p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/orchestrator-and-subagents/"><small>← 8.1</small>Оркестратор и субагенты</a><a href="../../lessons/coordination-and-context/" style="text-align:right"><small>8.3 →</small>Координация и контекст</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=16bb3333cb40"></script>
-  <script src="../../progress.js?v=16bb3333cb40"></script>
-  <script src="../../header.js?v=16bb3333cb40"></script>
-  <script src="../../app.js?v=16bb3333cb40"></script>
+  <script src="../../data.js?v=c7abe8e87e8c"></script>
+  <script src="../../progress.js?v=c7abe8e87e8c"></script>
+  <script src="../../header.js?v=c7abe8e87e8c"></script>
+  <script src="../../app.js?v=c7abe8e87e8c"></script>
 </body>
 </html>
