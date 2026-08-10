@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=c7abe8e87e8c">
+  <link rel="stylesheet" href="../../style.css?v=ca10c3a1b16c">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,7 +31,7 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.4 · Оркестрация: фреймворки vs no-code</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> аккаунт/инстанс инструмента (LangGraph/n8n/…). BUILD IT работает офлайн, без зависимостей и без сети.</p><p><strong>Это финал Фазы 8 — и развилка выбора.</strong> Свой оркестратор (8.1) понятен, но в проде берут готовое: код-фреймворк, no-code или gateway-платформу. Чтобы выбрать осознанно, а не «по хайпу», надо увидеть, что у всех внутри <strong>одно и то же</strong> — граф процесса.</p><blockquote><strong>MOTTO.</strong> Под капотом фреймворков и no-code — один и тот же граф: узлы, рёбра, состояние.</blockquote><h2>PROBLEM</h2><p>Перед тобой задача-процесс — несколько шагов с ветвлениями и, может, циклами. Вариантов реализации море: <strong>код-фреймворки</strong> (LangGraph, CrewAI, AutoGen), <strong>no-code/workflow</strong> (n8n), <strong>gateway-платформы</strong> (OpenClaw/Hermes из 4.5), или свой код. Легко взять не тот <strong>класс</strong> инструмента: затащить тяжёлый фреймворк туда, где хватило бы n8n, или наоборот — упереться в потолок no-code на сложной агентной логике.</p><p>Ключ к выбору — понять, что под капотом у всех <strong>граф</strong>: узлы-шаги, рёбра-переходы, общее состояние. Соберём этот движок сами (как мини-LangGraph) — и станет видно, что инструменты отличаются не сутью, а удобством и потолком.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Любой процесс — это <strong>блок-схема, ставшая исполняемой</strong>. Кружки (узлы) — шаги, стрелки (рёбра) — переходы между ними, в том числе развилки («если X — туда, иначе сюда») и циклы («повторяй, пока не готово»). По схеме течёт <strong>состояние</strong> — общие данные, которые каждый шаг читает и обновляет.</p><p>LangGraph, n8n-флоу и твой оркестратор из 8.1 — это всё один и тот же движок блок-схемы. Разница не в сути, а в обёртке: код-фреймворк даёт максимум контроля и циклы, no-code — визуальный редактор и готовые интеграции. Поняв граф, ты выбираешь инструмент под задачу, а не под моду.</p><h3>Как это работает</h3><pre><code>граф процесса = узлы (шаги) + рёбра (переходы, в т.ч. условные/циклы) + state
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.4 · Оркестрация: фреймворки vs no-code</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> аккаунт/инстанс инструмента (LangGraph/n8n/…). BUILD IT работает офлайн, без зависимостей и без сети.</p><p><strong>Это финал Фазы 8 — и развилка выбора.</strong> В 8.1 ты собрал граф зависимостей, в 8.2 перенёс одну роль через A2A, а в 8.3 задал task-slots, ограниченные context packets и conflict gate. Теперь нужно выбрать движок, который сможет сохранить эти гарантии: свой код, код-фреймворк, no-code или gateway-платформу.</p><blockquote><strong>MOTTO.</strong> Под капотом фреймворков и no-code — один и тот же граф: узлы, рёбра, состояние.</blockquote><h2>PROBLEM</h2><p>Перед тобой задача-процесс — несколько шагов с ветвлениями и, может, циклами. Вариантов реализации море: <strong>код-фреймворки</strong> (LangGraph, CrewAI, AutoGen), <strong>no-code/workflow</strong> (n8n), <strong>gateway-платформы</strong> (OpenClaw/Hermes из 4.5), или свой код. Легко взять не тот <strong>класс</strong> инструмента: затащить тяжёлый фреймворк туда, где хватило бы n8n, или наоборот — упереться в потолок no-code на сложной агентной логике.</p><p>Ключ к выбору — понять, что под капотом у всех <strong>граф</strong>: узлы-шаги, рёбра-переходы, общее состояние. Соберём этот движок сами (как мини-LangGraph) — и станет видно, что инструменты отличаются не сутью, а удобством и потолком.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Любой процесс — это <strong>блок-схема, ставшая исполняемой</strong>. Кружки (узлы) — шаги, стрелки (рёбра) — переходы между ними, в том числе развилки («если X — туда, иначе сюда») и циклы («повторяй, пока не готово»). По схеме течёт <strong>состояние</strong> — общие данные, которые каждый шаг читает и обновляет.</p><p>LangGraph, n8n-флоу и твой оркестратор из 8.1 — это всё один и тот же движок блок-схемы. Разница не в сути, а в обёртке: код-фреймворк даёт максимум контроля и циклы, no-code — визуальный редактор и готовые интеграции. Поняв граф, ты выбираешь инструмент под задачу, а не под моду.</p><h3>Как это работает</h3><pre><code>граф процесса = узлы (шаги) + рёбра (переходы, в т.ч. условные/циклы) + state
    └─ это и есть «движок» LangGraph, n8n-флоу, своего оркестратора
 
 выбор класса инструмента:
@@ -194,9 +194,9 @@ if __name__ == "__main__":
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=c7abe8e87e8c"></script>
-  <script src="../../progress.js?v=c7abe8e87e8c"></script>
-  <script src="../../header.js?v=c7abe8e87e8c"></script>
-  <script src="../../app.js?v=c7abe8e87e8c"></script>
+  <script src="../../data.js?v=ca10c3a1b16c"></script>
+  <script src="../../progress.js?v=ca10c3a1b16c"></script>
+  <script src="../../header.js?v=ca10c3a1b16c"></script>
+  <script src="../../app.js?v=ca10c3a1b16c"></script>
 </body>
 </html>

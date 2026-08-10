@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=c7abe8e87e8c">
+  <link rel="stylesheet" href="../../style.css?v=ca10c3a1b16c">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -896,10 +896,10 @@ security или trust.
 
 ## 9. Handoff в урок 8.3
 
-В 8.3 несколько исполнителей будут работать с общим состоянием. Определи, что из
-принятого результата станет общей записью, а что останется только аудиторским следом.
+В 8.3 принятый результат попадёт в управляемое состояние. Определи, что станет рабочей
+записью в task-slot, что останется только аудиторским следом, а что нельзя сохранять.
 
-| Данные после A2A | Общий контекст 8.3 / audit-only / не сохранять | Владелец записи | Правило конфликта |
+| Данные после A2A | Working task-slot / audit-only / не сохранять | Владелец записи | Правило публикации или конфликта |
 |---|---|---|---|
 | output | | | |
 | evidence | | | |
@@ -907,7 +907,7 @@ security или trust.
 | remote `Task.id` | | | |
 | status/error | | | |
 
-**Какой ключ shared context может создать конфликт с результатом другого агента:**
+**Какой устойчивый `task_id` станет task-slot и какая competing publication создаст конфликт:**
 
 **Кто должен разрешить этот конфликт:**
 
@@ -922,7 +922,7 @@ security или trust.
 - [ ] `COMPLETED` принимается только с коррелированным Artifact, всеми output keys и evidence.
 - [ ] `INPUT_REQUIRED`/`AUTH_REQUIRED`, terminal failure и ещё работающий Task различаются.
 - [ ] Успешный и контролируемо неуспешный прогоны доказывают поведение, а не только описывают намерение.
-- [ ] Для 8.3 определено, что попадёт в общий контекст и где возможен конфликт.
+- [ ] Для 8.3 разделены working state, audit-only данные и несохраняемое; определены task-slot, operation ID и владелец решения по конфликту.
 </code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> 15 тестов зелёные; для собственного сценария доказана совместимость одной карточки и объяснён отказ минимум двух; <code>COMPLETED</code> принимается только с корректным Artifact, а прерванное состояние не попадает в fan-in как успех.</p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/orchestrator-and-subagents/"><small>← 8.1</small>Оркестратор и субагенты</a><a href="../../lessons/coordination-and-context/" style="text-align:right"><small>8.3 →</small>Координация и контекст</a></div>
   </section>
@@ -930,9 +930,9 @@ security или trust.
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=c7abe8e87e8c"></script>
-  <script src="../../progress.js?v=c7abe8e87e8c"></script>
-  <script src="../../header.js?v=c7abe8e87e8c"></script>
-  <script src="../../app.js?v=c7abe8e87e8c"></script>
+  <script src="../../data.js?v=ca10c3a1b16c"></script>
+  <script src="../../progress.js?v=ca10c3a1b16c"></script>
+  <script src="../../header.js?v=ca10c3a1b16c"></script>
+  <script src="../../app.js?v=ca10c3a1b16c"></script>
 </body>
 </html>

@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>8.3 Координация и контекст — AI Native</title>
-  <meta name="description" content="Несколько агентов над одним состоянием — это про передачу контекста и предотвращение конфликтов.">
+  <meta name="description" content="Урок 8.3 курса AI Native: Координация и контекст. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/coordination-and-context/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="8.3 Координация и контекст — AI Native">
-  <meta property="og:description" content="Несколько агентов над одним состоянием — это про передачу контекста и предотвращение конфликтов.">
+  <meta property="og:description" content="Урок 8.3 курса AI Native: Координация и контекст. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/coordination-and-context/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=c7abe8e87e8c">
+  <link rel="stylesheet" href="../../style.css?v=ca10c3a1b16c">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,175 +31,900 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.3 · Координация и контекст</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Оркестратор раздал роли (8.1), а для удалённой роли проверил Agent Card и принял Artifact по контракту (8.2). Но несколько исполнителей работают над общим результатом — и тут начинаются конфликты.</strong> У одиночного агента такой проблемы нет; у команды — есть. Этот урок про общее состояние и предотвращение конфликтов.</p><blockquote><strong>MOTTO.</strong> Несколько агентов над одним состоянием — это про передачу контекста и предотвращение конфликтов.</blockquote><h2>PROBLEM</h2><p>Когда несколько субагентов пишут в общий результат, появляются две беды, которых нет у одиночки:</p><ul><li><strong>конфликты</strong> — двое записали один и тот же ключ по-разному (<code>researcher</code> положил факты, <code>rogue</code>-агент их перезаписал своими);</li><li><strong>потеря контекста</strong> — агент не видит, что уже сделал другой, и дублирует или противоречит.</li></ul><p>Без координации мульти-агентный процесс выдаёт несогласованный результат: каждый работал «правильно», а вместе вышел разнобой. Нужно общее состояние, видимое всем, и правило, которое <strong>замечает</strong> конфликтную запись. Соберём такой общий контекст.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это <strong>общая доска (blackboard)</strong>, на которой работает команда. Каждый пишет на доску свой результат и читает, что написали другие, — поэтому <code>writer</code> видит факты <code>researcher</code> и строит на них. Но если двое пишут в одну клетку разное, доску надо не молча затирать, а <strong>зафиксировать спор</strong>: кто, что, поверх чего. Тогда ведущий (lead) увидит конфликт и разрешит его, а не отдаст наружу случайную из двух версий.</p><p>Anthropic в своём мульти-агентном ресёрче сводит результаты субагентов именно через <strong>общее хранилище</strong> (краткие выжимки), а не пересылкой длинных чат-ответов, и реконсилирует их у lead-агента.</p><h3>Как это работает</h3><pre><code>        SharedContext (blackboard)
-   agent1 ─ write(facts, ...) ┐
-   agent2 ─ read(facts) ──────┤  состояние видно всем
-   agent3 ─ write(facts, ...) ┘  ← конфликт, если ДРУГОЙ агент пишет ДРУГОЕ значение</code></pre><ul><li><code>write(key, value, agent)</code> — записать в общее состояние с автором; если ключ уже занят <strong>другим</strong> агентом и значение <strong>другое</strong> → зафиксировать запись в <code>conflicts</code> (но всё равно записать — детекция, не блокировка).</li><li><code>read(key)</code> — прочитать общее состояние (так контекст передаётся между агентами).</li><li><code>run_process(steps)</code> — прогнать агентов <code>[(name, fn)]</code> над одним контекстом.</li></ul><p>Важно, что считать конфликтом: <strong>тот же агент</strong> переписывает свой ключ — норма (он уточняет себя); <strong>другой агент, но то же значение</strong> — тоже норма (согласие). Конфликт — только когда <strong>другой автор кладёт другое значение</strong>: это и есть несогласованность, которую нельзя терять.</p><h3>Как разрешают конфликт</h3><p>Разделяй два уровня. <strong>Детекция</strong> — это механизм: дёшево, детерминированно, доска просто замечает спор (наш <code>SharedContext</code>). <strong>Разрешение</strong> — это политика: зависит от задачи, и единственно верной нет. Поэтому доска фиксирует конфликт, но не решает его сама — решает резолвер (обычно lead). Типовые стратегии:</p><ul><li><strong>Last-write-wins</strong> — побеждает последняя запись. Так делает наш <code>data</code> по умолчанию: просто, но <strong>молча теряет</strong> работу первого автора. Годится для идемпотентных/неважных ключей, опасно для содержательных.</li><li><strong>Приоритет роли</strong> — у авторов ранг: запись <code>researcher</code> бьёт запись случайного <code>rogue</code>. Детерминированно и дёшево, если иерархия ролей ясна.</li><li><strong>Кворум/голосование</strong> — если значение независимо подтвердили ≥N агентов, берём его. Гасит одиночный сбойный голос, но дороже (нужно несколько мнений).</li><li><strong>Эскалация к lead</strong> — lead-агент (LLM) смотрит обе версии и решает или <strong>сливает</strong> их (<code>["A","B"]</code> + <code>["X"]</code> → <code>["A","B","X"]</code>). Самый гибкий и самый дорогой; для этого и нужна полная запись спора (<code>old</code>/<code>new</code>/<code>by</code>/<code>prev_by</code>).</li></ul><p>Выбор стратегии — часть дизайна процесса, как и выбор guardrail в 7.3. Дешёвые правила (приоритет роли) — для рутины; эскалация к lead — там, где цена ошибки высока.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним процесс из трёх агентов над общим контекстом:</p><pre><code>1. researcher: write("facts", ["A","B"], "researcher")
-   data = {facts: ["A","B"]}   writers = {facts: researcher}
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 8.3 · Координация и контекст</h1><p><strong>Фаза 8 — Мульти-агенты и оркестрация</strong> · <strong>Результат фазы:</strong> Построить мульти-агентный процесс с оркестратором и передачей контекста.</p><p><strong>Результат урока.</strong> После урока ты сможешь спроектировать и проверить управляемую публикацию результатов: передать задаче только объявленные зависимости, принять результат правильного владельца, безопасно обработать повтор запроса и не позволить устаревшей или конкурирующей записи молча испортить уже принятое состояние.</p><p><strong>Requires:</strong> обязательная практика работает офлайн на Python 3 и стандартной библиотеке. Для тестов нужен <code>pytest</code>; API-ключи, сеть и клонирование репозитория курса не требуются.</p><h2>От принятого результата к общему процессу</h2><p>В 8.1 ты задал каждой работе устойчивый <code>task_id</code>, владельца, зависимости и result contract. Оркестратор запускал независимые задачи параллельно, передавал worker только результаты объявленных зависимостей и не пускал сломанный результат в <code>fan-in</code>.</p><p>В 8.2 одна из ролей могла стать удалённой. Локальный адаптер проверял Agent Card, преобразовывал <code>TaskSpec</code> в A2A <code>Message</code> и принимал обратно только коррелированный <code>COMPLETED + Artifact</code> с обязательными полями и evidence.</p><p>Но пока эти результаты жили только внутри одного вызова оркестратора. В реальном процессе появляются повторы после таймаута, два ответа на одну логическую задачу, возобновление после сбоя и несколько зависимых потребителей. Здесь недостаточно общего словаря вида <code>state[key] = value</code>: случайная последняя запись может незаметно изменить то, что увидит следующий агент.</p><p>Рассмотрим конкретный случай.</p><ol><li>Оркестратор отправил удалённому <code>researcher</code> задачу <code>market</code>.</li><li>Агент вернул <code>remote-market-1</code> с выводом «спрос растёт»; результат принят.</li><li>Клиент не увидел подтверждение из-за сетевого таймаута и повторил handoff.</li><li>Второе выполнение вернуло <code>remote-market-2</code> с выводом «спрос не изменился».</li><li><code>writer</code> уже готов собирать итог по <code>market</code> и <code>risks</code>.</li></ol><p>Если просто выполнить второе присваивание, <code>writer</code> получит другую версию в зависимости от порядка прихода ответов. Проблема не в том, что один агент «плохой»: оба ответа могли прийти от разрешённого владельца и пройти локальную проверку. Проблема в отсутствии контракта изменения общего состояния.</p><blockquote><strong>Главная модель.</strong> Worker не редактирует общую память. Он получает ограниченный снимок зависимостей и предлагает один результат. Координационный слой решает: принять публикацию, распознать точный повтор, отклонить нарушение контракта или поставить конкурирующую версию на явное разрешение.</blockquote><h2>Три объекта, которые нельзя смешивать</h2><h3>1. Рабочее состояние</h3><p><strong>Рабочее состояние</strong> — только принятые результаты, которые разрешено использовать следующим задачам. В уроке каждый результат лежит в отдельном <strong>слоте задачи</strong>: ячейке с устойчивым именем <code>task_id</code>.</p><pre><code>working state
+├── market  -&gt; принятый TaskResult владельца researcher
+├── risks   -&gt; принятый TaskResult владельца analyst
+└── brief   -&gt; пока пусто</code></pre><p>Это продолжает правило 8.1: две работы одного <code>researcher</code> не затирают друг друга, потому что у них разные <code>task_id</code>. Имя роли не является ключом состояния.</p><p>В рабочее состояние попадает не весь разговор агента, а маленький проверяемый конверт:</p><ul><li><code>task_id</code> и логический <code>owner</code>;</li><li>терминальный <code>status="completed"</code>;</li><li>структурированный <code>output</code>;</li><li>ссылки или идентификаторы <code>evidence</code>;</li><li>при удалённом handoff — <code>remote_agent</code> и <code>remote_task_id</code>.</li></ul><p>Secrets, скрытые рассуждения, полный provider context и промежуточный чат здесь не нужны. Они не помогают зависимой задаче и расширяют границу утечки.</p><h3>2. Context packet</h3><p><strong>Context packet</strong> — минимальный снимок, который получает один worker. Он содержит его <code>TaskSpec</code>, результаты только объявленных <code>depends_on</code> и версию собственного слота, относительно которой worker начал работу.</p><pre><code>TaskSpec(brief, depends_on=(market, risks))
+             │
+             ▼
+ContextPacket
+├── dependencies.market -&gt; TaskResult(...)
+├── dependencies.risks  -&gt; TaskResult(...)
+└── expected_version     -&gt; 0  # слот brief ещё пуст</code></pre><p><code>unrelated</code> в этот пакет не попадёт, даже если его результат уже есть в хранилище. Так контекст передаётся по графу зависимостей, а не превращается в общую комнату, где каждый агент читает всё.</p><p>Слово <strong>снимок</strong> важно: worker получает копию данных на определённый момент. Если он изменит свой локальный список, принятое состояние не должно измениться через общую Python-ссылку.</p><h3>3. Аудиторский след</h3><p><strong>Аудиторский след</strong> отвечает не на вопрос «что сейчас использовать», а на вопрос «как мы к этому пришли». Он хранит события <code>accepted</code>, <code>rejected</code>, <code>conflict</code>, <code>resolved</code>, обе версии спора и решение lead.</p><p>Рабочее состояние и журнал нельзя подменять друг другом:</p><ul><li>отклонённый ответ полезен для диагностики, но не должен попасть к <code>writer</code>;</li><li>предыдущая версия нужна для разбора конфликта, но не должна случайно стать текущей;</li><li><code>remote_task_id</code> помогает восстановить происхождение результата, но не является содержательным входом для генерации текста.</li></ul><p>Данные о происхождении результата называют <strong>provenance</strong>. Этот термин уже встречался в работе с документами: источник позволяет пройти от вывода обратно к доказательству. Здесь ту же роль выполняют evidence, owner, локальный <code>task_id</code> и remote <code>Task.id</code>.</p><h2>Как публикация защищает состояние</h2><h3>Версия слота</h3><p>У каждого task-slot есть маленькое целое число — <strong>version</strong>.</p><ul><li><code>0</code> — результат ещё не опубликован;</li><li><code>1</code> — первая версия принята;</li><li><code>2</code> — lead явно заменил её после разрешения конфликта.</li></ul><p>Версия относится к одному <code>task_id</code>, а не ко всему хранилищу. Поэтому <code>market</code> и <code>risks</code> могут одновременно прочитать версию <code>0</code> и оба успешно опубликоваться: они пишут в разные слоты. Глобальный счётчик ошибочно объявил бы вторую независимую ветвь «устаревшей» только потому, что первая успела раньше.</p><p>Worker передаёт при публикации <code>expected_version</code> — версию, которую видел в своём <code>ContextPacket</code>. Координационный слой сравнивает её с текущим состоянием. Такой подход часто называют <strong>optimistic concurrency control</strong>: работа выполняется без долгого lock, а совместимость проверяется в момент commit.</p><p>Важно: отклонить устаревшую публикацию — не то же самое, что держать блокирующий lock. Проверка версии завершается сразу и поэтому сама по себе не создаёт дедлок.</p><h3>Идентификатор операции и идемпотентность</h3><p>Сетевой клиент может не узнать, был ли первый запрос принят. Поэтому у публикации есть <code>operation_id</code>, например <code>publish:market:attempt-1</code>.</p><p><strong>Идемпотентная операция</strong> при точном повторе не создаёт новый эффект. Если хранилище видит тот же <code>operation_id</code>, тот же payload и ту же ожидаемую версию, оно возвращает <code>duplicate</code>: первая публикация остаётся принятой, версия не растёт, событие не дублируется.</p><p>Но одинаковый <code>operation_id</code> с другим payload — не retry, а нарушение контракта. Его нужно отклонить, иначе один ключ идемпотентности начнёт означать две разные операции.</p><h3>Четыре исхода publish</h3><pre><code>publish(TaskResult, expected_version, operation_id)
+                    │
+                    ├─ нарушен owner/status/output/evidence -&gt; rejected
+                    ├─ та же операция и тот же payload      -&gt; duplicate
+                    ├─ слот пуст и версия ожидаема          -&gt; accepted
+                    └─ слот уже занят другой версией        -&gt; conflict</code></pre><p>При <code>conflict</code> принятый результат <strong>не перезаписывается</strong>. В отдельную запись попадают:</p><ul><li><code>accepted</code> — версия, которую сейчас хранит task-slot;</li><li><code>proposed</code> — конкурирующая публикация;</li><li><code>expected_version</code> и текущая версия;</li><li><code>operation_id</code>;</li><li>provenance обеих сторон.</li></ul><p>Пока спор не разрешён, зависимая задача не получает <code>ContextPacket</code>. Независимые задачи могут продолжать работу: блокируется не весь процесс, а только ветка, которая зависит от спорного результата.</p><h2>Два разных вида несогласованности</h2><p>Слово «конфликт» часто используют слишком широко. Разделим две ситуации.</p><h3>Конфликт публикации</h3><p>Две версии претендуют на один task-slot <code>market</code>. Координационный слой обязан сохранить принятую версию и потребовать явного решения. Это технический конфликт состояния.</p><h3>Содержательное расхождение</h3><p><code>market-eu</code> и <code>market-us</code> — две разные задачи с разными <code>task_id</code>. Одна сообщает рост, другая падение. Обе публикации могут быть корректными: они относятся к разным рынкам, источникам или срезам.</p><p>Такое расхождение нельзя «исправлять» last-write-wins. Оба результата нужно сохранить, а lead или <code>writer</code> должен сопоставить предметные определения и evidence. Координационный слой защищает целостность записей, но не решает за эксперта, какое утверждение истинно.</p><h2>Разберём один прогон по шагам</h2><p>План содержит две независимые ветви и одну сборку:</p><pre><code>market ─┐
+        ├─&gt; brief
+risks  ─┘</code></pre><h3>Шаг 1. Обе ветви получают минимальный контекст</h3><p>У <code>market</code> и <code>risks</code> нет зависимостей:</p><pre><code>context_for("market") -&gt; dependencies={}, expected_version=0
+context_for("risks")  -&gt; dependencies={}, expected_version=0</code></pre><p>Оба результата можно опубликовать с версией <code>0</code>: task-slots разные, поэтому ложного конфликта нет.</p><h3>Шаг 2. Первый market-result принят</h3><pre><code>publish(
+  task_id="market",
+  output={claims: ["спрос растёт"]},
+  remote_task_id="remote-market-1",
+  expected_version=0,
+  operation_id="publish:market:1",
+)
+-&gt; accepted, market.version=1</code></pre><h3>Шаг 3. Точный retry ничего не меняет</h3><p>Повтор тех же аргументов с тем же <code>operation_id</code> вернёт <code>duplicate</code>. В состоянии всё ещё одна запись <code>market</code>, версия всё ещё <code>1</code>.</p><h3>Шаг 4. Конкурирующий ответ не затирает первый</h3><pre><code>publish(
+  task_id="market",
+  output={claims: ["спрос не изменился"]},
+  remote_task_id="remote-market-2",
+  expected_version=0,
+  operation_id="publish:market:2",
+)
+-&gt; conflict-1</code></pre><p>Второй execution начал работу от пустого слота версии <code>0</code>, но сейчас там уже версия <code>1</code>. Хранилище оставляет «спрос растёт» принятой версией, записывает обе стороны в <code>conflict-1</code> и временно не выдаёт <code>brief</code> его context packet.</p><p>Перед тем как читать дальше, предскажи два исхода:</p><ol><li>Что увидит <code>brief</code>, если lead выберет <code>keep_existing</code>?</li><li>Как изменится версия, если lead выберет <code>accept_proposed</code>?</li></ol><p>Ответ: <code>keep_existing</code> открывает зависимую ветвь с первой версией и оставляет version равной <code>1</code>; <code>accept_proposed</code> делает предложенный результат новой принятой версией <code>2</code>. Оба действия видны в audit trail.</p><h3>Шаг 5. Fan-in получает только разрешённые зависимости</h3><p>После решения lead:</p><pre><code>context_for("brief")
+-&gt; dependencies={market: accepted_result, risks: accepted_result}
+-&gt; unrelated отсутствует
+-&gt; expected_version=0 для собственного слота brief</code></pre><p><code>writer</code> синтезирует итог и публикует <code>brief</code> по тому же контракту. Так state handoff становится частью проверяемого процесса, а не случайным обменом словарями.</p><h2>BUILD IT: управляемое хранилище результатов</h2><p>Код здесь целесообразен: outcome включает точное поведение на retry, конфликте и разрешении. Одного описания политики недостаточно — нужно доказать, что конкурирующая запись действительно не меняет принятую версию и не просачивается в fan-in.</p><blockquote><strong>Перед запуском.</strong> В своей личной папке <code>ai-native-work</code> создай <code>course-work/8.3-coordination/</code>. Репозиторий курса клонировать не нужно: скачай со страницы урока тесты и эталон либо создай файлы по спецификации ниже.</blockquote><p>Создай <code>course-work/8.3-coordination/code/coordination.py</code>.</p><h3>Контракты данных</h3><ul><li><strong><code>TaskSpec</code></strong> — <code>task_id</code>, <code>owner</code>, <code>depends_on</code>, <code>required_output_keys</code>.</li><li><strong><code>TaskResult</code></strong> — <code>task_id</code>, <code>owner</code>, <code>status</code>, <code>output</code>, <code>evidence</code>; необязательные <code>remote_agent</code> и <code>remote_task_id</code> сохраняют A2A provenance.</li><li><strong><code>ContextPacket</code></strong> — текущая задача, копии результатов только её dependencies и <code>expected_version</code> собственного слота.</li><li><strong><code>PublishDecision</code></strong> — <code>accepted / duplicate / rejected / conflict</code>, текущая версия, причина и, при необходимости, <code>conflict_id</code>.</li><li><strong><code>ConflictRecord</code></strong> — принятая и предлагаемая версии, номера версий, operation ID, причина и последующее решение.</li></ul><h3><code>CoordinationStore</code></h3><p>Реализуй следующие операции:</p><h4>1. <code>CoordinationStore(tasks)</code></h4><ul><li>проверяет непустые и уникальные <code>task_id</code>;</li><li>отклоняет неизвестные и self-dependencies;</li><li>создаёт для каждой задачи пустой слот версии <code>0</code>.</li></ul><h4>2. <code>context_for(task_id)</code></h4><ul><li>не выдаёт пакет, пока обязательная dependency не опубликована;</li><li>не выдаёт пакет, пока у dependency есть неразрешённый конфликт;</li><li>возвращает только объявленные dependency results;</li><li>возвращает защитные копии, а не ссылки на внутреннее состояние.</li></ul><h4>3. <code>publish(result, expected_version, operation_id)</code></h4><ul><li>принимает только известный <code>task_id</code>, правильного owner, <code>completed</code>, обязательные output keys и непустое evidence;</li><li>распознаёт точный retry по <code>operation_id</code>;</li><li>не создаёт конфликт между разными task-slots;</li><li>при второй версии того же слота сохраняет первую и создаёт <code>ConflictRecord</code>.</li></ul><h4>4. <code>resolve(conflict_id, action, resolved_by)</code></h4><ul><li>поддерживает <code>keep_existing</code> и <code>accept_proposed</code>;</li><li>требует явного resolver;</li><li>не разрешает один конфликт дважды;</li><li>записывает решение в audit trail и разблокирует dependency только после него.</li></ul><h4>5. <code>accepted_result()</code>, <code>conflicts()</code> и <code>events</code></h4><ul><li>дают наблюдаемые, но безопасные копии состояния, очереди конфликтов и журнала.</li></ul><h3>Что доказывают тесты</h3><p>Скопируй оба тестовых файла со страницы урока. <strong>Готово, когда все 17 проверок зелёные.</strong> Они проверяют не синтаксис, а поведение:</p><ul><li>некорректный план отклоняется до работы;</li><li>context packet ждёт dependencies и не содержит постороннего результата;</li><li>A2A provenance переживает публикацию;</li><li>неверный owner, неполный output, пустое evidence и неуспешный status не меняют state;</li><li>независимые task-slots публикуются без ложного конфликта;</li><li>точный retry не увеличивает version и не дублирует событие;</li><li>повтор operation ID с другим payload отклоняется;</li><li>конкурирующая версия не затирает принятую и блокирует fan-in;</li><li>оба явных решения lead дают предсказуемый результат;</li><li>изменение локальной копии context packet не меняет хранилище;</li><li>сквозной артефакт не завершает процесс с неразрешённым конфликтом.</li></ul><pre><code>cd ai-native-work/course-work/8.3-coordination
+python -m pytest code -q
+python code/coordination.py
+python outputs/multi_agent_process.py</code></pre><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение: собрать самостоятельно, подсмотреть эталон или делегировать ИИ. При делегировании сначала сам предскажи state после competing publish, затем проверь не только <code>17 passed</code>, но и содержимое <code>accepted</code>, <code>proposed</code>, версию и блокировку fan-in.</p><h2>Самостоятельный перенос из 8.2</h2><p>Вернись к таблице <code>Handoff в урок 8.3</code> в своей <code>a2a-schema.md</code>. Для одной удалённой роли сделай явное распределение данных:</p><table><thead><tr><th>Данные A2A</th><th>Куда попадают</th><th>Зачем</th></tr></thead><tbody><tr><td>проверенный <code>output</code></td><td>рабочий task-slot</td><td>вход зависимой задачи</td></tr><tr><td><code>evidence</code></td><td>result envelope + audit trail</td><td>проверить утверждения</td></tr><tr><td>remote agent identity</td><td>provenance</td><td>восстановить исполнителя</td></tr><tr><td>remote <code>Task.id</code></td><td>provenance</td><td>корреляция и диагностика</td></tr><tr><td><code>INPUT_REQUIRED</code> / error</td><td>audit-only</td><td>не выдавать как completed result</td></tr><tr><td>credentials / скрытый контекст</td><td>не сохранять</td><td>не нужны downstream-задаче</td></tr></tbody></table><p>Затем зафиксируй для собственного процесса:</p><ol><li>Какие task-slots существуют и кто владеет каждым.</li><li>Какие dependencies получает каждый worker.</li><li>Как формируется <code>operation_id</code> при retry.</li><li>Какой второй ответ станет <code>duplicate</code>, а какой — <code>conflict</code>.</li><li>Кто имеет право выбрать <code>keep_existing</code> или <code>accept_proposed</code>.</li><li>Что увидит пользователь, пока спор не разрешён.</li></ol><p>Здесь не нужен реальный платный API: механизм уже доказан локально, а <code>remote_task_id</code> позволяет проверить перенос A2A-границы без сетевого side effect.</p><h2>SHIP IT: рабочий мульти-агентный процесс</h2><p><strong>Артефакт:</strong> <a href="#f-phases-08-multi-agent-orchestration-03-coordination-and-context-outputs-multi-agent-process-py"><code>outputs/multi_agent_process.py</code></a></p><p>Скрипт соединяет обязательное ядро фазы:</p><pre><code>две независимые задачи
+→ локальный и A2A-похожий TaskResult
+→ управляемая публикация
+→ конкурирующая версия market
+→ блокировка brief
+→ явное решение lead
+→ context packet из market + risks
+→ проверенная публикация brief</code></pre><p>Запусти его сначала с <code>conflict_action=None</code>: итог должен быть <code>needs_resolution</code>, а <code>final_text</code> — отсутствовать. Затем выбери <code>keep_existing</code> или <code>accept_proposed</code> и сравни текст fan-in. Артефакт переносим, если другой инженер может заменить детерминированные fixtures локальными или A2A workers, не меняя контракт публикации.</p><p>В 8.4 эта модель станет критерием выбора движка. Фреймворк или no-code-инструмент должен уметь выразить task slots, минимальные входные схемы, merge/reducer policy, checkpoint/resume и явную остановку на конфликте. Красивого графического canvas без этих гарантий недостаточно.</p><h2>Частые ошибки</h2><ul><li><strong>Использовать роль как ключ.</strong> Две работы одного <code>researcher</code> затрут друг друга. Ключом результата остаётся устойчивый <code>task_id</code>.</li><li><strong>Передавать worker весь state.</strong> Это скрывает зависимости, раздувает контекст и даёт доступ к посторонним данным. Context packet строится только из <code>depends_on</code>.</li><li><strong>Считать того же owner гарантией безопасности.</strong> Retry, второй remote Task или старая копия процесса могут прийти от той же роли с другим результатом.</li><li><strong>Делать last-write-wins для содержательного результата.</strong> Порядок сети не доказывает качество. Сохрани обе версии и потребуй явное решение.</li><li><strong>Путать retry и новую попытку.</strong> Точный retry повторяет operation ID и payload; другая версия под тем же ID — нарушение контракта.</li><li><strong>Использовать одну глобальную version.</strong> Независимые task-slots тогда ложно конфликтуют. Версия относится к логической ячейке результата.</li><li><strong>Пускать fan-in при открытом конфликте.</strong> Наличие принятой версии ещё не означает, что спор можно игнорировать. Зависимая ветвь ждёт решения policy owner.</li><li><strong>Разрешать спор без provenance.</strong> Lead должен видеть обе версии, evidence, owner и remote IDs, а не выбирать между обезличенными строками.</li><li><strong>Пытаться решать фактическое расхождение техническим reducer.</strong> Два разных task IDs могут законно не соглашаться. Их evidence должен сопоставить синтезатор или человек.</li><li><strong>Дублировать большие артефакты в state.</strong> Храни путь или artifact ID и минимальные метаданные, а не полный файл и весь чат агента.</li></ul><h2>Проверь себя</h2><p>Вопросы ниже проверяют решения на границе состояния: что можно принять, что является идемпотентным повтором, что должно заблокировать fan-in и где требуется содержательное, а не техническое разрешение.</p><div class="quiz-section" data-lesson="8.3"></div><h2>Дополнительное чтение</h2><p>Это факультативные маршруты, а не продолжение DoD. Читать всё не нужно: для ближайшего углубления выбери <strong>safe retries и версии</strong>; перед 8.4 — <strong>LangGraph state</strong>; для архитектурной альтернативы — <strong>blackboard research</strong>.</p><h3>Safe retries, версии и конфликт записи</h3><ul><li><strong>Практика идемпотентного API:</strong> <a href="https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/" target="_blank" rel="noopener">AWS Builders’ Library — Making retries safe with idempotent APIs</a> — открой разделы <strong>Retrying and side effects</strong>, <strong>Retries and semantic equivalence</strong> и <strong>Same client request ID, different intent</strong>; они объясняют, зачем клиентский operation ID должен связываться с исходным payload и почему другой intent под тем же ID требует validation error.</li><li><strong>Механика expected version:</strong> <a href="https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/DynamoDBMapper.OptimisticLocking.html" target="_blank" rel="noopener">Amazon DynamoDB — Optimistic locking with version number</a> — короткий конкретный пример цикла «прочитать version → условно записать → получить отказ на stale version»; перенеси принцип на task-slot, не Java-аннотацию.</li><li><strong>Короткая независимая модель:</strong> <a href="https://martinfowler.com/articles/patterns-of-distributed-systems/idempotent-receiver.html" target="_blank" rel="noopener">Martin Fowler — Idempotent Receiver</a> — разделы <strong>Problem</strong> и <strong>Solution</strong> дают компактную схему хранения request ID и возврата сохранённого ответа без повторного side effect.</li></ul><h3>Перенос state contract в LangGraph</h3><ul><li><strong>Реалистичный failure mode:</strong> <a href="https://docs.langchain.com/oss/python/langgraph/errors/INVALID_CONCURRENT_GRAPH_UPDATE" target="_blank" rel="noopener">LangGraph — <code>INVALID_CONCURRENT_GRAPH_UPDATE</code></a> — два параллельных узла обновляют один state key без правила объединения; сравни предложенный reducer с решением урока «разные task-slots либо явный conflict gate».</li><li><strong>Точный контракт state:</strong> <a href="https://docs.langchain.com/oss/python/langgraph/graph-api" target="_blank" rel="noopener">LangGraph Graph API — State, schemas and reducers</a> — открой <strong>State → Multiple schemas</strong> и <strong>Reducers</strong>: первое помогает ограничивать входы и выходы узлов, второе показывает разницу между default overwrite и явной функцией слияния.</li></ul><h3>Изоляция контекста и production handoff</h3><ul><li><strong>Центральная модель контекста:</strong> <a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic — Effective context engineering for AI agents</a> — разделы <strong>Why context engineering is important</strong> и <strong>The anatomy of effective context</strong> объясняют, почему context packet должен быть минимальным, но достаточным, а не копией всего working state.</li><li><strong>Конкретный инструмент:</strong> <a href="https://code.claude.com/docs/en/sub-agents" target="_blank" rel="noopener">Claude Code — Create custom subagents</a> — начни с введения и <strong>Manage subagent context</strong>: отдельное context window, ограниченные tools/permissions и возврат результата вместо наследования всей истории.</li><li><strong>Production-перспектива:</strong> <a href="https://www.anthropic.com/engineering/multi-agent-research-system" target="_blank" rel="noopener">Anthropic — How we built our multi-agent research system</a> — читай <strong>Architecture overview</strong>, <strong>Production reliability</strong> и Appendix про filesystem artifacts: субагенты работают в отдельных контекстах, возвращают сжатые findings или ссылки на артефакты, а асинхронность добавляет проблемы state consistency. Это полезный контраст, а не пример общего изменяемого blackboard.</li></ul><h3>Blackboard как альтернативная архитектура</h3><ul><li><strong>Историческая модель:</strong> <a href="https://en.wikipedia.org/wiki/Blackboard_system#Components" target="_blank" rel="noopener">Blackboard system — Components</a> — разберись в тройке knowledge sources + shared repository + control shell и сравни открытый общий репозиторий с ограниченными context packets урока; это источник архитектурной интуиции, а не production-рекомендация.</li><li><strong>Карта исследовательского поля:</strong> <a href="https://arxiv.org/abs/2501.06322" target="_blank" rel="noopener">Tran et al., 2025 — Multi-Agent Collaboration Mechanisms: A Survey</a> — используй таксономию actors, collaboration types, structures, strategies и protocols, чтобы определить место orchestrator-worker и blackboard среди других схем координации.</li><li><strong>Контрмодель «видно всё»:</strong> <a href="https://arxiv.org/abs/2507.01701" target="_blank" rel="noopener">Han &amp; Zhang, 2025 — Exploring Advanced LLM Multi-Agent Systems Based on Blackboard Architecture</a> — эксперимент, где роли видят весь blackboard и выбираются по его состоянию до consensus; сравни выигрыш динамической координации с риском context bloat и отсутствием минимальных dependency packets.</li><li><strong>Децентрализованный discovery:</strong> <a href="https://arxiv.org/abs/2510.01285" target="_blank" rel="noopener">Salemi et al., 2026 — LLM-Based Multi-Agent Blackboard System for Information Discovery</a> — версия v2 исследует схему, где агенты сами откликаются на запрос центрального blackboard; полезно как альтернатива master-slave discovery, но не как готовая политика конфликтов для task-slots.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-code-test-coordination-py" open data-test="1"><summary><span class="fname">code/test_coordination.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from dataclasses import replace
 
-2. writer: read("facts") → ["A","B"] (видит чужой результат!)
-            write("draft", "черновик по 2 фактам", "writer")
-   data = {facts:["A","B"], draft:"черновик по 2 фактам"}
+import pytest
 
-3. rogue: write("facts", ["X"], "rogue")
-   ключ facts занят (researcher), значение другое (["A","B"] ≠ ["X"]), автор другой
-   → КОНФЛИКТ: {key:facts, old:["A","B"], new:["X"], by:rogue, prev_by:researcher}
-   data = {facts:["X"], ...}   (значение перезаписано, но спор зафиксирован)</code></pre><p>Видно обе механики. <strong>Передача контекста</strong>: <code>writer</code> не работает с нуля — он прочитал факты <code>researcher</code> и построил на них. <strong>Детекция конфликта</strong>: <code>rogue</code> перезаписал чужой ключ другим значением — это попало в <code>conflicts</code> с полной историей (кто, что, поверх чего), чтобы lead мог разрешить. А если бы <code>rogue</code> записал те же <code>["A","B"]</code> или это был сам <code>researcher</code> — конфликта бы не было.</p><p>Теперь приложим к этому спору (<code>["A","B"]</code> от <code>researcher</code> против <code>["X"]</code> от <code>rogue</code>) разные <strong>стратегии разрешения</strong> — и увидим, что они дают разный итог:</p><pre><code>last-write-wins  → ["X"]            (что и лежит в data; работа researcher потеряна)
-приоритет роли   → ["A","B"]        (researcher старше rogue → его версия)
-эскалация к lead → ["A","B","X"]    (lead решил слить обе)</code></pre><p>Это и есть граница урока: доска <strong>детектит</strong> одинаково, а итог зависит от выбранной <strong>политики</strong>. Наш <code>SharedContext</code> по умолчанию делает last-write-wins для <code>data</code>, но сохраняет запись спора — поэтому резолвер (lead) может переопределить результат любой из стратегий выше.</p><h2>BUILD IT</h2><p><strong>Задание: собери общий контекст с детекцией конфликтов</strong> — blackboard для команды агентов. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/8.3-coordination/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>coordination.py</code>:</p><ul><li><strong><code>SharedContext</code></strong> — поля <code>data</code> (значения), <code>writers</code> (автор по ключу), <code>conflicts</code> (список).</li><li><strong><code>write(key, value, agent)</code></strong> — если ключ уже в <code>data</code>, автор был <strong>другой</strong> и значение <strong>другое</strong> → добавить в <code>conflicts</code> запись <code>{key, old, new, by, prev_by}</code>. В любом случае записать <code>data[key]=value</code>, <code>writers[key]=agent</code>.</li><li><strong><code>read(key, default=None)</code></strong> — вернуть значение или <code>default</code>.</li><li><strong><code>run_process(steps, ctx=None)</code></strong> — <code>steps</code> это <code>[(name, fn)]</code>; создать контекст (если не передан), вызвать каждый <code>fn(ctx, name)</code>, вернуть контекст.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_coordination.py</code> зелёные — они проверяют: <code>write</code>/<code>read</code> (с дефолтом); конфликт при кросс-агентной перезаписи другим значением (с <code>by</code>/<code>prev_by</code>); НЕ конфликт при том же агенте или том же значении; <code>run_process</code> передаёт контекст между агентами (<code>consumer</code> видит <code>producer</code>).</p><pre><code>pytest code -q          # красное → реализуй SharedContext → зелёное
-python code/coordination.py # демо: researcher→writer→rogue, конфликт по facts</code></pre><p><strong>Подсказка.</strong> Условие конфликта — ровно три «и»: <code>key in data</code> <strong>и</strong> <code>writers[key] != agent</code> <strong>и</strong> <code>data[key] != value</code>. Запись делается всегда; конфликт лишь фиксируется.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Прогон мульти-агентного процесса в проде = оркестратор (8.1) + discovery (8.2) + общий контекст (мульти-провайдер):</p><ul><li><strong>Shared memory store</strong> — субагенты пишут краткие <strong>выжимки</strong> в общее хранилище, а lead их сводит (как у Anthropic), вместо пересылки длинных ответов между агентами.</li><li><strong>Изолированные контексты субагентов</strong> (Claude Code) + явная передача только нужного — меньше context rot (4.4): на доску кладут результат, а не весь свой процесс.</li><li><strong>Реконсиляция у lead</strong> — единая точка сборки и разрешения конфликтов: доска фиксирует спор, lead решает, чья версия верна.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Рабочий мульти-агентный процесс → <a href="#f-phases-08-multi-agent-orchestration-03-coordination-and-context-outputs-multi-agent-process-py"><code>outputs/multi_agent_process.py</code></a></p><p>Сквозной процесс: оркестратор раздаёт роли, субагенты пишут в общий контекст, конфликты детектируются, lead сводит результат. Дальше — последний вопрос фазы: когда всё это собирать фреймворком, а когда no-code (8.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Молча затирать чужую запись.</strong> Если <code>rogue</code> перезаписал факты и никто не заметил, наружу уйдёт случайная версия. Конфликт надо <strong>фиксировать</strong> (кто, что, поверх чего), а не терять.</li><li><strong>Считать любую перезапись конфликтом.</strong> Тот же агент, уточняющий свой ключ, или другой агент с тем же значением — это норма, не спор. Конфликт — только другой автор + другое значение.</li><li><strong>Пересылать между агентами длинные ответы.</strong> Это раздувает контекст. Субагенты кладут на доску краткие выжимки, lead сводит — так дешевле и чище (как у Anthropic).</li><li><strong>Нет единой точки реконсиляции.</strong> Без lead, который разрешает конфликты, несогласованность дойдёт до пользователя. Доска детектит, lead решает — это разные роли.</li><li><strong>Блокировать запись вместо детекции.</strong> Жёсткий лок усложняет процесс и плодит дедлоки. Проще зафиксировать конфликт и разрешить его на сборке у lead.</li><li><strong>Брать last-write-wins для содержательных ключей.</strong> Удобный дефолт молча теряет работу первого автора. Под важные данные выбирай стратегию осознанно — приоритет роли, кворум или эскалацию к lead (как guardrail в 7.3).</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="8.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.anthropic.com/engineering/multi-agent-research-system" target="_blank" rel="noopener">Anthropic — Multi-agent research system</a> — shared memory и реконсиляция результатов.</li><li><a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener">Anthropic — Effective context engineering</a> — управление контекстом на длинных горизонтах.</li><li><a href="https://code.claude.com/docs/en/sub-agents" target="_blank" rel="noopener">Claude Code — Subagents</a> — изоляция контекста субагентов.</li><li><a href="https://en.wikipedia.org/wiki/Blackboard_system" target="_blank" rel="noopener">Blackboard system (Wikipedia)</a> — классическая архитектура: общий blackboard + knowledge sources + control (ровно Build It урока; истоки — Hearsay-II, 1970-е).</li><li><a href="https://arxiv.org/abs/2501.06322" target="_blank" rel="noopener">Tran et al., 2025 — Multi-Agent Collaboration Mechanisms: A Survey</a> — таксономия координации: типы, структуры (централизованная/распределённая), протоколы.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/graph-api" target="_blank" rel="noopener">LangGraph — Graph API (shared state)</a> — состояние-«blackboard» + reducers: слияние правок без конфликтов.</li><li><a href="https://arxiv.org/abs/2507.01701" target="_blank" rel="noopener">Han &amp; Zhang, 2025 — Advanced LLM MAS Based on Blackboard Architecture</a> — blackboard в LLM-MAS: агенты делят всю информацию в ходе решения.</li><li><a href="https://arxiv.org/abs/2510.01285" target="_blank" rel="noopener">Salemi et al., 2025 — LLM-based Multi-Agent Blackboard System</a> — субагенты сами вызываются на запрос к blackboard (vs master-slave), меньше фрагментации.</li><li><a href="https://medium.com/@bharatraj1918/langgraph-state-management-part-1-how-langgraph-manages-state-for-multi-agent-workflows-da64d352c43b" target="_blank" rel="noopener">LangGraph State Management for Multi-Agent (Medium)</a> — практика управления общим состоянием.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-code-test-coordination-py" open data-test="1"><summary><span class="fname">code/test_coordination.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from coordination import SharedContext, run_process
+from coordination import (
+    ContextUnavailable,
+    CoordinationError,
+    CoordinationStore,
+    TaskResult,
+    TaskSpec,
+)
 
 
-def test_write_read():
-    ctx = SharedContext()
-    ctx.write("k", 1, "a")
-    assert ctx.read("k") == 1
-    assert ctx.read("missing", "def") == "def"
+def task(task_id, owner, *, depends_on=(), required=("value",)):
+    return TaskSpec(
+        task_id=task_id,
+        owner=owner,
+        depends_on=tuple(depends_on),
+        required_output_keys=tuple(required),
+    )
 
 
-def test_conflict_detected_on_cross_agent_overwrite():
-    ctx = SharedContext()
-    ctx.write("facts", ["A"], "agent1")
-    ctx.write("facts", ["X"], "agent2")          # другой агент, другое значение
-    assert len(ctx.conflicts) == 1
-    assert ctx.conflicts[0]["by"] == "agent2" and ctx.conflicts[0]["prev_by"] == "agent1"
+def done(spec, *, output=None, evidence=None, remote_task_id=None):
+    return TaskResult(
+        task_id=spec.task_id,
+        owner=spec.owner,
+        status="completed",
+        output=output or {"value": spec.task_id},
+        evidence=tuple(evidence or (f"fixture:{spec.task_id}",)),
+        remote_agent="research.example" if remote_task_id else None,
+        remote_task_id=remote_task_id,
+    )
 
 
-def test_no_conflict_same_agent_or_same_value():
-    ctx = SharedContext()
-    ctx.write("k", 1, "a")
-    ctx.write("k", 2, "a")                        # тот же агент → не конфликт
-    ctx.write("k", 2, "b")                        # другой агент, но то же значение → не конфликт
-    assert ctx.conflicts == []
+def test_plan_rejects_duplicate_unknown_and_self_dependencies():
+    one = task("one", "worker")
+    with pytest.raises(CoordinationError, match="duplicate task_id"):
+        CoordinationStore((one, one))
+    with pytest.raises(CoordinationError, match="unknown dependencies"):
+        CoordinationStore((task("two", "worker", depends_on=("missing",)),))
+    with pytest.raises(CoordinationError, match="cannot depend on itself"):
+        CoordinationStore((task("self", "worker", depends_on=("self",)),))
 
 
-def test_process_passes_context_between_agents():
-    def producer(ctx, me):
-        ctx.write("facts", ["A", "B"], me)
+def test_context_waits_for_dependencies_and_contains_only_declared_results():
+    source_a = task("source-a", "researcher")
+    source_b = task("source-b", "researcher")
+    unrelated = task("unrelated", "researcher")
+    writer = task("draft", "writer", depends_on=("source-a", "source-b"))
+    store = CoordinationStore((source_a, source_b, unrelated, writer))
 
-    def consumer(ctx, me):
-        ctx.write("draft", len(ctx.read("facts")), me)
+    with pytest.raises(ContextUnavailable, match="dependencies are not published"):
+        store.context_for("draft")
 
-    ctx = run_process([("producer", producer), ("consumer", consumer)])
-    assert ctx.read("draft") == 2                 # consumer увидел контекст producer'а
-    assert ctx.conflicts == []
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-code-coordination-py"><summary><span class="fname">code/coordination.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Координация и контекст — Build It для урока 8.3.
+    for spec in (source_a, source_b, unrelated):
+        packet = store.context_for(spec.task_id)
+        decision = store.publish(
+            done(spec),
+            expected_version=packet.expected_version,
+            operation_id=f"publish:{spec.task_id}",
+        )
+        assert decision.status == "accepted"
 
-Без зависимостей. Несколько агентов работают над общим состоянием (blackboard):
-читают и пишут разделяемый контекст. Главная опасность мульти-агентности —
-конфликты записи; здесь они детектируются. Локальные TaskResult из 8.1 и принятые
-по A2A-контракту Artifact из 8.2 превращаются в общий процесс с передачей состояния.
+    packet = store.context_for("draft")
+    assert set(packet.dependencies) == {"source-a", "source-b"}
+    assert "unrelated" not in packet.dependencies
+
+
+def test_valid_publication_preserves_a2a_provenance():
+    research = task("research", "researcher", required=("facts",))
+    store = CoordinationStore((research,))
+    result = done(
+        research,
+        output={"facts": ["A"]},
+        evidence=("https://example.org/source",),
+        remote_task_id="remote-77",
+    )
+
+    decision = store.publish(result, expected_version=0, operation_id="op-1")
+
+    assert decision.status == "accepted"
+    assert decision.current_version == 1
+    assert store.accepted_result("research").remote_task_id == "remote-77"
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"owner": "writer"}, "owner must be"),
+        ({"output": {}}, "required output keys"),
+        ({"evidence": ()}, "must include evidence"),
+        ({"status": "failed"}, "only a completed result"),
+    ],
+)
+def test_invalid_results_are_rejected_without_mutating_state(change, reason):
+    research = task("research", "researcher", required=("facts",))
+    store = CoordinationStore((research,))
+    base = done(research, output={"facts": ["A"]})
+
+    decision = store.publish(
+        replace(base, **change), expected_version=0, operation_id="invalid"
+    )
+
+    assert decision.status == "rejected"
+    assert reason in decision.reason
+    assert store.accepted_result("research") is None
+
+
+def test_independent_task_slots_do_not_create_a_false_conflict():
+    branch_a = task("branch-a", "researcher")
+    branch_b = task("branch-b", "researcher")
+    store = CoordinationStore((branch_a, branch_b))
+
+    first = store.publish(done(branch_a), expected_version=0, operation_id="op-a")
+    second = store.publish(done(branch_b), expected_version=0, operation_id="op-b")
+
+    assert first.status == second.status == "accepted"
+    assert store.conflicts() == ()
+    assert store.accepted_result("branch-a").output["value"] == "branch-a"
+    assert store.accepted_result("branch-b").output["value"] == "branch-b"
+
+
+def test_exact_retry_is_idempotent_and_does_not_duplicate_events():
+    research = task("research", "researcher")
+    result = done(research)
+    store = CoordinationStore((research,))
+
+    first = store.publish(result, expected_version=0, operation_id="same-op")
+    events_after_first = store.events
+    retry = store.publish(result, expected_version=0, operation_id="same-op")
+
+    assert first.status == "accepted"
+    assert retry.status == "duplicate"
+    assert retry.original_status == "accepted"
+    assert retry.current_version == 1
+    assert store.events == events_after_first
+
+
+def test_reusing_operation_id_with_other_payload_is_rejected():
+    research = task("research", "researcher", required=("facts",))
+    first = done(research, output={"facts": ["A"]})
+    second = done(research, output={"facts": ["X"]})
+    store = CoordinationStore((research,))
+    store.publish(first, expected_version=0, operation_id="same-op")
+
+    decision = store.publish(second, expected_version=0, operation_id="same-op")
+
+    assert decision.status == "rejected"
+    assert "different payload" in decision.reason
+    assert store.accepted_result("research").output == {"facts": ["A"]}
+    assert store.conflicts() == ()
+
+
+def test_competing_publication_preserves_state_and_blocks_fan_in():
+    research = task("research", "researcher", required=("facts",))
+    writer = task("draft", "writer", depends_on=("research",))
+    store = CoordinationStore((research, writer))
+    accepted = done(
+        research,
+        output={"facts": ["A"]},
+        remote_task_id="remote-1",
+    )
+    proposed = done(
+        research,
+        output={"facts": ["X"]},
+        remote_task_id="remote-2",
+    )
+    store.publish(accepted, expected_version=0, operation_id="attempt-1")
+
+    decision = store.publish(proposed, expected_version=0, operation_id="attempt-2")
+
+    assert decision.status == "conflict"
+    assert store.accepted_result("research").output == {"facts": ["A"]}
+    conflict = store.conflicts(unresolved_only=True)[0]
+    assert conflict.accepted.remote_task_id == "remote-1"
+    assert conflict.proposed.remote_task_id == "remote-2"
+    with pytest.raises(ContextUnavailable, match="unresolved conflicts"):
+        store.context_for("draft")
+
+
+def test_lead_can_keep_existing_result_and_unblock_fan_in():
+    research = task("research", "researcher")
+    writer = task("draft", "writer", depends_on=("research",))
+    store = CoordinationStore((research, writer))
+    store.publish(done(research), expected_version=0, operation_id="first")
+    conflict = store.publish(
+        done(research, output={"value": "alternate"}),
+        expected_version=0,
+        operation_id="second",
+    )
+
+    resolution = store.resolve(
+        conflict.conflict_id, action="keep_existing", resolved_by="lead"
+    )
+
+    assert resolution.current_version == 1
+    assert store.accepted_result("research").output["value"] == "research"
+    assert set(store.context_for("draft").dependencies) == {"research"}
+    assert store.conflicts(unresolved_only=True) == ()
+
+
+def test_lead_can_accept_proposed_result_as_an_explicit_new_version():
+    research = task("research", "researcher")
+    store = CoordinationStore((research,))
+    first = done(research)
+    proposed = done(research, output={"value": "corrected"})
+    store.publish(first, expected_version=0, operation_id="first")
+    conflict = store.publish(proposed, expected_version=1, operation_id="correction")
+    later_conflict = store.publish(
+        done(research, output={"value": "another candidate"}),
+        expected_version=1,
+        operation_id="later-correction",
+    )
+
+    resolution = store.resolve(
+        conflict.conflict_id, action="accept_proposed", resolved_by="lead"
+    )
+
+    assert resolution.current_version == 2
+    assert store.accepted_result("research").output == {"value": "corrected"}
+    record = store.conflicts()[0]
+    assert record.resolution == "accept_proposed"
+    assert record.resolved_by == "lead"
+    # A proposal tied to the older version may be dismissed, but cannot replace v2.
+    dismissed = store.resolve(
+        later_conflict.conflict_id,
+        action="keep_existing",
+        resolved_by="lead",
+    )
+    assert dismissed.current_version == 2
+    assert store.conflicts(unresolved_only=True) == ()
+
+
+def test_context_packet_is_a_copy_not_a_backdoor_to_shared_state():
+    research = task("research", "researcher", required=("facts",))
+    writer = task("draft", "writer", depends_on=("research",))
+    store = CoordinationStore((research, writer))
+    store.publish(
+        done(research, output={"facts": ["A"]}),
+        expected_version=0,
+        operation_id="publish",
+    )
+
+    packet = store.context_for("draft")
+    packet.dependencies["research"].output["facts"].append("MUTATION")
+
+    assert store.accepted_result("research").output == {"facts": ["A"]}
+</code></pre></details><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-code-test-process-artifact-py" open data-test="1"><summary><span class="fname">code/test_process_artifact.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+import sys
+
+
+ARTIFACT = Path(__file__).resolve().parents[1] / "outputs" / "multi_agent_process.py"
+SPEC = spec_from_file_location("multi_agent_process", ARTIFACT)
+MODULE = module_from_spec(SPEC)
+sys.modules[SPEC.name] = MODULE
+SPEC.loader.exec_module(MODULE)
+
+
+def test_unresolved_conflict_blocks_fan_in():
+    report = MODULE.run_process(conflict_action=None)
+
+    assert report.status == "needs_resolution"
+    assert report.final_text is None
+    assert report.blocked_before_resolution is True
+    assert report.conflict_ids == ("conflict-1",)
+
+
+def test_explicit_lead_decision_unblocks_and_completes_process():
+    report = MODULE.run_process(conflict_action="keep_existing")
+
+    assert report.status == "completed"
+    assert "спрос смещается" in report.final_text
+    assert "источник покрывает" in report.final_text
+    assert report.blocked_before_resolution is True
+    assert report.event_kinds == (
+        "accepted",
+        "accepted",
+        "conflict",
+        "resolved",
+        "accepted",
+    )
+
+
+def test_accepting_proposed_version_changes_the_fan_in_input():
+    report = MODULE.run_process(conflict_action="accept_proposed")
+
+    assert report.status == "completed"
+    assert "спрос не изменился" in report.final_text
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-code-coordination-py"><summary><span class="fname">code/coordination.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Governed state handoff for lesson 8.3.
+
+The store does not expose one mutable dictionary to every worker. A task receives
+only declared dependency results, then publishes one validated result into its own
+stable task slot. Exact retries are idempotent; a competing publication becomes an
+explicit conflict and cannot silently overwrite accepted state.
 """
 
+from __future__ import annotations
 
-class SharedContext:
-    """Общий контекст (blackboard) с отслеживанием авторов и конфликтов записи."""
-
-    def __init__(self):
-        self.data = {}
-        self.writers = {}
-        self.conflicts = []
-
-    def write(self, key, value, agent):
-        # конфликт: другой агент уже записал в этот ключ ДРУГОЕ значение
-        if key in self.data and self.writers[key] != agent and self.data[key] != value:
-            self.conflicts.append({
-                "key": key, "old": self.data[key], "new": value,
-                "by": agent, "prev_by": self.writers[key],
-            })
-        self.data[key] = value
-        self.writers[key] = agent
-
-    def read(self, key, default=None):
-        return self.data.get(key, default)
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+from typing import Any, Mapping, Sequence
 
 
-def run_process(steps, ctx=None):
-    """steps: list[(agent_name, fn(ctx))]. Прогоняет агентов над общим контекстом."""
-    ctx = ctx or SharedContext()
-    for name, fn in steps:
-        fn(ctx, name)
-    return ctx
+class CoordinationError(ValueError):
+    """The plan or a state transition violates the coordination contract."""
+
+
+class ContextUnavailable(CoordinationError):
+    """A task cannot receive a safe context packet yet."""
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """The part of the orchestration contract needed by the state store."""
+
+    task_id: str
+    owner: str
+    depends_on: tuple[str, ...] = ()
+    required_output_keys: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class TaskResult:
+    """A validated local or A2A result ready for publication."""
+
+    task_id: str
+    owner: str
+    status: str
+    output: Mapping[str, Any] = field(default_factory=dict)
+    evidence: tuple[str, ...] = ()
+    remote_agent: str | None = None
+    remote_task_id: str | None = None
+
+
+@dataclass(frozen=True)
+class ContextPacket:
+    """The minimal snapshot handed to one worker."""
+
+    task: TaskSpec
+    dependencies: Mapping[str, TaskResult]
+    expected_version: int
+
+
+@dataclass(frozen=True)
+class PublishDecision:
+    """Observable result of one publication attempt."""
+
+    status: str
+    task_id: str
+    current_version: int
+    reason: str
+    conflict_id: str | None = None
+    original_status: str | None = None
+
+
+@dataclass(frozen=True)
+class ConflictRecord:
+    """Both versions of a publication that require an explicit lead decision."""
+
+    conflict_id: str
+    task_id: str
+    accepted: TaskResult
+    proposed: TaskResult
+    expected_version: int
+    current_version: int
+    operation_id: str
+    reason: str
+    resolution: str | None = None
+    resolved_by: str | None = None
+
+
+@dataclass(frozen=True)
+class ResolutionDecision:
+    """Result of the lead's explicit conflict policy."""
+
+    conflict_id: str
+    action: str
+    task_id: str
+    current_version: int
+    resolved_by: str
+
+
+@dataclass(frozen=True)
+class AuditEvent:
+    """Deterministic audit trail without payload secrets or hidden reasoning."""
+
+    kind: str
+    task_id: str
+    actor: str
+    detail: str
+
+
+class CoordinationStore:
+    """Publish-once task slots plus minimal context packets and conflict records."""
+
+    def __init__(self, tasks: Sequence[TaskSpec]):
+        if not tasks:
+            raise CoordinationError("plan must contain at least one task")
+
+        self._tasks: dict[str, TaskSpec] = {}
+        for task in tasks:
+            if not task.task_id.strip() or not task.owner.strip():
+                raise CoordinationError("task_id and owner must be non-empty")
+            if task.task_id in self._tasks:
+                raise CoordinationError(f"duplicate task_id: {task.task_id}")
+            self._tasks[task.task_id] = task
+
+        for task in tasks:
+            unknown = set(task.depends_on) - set(self._tasks)
+            if unknown:
+                raise CoordinationError(
+                    f"{task.task_id}: unknown dependencies: {sorted(unknown)}"
+                )
+            if task.task_id in task.depends_on:
+                raise CoordinationError(f"{task.task_id}: task cannot depend on itself")
+
+        self._results: dict[str, TaskResult] = {}
+        self._versions = {task_id: 0 for task_id in self._tasks}
+        self._operations: dict[
+            str, tuple[TaskResult, int, PublishDecision]
+        ] = {}
+        self._conflicts: dict[str, ConflictRecord] = {}
+        self._events: list[AuditEvent] = []
+
+    @staticmethod
+    def _copy_result(result: TaskResult) -&gt; TaskResult:
+        return replace(result, output=deepcopy(dict(result.output)))
+
+    def _has_unresolved_conflict(self, task_id: str) -&gt; bool:
+        return any(
+            item.task_id == task_id and item.resolution is None
+            for item in self._conflicts.values()
+        )
+
+    def _validate_result(self, result: TaskResult) -&gt; str | None:
+        task = self._tasks.get(result.task_id)
+        if task is None:
+            return "unknown task_id"
+        if result.owner != task.owner:
+            return f"owner must be {task.owner!r}"
+        if result.status != "completed":
+            return "only a completed result can enter shared working state"
+        missing = set(task.required_output_keys) - set(result.output)
+        if missing:
+            return f"required output keys are missing: {sorted(missing)}"
+        if not result.evidence:
+            return "completed result must include evidence"
+        missing_dependencies = set(task.depends_on) - set(self._results)
+        if missing_dependencies:
+            return f"dependencies are not published: {sorted(missing_dependencies)}"
+        blocked_dependencies = [
+            dep for dep in task.depends_on if self._has_unresolved_conflict(dep)
+        ]
+        if blocked_dependencies:
+            return f"dependencies have unresolved conflicts: {blocked_dependencies}"
+        return None
+
+    def context_for(self, task_id: str) -&gt; ContextPacket:
+        """Return only declared dependencies and the task slot's current version."""
+
+        if task_id not in self._tasks:
+            raise ContextUnavailable(f"unknown task_id: {task_id}")
+        task = self._tasks[task_id]
+        missing = [dep for dep in task.depends_on if dep not in self._results]
+        if missing:
+            raise ContextUnavailable(f"dependencies are not published: {missing}")
+        conflicted = [
+            dep for dep in task.depends_on if self._has_unresolved_conflict(dep)
+        ]
+        if conflicted:
+            raise ContextUnavailable(
+                f"dependencies have unresolved conflicts: {conflicted}"
+            )
+        dependencies = {
+            dep: self._copy_result(self._results[dep]) for dep in task.depends_on
+        }
+        return ContextPacket(
+            task=task,
+            dependencies=dependencies,
+            expected_version=self._versions[task_id],
+        )
+
+    def publish(
+        self,
+        result: TaskResult,
+        *,
+        expected_version: int,
+        operation_id: str,
+    ) -&gt; PublishDecision:
+        """Validate and publish once; never overwrite a task slot implicitly."""
+
+        operation_id = operation_id.strip()
+        task_id = result.task_id
+        current_version = self._versions.get(task_id, 0)
+        if not operation_id:
+            return PublishDecision(
+                "rejected", task_id, current_version, "operation_id must be non-empty"
+            )
+
+        previous = self._operations.get(operation_id)
+        if previous is not None:
+            previous_result, previous_expected, previous_decision = previous
+            if previous_result == result and previous_expected == expected_version:
+                return PublishDecision(
+                    status="duplicate",
+                    task_id=task_id,
+                    current_version=self._versions.get(task_id, 0),
+                    reason="the same operation was already processed",
+                    conflict_id=previous_decision.conflict_id,
+                    original_status=previous_decision.status,
+                )
+            return PublishDecision(
+                "rejected",
+                task_id,
+                current_version,
+                "operation_id was reused with a different payload",
+            )
+
+        validation_error = self._validate_result(result)
+        if validation_error:
+            self._events.append(
+                AuditEvent("rejected", task_id, result.owner, validation_error)
+            )
+            return PublishDecision(
+                "rejected", task_id, current_version, validation_error
+            )
+
+        stored_result = self._copy_result(result)
+        current = self._results.get(task_id)
+        if current is None:
+            if expected_version != 0:
+                reason = (
+                    f"stale snapshot: expected version {expected_version}, current is 0"
+                )
+                self._events.append(
+                    AuditEvent("rejected", task_id, result.owner, reason)
+                )
+                return PublishDecision("rejected", task_id, 0, reason)
+
+            self._results[task_id] = stored_result
+            self._versions[task_id] = 1
+            decision = PublishDecision(
+                "accepted", task_id, 1, "result committed to its task slot"
+            )
+            self._operations[operation_id] = (
+                stored_result,
+                expected_version,
+                decision,
+            )
+            self._events.append(
+                AuditEvent("accepted", task_id, result.owner, operation_id)
+            )
+            return decision
+
+        reason = (
+            "stale snapshot"
+            if expected_version != self._versions[task_id]
+            else "task slot is already published"
+        )
+        conflict_id = f"conflict-{len(self._conflicts) + 1}"
+        conflict = ConflictRecord(
+            conflict_id=conflict_id,
+            task_id=task_id,
+            accepted=self._copy_result(current),
+            proposed=stored_result,
+            expected_version=expected_version,
+            current_version=self._versions[task_id],
+            operation_id=operation_id,
+            reason=reason,
+        )
+        self._conflicts[conflict_id] = conflict
+        decision = PublishDecision(
+            "conflict",
+            task_id,
+            self._versions[task_id],
+            reason,
+            conflict_id=conflict_id,
+        )
+        self._operations[operation_id] = (
+            stored_result,
+            expected_version,
+            decision,
+        )
+        self._events.append(
+            AuditEvent("conflict", task_id, result.owner, conflict_id)
+        )
+        return decision
+
+    def resolve(
+        self,
+        conflict_id: str,
+        *,
+        action: str,
+        resolved_by: str,
+    ) -&gt; ResolutionDecision:
+        """Apply an explicit lead policy: keep the accepted result or replace it."""
+
+        if conflict_id not in self._conflicts:
+            raise CoordinationError(f"unknown conflict_id: {conflict_id}")
+        if action not in {"keep_existing", "accept_proposed"}:
+            raise CoordinationError(
+                "action must be 'keep_existing' or 'accept_proposed'"
+            )
+        if not resolved_by.strip():
+            raise CoordinationError("resolved_by must be non-empty")
+
+        conflict = self._conflicts[conflict_id]
+        if conflict.resolution is not None:
+            raise CoordinationError(f"{conflict_id} is already resolved")
+        if (
+            action == "accept_proposed"
+            and self._versions[conflict.task_id] != conflict.current_version
+        ):
+            raise CoordinationError(
+                f"{conflict_id} was created for an older task-slot version"
+            )
+
+        if action == "accept_proposed":
+            self._results[conflict.task_id] = self._copy_result(conflict.proposed)
+            self._versions[conflict.task_id] += 1
+
+        self._conflicts[conflict_id] = replace(
+            conflict,
+            resolution=action,
+            resolved_by=resolved_by,
+        )
+        self._events.append(
+            AuditEvent("resolved", conflict.task_id, resolved_by, action)
+        )
+        return ResolutionDecision(
+            conflict_id=conflict_id,
+            action=action,
+            task_id=conflict.task_id,
+            current_version=self._versions[conflict.task_id],
+            resolved_by=resolved_by,
+        )
+
+    def accepted_result(self, task_id: str) -&gt; TaskResult | None:
+        """Return a defensive copy of the accepted result."""
+
+        result = self._results.get(task_id)
+        return self._copy_result(result) if result is not None else None
+
+    def conflicts(self, *, unresolved_only: bool = False) -&gt; tuple[ConflictRecord, ...]:
+        """Return defensive copies of conflict records for lead review."""
+
+        items = self._conflicts.values()
+        if unresolved_only:
+            items = (item for item in items if item.resolution is None)
+        return tuple(
+            replace(
+                item,
+                accepted=self._copy_result(item.accepted),
+                proposed=self._copy_result(item.proposed),
+            )
+            for item in items
+        )
+
+    @property
+    def events(self) -&gt; tuple[AuditEvent, ...]:
+        return tuple(self._events)
 
 
 if __name__ == "__main__":
-    def researcher(ctx, me):
-        ctx.write("facts", ["A", "B"], me)
+    tasks = (
+        TaskSpec("research", "researcher", required_output_keys=("facts",)),
+        TaskSpec(
+            "draft",
+            "writer",
+            depends_on=("research",),
+            required_output_keys=("text",),
+        ),
+    )
+    store = CoordinationStore(tasks)
+    packet = store.context_for("research")
+    accepted = TaskResult(
+        "research",
+        "researcher",
+        "completed",
+        {"facts": ["A", "B"]},
+        ("source:1",),
+        remote_agent="research.example",
+        remote_task_id="remote-77",
+    )
+    print(store.publish(accepted, expected_version=packet.expected_version, operation_id="op-1"))
 
-    def writer(ctx, me):
-        ctx.write("draft", f"черновик по {len(ctx.read('facts'))} фактам", me)
+    competing = replace(accepted, output={"facts": ["X"]}, remote_task_id="remote-78")
+    conflict = store.publish(competing, expected_version=0, operation_id="op-2")
+    print(conflict)
+    print("accepted state:", store.accepted_result("research"))
+    store.resolve(conflict.conflict_id, action="keep_existing", resolved_by="lead")
+    print("draft context:", store.context_for("draft").dependencies)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-outputs-multi-agent-process-py" open><summary><span class="fname">outputs/multi_agent_process.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""A runnable phase-8 process with governed context handoff.
 
-    def rogue(ctx, me):
-        ctx.write("facts", ["X"], me)            # перезапишет facts — конфликт
+Keep this file next to ``../code/coordination.py`` and run:
 
-    ctx = run_process([("researcher", researcher), ("writer", writer), ("rogue", rogue)])
-    print("data:", ctx.data)
-    print("conflicts:", ctx.conflicts)
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-08-multi-agent-orchestration-03-coordination-and-context-outputs-multi-agent-process-py" open><summary><span class="fname">outputs/multi_agent_process.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""multi_agent_process.py — артефакт урока 8.3: сквозной мульти-агентный процесс.
+    python outputs/multi_agent_process.py
 
-Самодостаточно, без зависимостей. Объединяет Фазу 8: оркестратор раздаёт роли
-субагентам, субагенты пишут в общий контекст (с детекцией конфликтов), lead сводит
-результат. В проде субагенты — это LLM-агенты (Claude subagents / Agent SDK).
-
-Запуск:  python multi_agent_process.py
+The deterministic workers stand in for local or A2A agents. The important part is
+the boundary around their results: minimal dependency context, publish-once task
+slots, explicit conflict resolution, and an audit trail.
 """
 
+from __future__ import annotations
 
-class SharedContext:
-    """Общий blackboard с авторами записей и детекцией конфликтов."""
-
-    def __init__(self):
-        self.data, self.writers, self.conflicts = {}, {}, []
-
-    def write(self, key, value, agent):
-        if key in self.data and self.writers[key] != agent and self.data[key] != value:
-            self.conflicts.append({"key": key, "by": agent, "prev_by": self.writers[key]})
-        self.data[key] = value
-        self.writers[key] = agent
-
-    def read(self, key, default=None):
-        return self.data.get(key, default)
+from dataclasses import dataclass
+from pathlib import Path
+import sys
 
 
-# --- субагенты-роли (в проде — LLM-агенты со своим контекстом) ---
-def researcher(ctx, me):
-    ctx.write("facts", ["возврат 14 дней", "гарантия 12 мес"], me)
+LESSON_CODE = Path(__file__).resolve().parents[1] / "code"
+if str(LESSON_CODE) not in sys.path:
+    sys.path.insert(0, str(LESSON_CODE))
+
+from coordination import (  # noqa: E402
+    ContextUnavailable,
+    CoordinationStore,
+    TaskResult,
+    TaskSpec,
+)
 
 
-def writer(ctx, me):
-    facts = ctx.read("facts", [])
-    ctx.write("draft", f"Памятка по {len(facts)} пунктам: " + "; ".join(facts), me)
+@dataclass(frozen=True)
+class ProcessReport:
+    status: str
+    final_text: str | None
+    blocked_before_resolution: bool
+    conflict_ids: tuple[str, ...]
+    event_kinds: tuple[str, ...]
 
 
-def reviewer(ctx, me):
-    draft = ctx.read("draft", "")
-    ctx.write("review", "ок" if "14 дней" in draft else "проверить факты", me)
+def _publish_sources(store: CoordinationStore) -&gt; None:
+    market = TaskResult(
+        task_id="market",
+        owner="researcher",
+        status="completed",
+        output={"claims": ["спрос смещается к локальным решениям"]},
+        evidence=("https://example.org/market",),
+        remote_agent="research.example",
+        remote_task_id="remote-market-1",
+    )
+    risks = TaskResult(
+        task_id="risks",
+        owner="analyst",
+        status="completed",
+        output={"risks": ["источник покрывает только один регион"]},
+        evidence=("fixture:risk-register",),
+    )
+    store.publish(market, expected_version=0, operation_id="publish:market")
+    store.publish(risks, expected_version=0, operation_id="publish:risks")
 
 
-def orchestrate(steps):
-    """Lead: прогоняет субагентов над общим контекстом и сводит результат."""
-    ctx = SharedContext()
-    for name, fn in steps:
-        fn(ctx, name)
-    return {"result": ctx.read("draft"), "review": ctx.read("review"),
-            "conflicts": ctx.conflicts}
+def run_process(*, conflict_action: str | None = "keep_existing") -&gt; ProcessReport:
+    """Run fan-out → governed publication → fan-in.
+
+    ``conflict_action=None`` deliberately leaves the conflict unresolved and proves
+    that the writer cannot receive a context packet. Otherwise the lead explicitly
+    chooses ``keep_existing`` or ``accept_proposed`` before fan-in continues.
+    """
+
+    tasks = (
+        TaskSpec("market", "researcher", required_output_keys=("claims",)),
+        TaskSpec("risks", "analyst", required_output_keys=("risks",)),
+        TaskSpec(
+            "brief",
+            "writer",
+            depends_on=("market", "risks"),
+            required_output_keys=("text",),
+        ),
+    )
+    store = CoordinationStore(tasks)
+    _publish_sources(store)
+
+    competing_market = TaskResult(
+        task_id="market",
+        owner="researcher",
+        status="completed",
+        output={"claims": ["спрос не изменился"]},
+        evidence=("https://example.org/alternate",),
+        remote_agent="research.example",
+        remote_task_id="remote-market-2",
+    )
+    conflict = store.publish(
+        competing_market,
+        expected_version=0,
+        operation_id="publish:market:competing",
+    )
+
+    blocked_before_resolution = False
+    try:
+        store.context_for("brief")
+    except ContextUnavailable:
+        blocked_before_resolution = True
+
+    if conflict_action is None:
+        return ProcessReport(
+            status="needs_resolution",
+            final_text=None,
+            blocked_before_resolution=blocked_before_resolution,
+            conflict_ids=(conflict.conflict_id,),
+            event_kinds=tuple(event.kind for event in store.events),
+        )
+
+    store.resolve(
+        conflict.conflict_id,
+        action=conflict_action,
+        resolved_by="lead",
+    )
+    packet = store.context_for("brief")
+    claims = packet.dependencies["market"].output["claims"]
+    risks = packet.dependencies["risks"].output["risks"]
+    final_text = f"Вывод: {claims[0]}. Ограничение: {risks[0]}."
+    final_result = TaskResult(
+        task_id="brief",
+        owner="writer",
+        status="completed",
+        output={"text": final_text},
+        evidence=("task:market", "task:risks"),
+    )
+    final_decision = store.publish(
+        final_result,
+        expected_version=packet.expected_version,
+        operation_id="publish:brief",
+    )
+
+    return ProcessReport(
+        status="completed" if final_decision.status == "accepted" else "failed",
+        final_text=final_text,
+        blocked_before_resolution=blocked_before_resolution,
+        conflict_ids=tuple(item.conflict_id for item in store.conflicts()),
+        event_kinds=tuple(event.kind for event in store.events),
+    )
 
 
 if __name__ == "__main__":
-    out = orchestrate([("researcher", researcher), ("writer", writer), ("reviewer", reviewer)])
-    print("Результат :", out["result"])
-    print("Ревью     :", out["review"])
-    print("Конфликты :", out["conflicts"] or "нет")
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+    unresolved = run_process(conflict_action=None)
+    completed = run_process(conflict_action="keep_existing")
+    print("До решения lead:", unresolved)
+    print("После решения lead:", completed)
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~5 · <strong>DoD:</strong> 17 behavioral tests зелёные; независимые task-slots не конфликтуют; retry идемпотентен; competing publish не меняет accepted state; неразрешённый конфликт блокирует зависимый fan-in; после явного решения lead сквозной процесс завершается с ограниченным context packet и сохранённым provenance.</p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/a2a-and-server-cards/"><small>← 8.2</small>A2A: Agent Cards и удалённая передача задач</a><a href="../../lessons/frameworks-vs-nocode/" style="text-align:right"><small>8.4 →</small>Оркестрация: фреймворки vs no-code</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=c7abe8e87e8c"></script>
-  <script src="../../progress.js?v=c7abe8e87e8c"></script>
-  <script src="../../header.js?v=c7abe8e87e8c"></script>
-  <script src="../../app.js?v=c7abe8e87e8c"></script>
+  <script src="../../data.js?v=ca10c3a1b16c"></script>
+  <script src="../../progress.js?v=ca10c3a1b16c"></script>
+  <script src="../../header.js?v=ca10c3a1b16c"></script>
+  <script src="../../app.js?v=ca10c3a1b16c"></script>
 </body>
 </html>

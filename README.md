@@ -402,7 +402,7 @@ side effect для завершения фазы не нужен: механик
 |---|---|---|---|---|---|
 | 8.1 | Оркестратор и субагенты | Контрактный fan-out/fan-in с проверкой результатов и контролируемым отказом | Две независимые ветви и одна сборка в доступной среде субагентов | Проект мульти-агентного сценария | `phases/08-multi-agent-orchestration/01-orchestrator-and-subagents` |
 | 8.2 | A2A: Agent Cards и удалённая передача задач | Офлайн-адаптер: совместимость Agent Card и приёмка Task/Artifact | Один handoff через официальный A2A SDK | Спецификация удалённого A2A-handoff | `phases/08-multi-agent-orchestration/02-a2a-and-server-cards` |
-| 8.3 | Координация и контекст | Передача состояния и предотвращение конфликтов | Прогон мульти-агентного процесса | Рабочий мульти-агентный процесс | `phases/08-multi-agent-orchestration/03-coordination-and-context` |
+| 8.3 | Координация и контекст | Task-slots, ограниченные context packets, идемпотентная публикация и conflict gate | Разнести принятый A2A-результат между working state и audit trail | Рабочий процесс с явным разрешением конфликта | `phases/08-multi-agent-orchestration/03-coordination-and-context` |
 | 8.4 | Оркестрация: фреймворки vs no-code | Мини-граф процесса своими руками (как LangGraph) | Тот же процесс в LangGraph / n8n | Матрица «когда фреймворк, когда no-code» | `phases/08-multi-agent-orchestration/04-frameworks-vs-nocode` |
 
 **Домашнее задание.** Собрать процесс из 2–3 агентов под реальную задачу: обосновать
