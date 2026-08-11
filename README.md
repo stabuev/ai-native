@@ -423,7 +423,7 @@ failure mode либо честно оставить решение условн�
 |---|---|---|---|---|---|
 | 9.1 | От токенов к бюджету процесса | Калькулятор rate cards и call mix с проверкой входных контрактов | Base/upper смета процесса из handoff 8.4 | Проверяемый бюджетный baseline для 9.2 | `phases/09-model-economics-finops/01-pricing-2026` |
 | 9.2 | Какую модель под какую задачу | Селектор cheapest passing candidate и бюджет policy | Сопоставимый offline eval по task classes | Доказательная routing matrix с бюджетом «до/после» | `phases/09-model-economics-finops/02-model-per-task` |
-| 9.3 | Паттерны экономии | Роутер + каскад с quality-gate | Prompt caching и batch API провайдеров | cost-aware router skill | `phases/09-model-economics-finops/03-cost-saving-patterns` |
+| 9.3 | Runtime-каскад и паттерны экономии | Каскад с безопасным `unresolved`, trace, scorer cost и cost per accepted | Решение о применимости prompt caching и batch | Проверяемый cost-aware router skill для handoff в FinOps | `phases/09-model-economics-finops/03-cost-saving-patterns` |
 | 9.4 | FinOps для ИИ | Тегирование запросов (команда/модель/cache-hit) | Лимиты, алерты, мониторинг токенов | Бюджет-дашборд + расчёт ROI | `phases/09-model-economics-finops/04-finops-for-ai` |
 
 **Домашнее задание.** Спроектировать схему оркестрации под свой процесс и посчитать бюджет «до/после».

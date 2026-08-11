@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>9.3 Паттерны экономии — AI Native</title>
-  <meta name="description" content="Сначала дёшево, эскалация по необходимости: каскад + кэш + batch дают кратную экономию.">
+  <title>9.3 Runtime-каскад и паттерны экономии — AI Native</title>
+  <meta name="description" content="Урок 9.3 курса AI Native: Runtime-каскад и паттерны экономии. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/cost-saving-patterns/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="9.3 Паттерны экономии — AI Native">
-  <meta property="og:description" content="Сначала дёшево, эскалация по необходимости: каскад + кэш + batch дают кратную экономию.">
+  <meta property="og:title" content="9.3 Runtime-каскад и паттерны экономии — AI Native">
+  <meta property="og:description" content="Урок 9.3 курса AI Native: Runtime-каскад и паттерны экономии. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/cost-saving-patterns/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=5b47f8516ac8">
+  <link rel="stylesheet" href="../../style.css?v=4e3a528b2117">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,220 +31,1303 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.3 · Паттерны экономии</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В 9.2 мы построили статическую policy: для известного task class она до вызова выбирает cheapest model that passes по сопоставимому offline evidence.</strong> Но новый или пограничный запрос может отличаться от eval, а policy не видит качество конкретного ответа. Теперь добавим runtime-паттерн: <strong>пробовать дёшево, проверять результат и эскалировать по факту</strong>, а затем рассмотрим инфраструктурные скидки.</p><blockquote><strong>MOTTO.</strong> Сначала дёшево, эскалация по необходимости: каскад + кэш + batch дают кратную экономию.</blockquote><h2>PROBLEM</h2><p>Статическая policy 9.2 принимает решение до вызова по результатам зафиксированного eval. Для стабильного класса это полезно: не нужно каждый раз платить за пробную модель. Но отдельный production-вход может оказаться новым, пограничным или попасть под drift. До ответа policy не знает, справилась ли выбранная модель именно сейчас.</p><p>Надёжнее судить <strong>по результату</strong>: запустить дешёвую модель, проверить качество ответа, и эскалировать на сильную <strong>только если</strong> дешёвая не дотянула. Это <strong>каскад</strong>. Сверху — инфраструктурные скидки (prompt caching, batch API), которые стэкаются с каскадом. Вместе — кратная экономия. Соберём каскад с quality-gate и честно посмотрим, когда он выигрывает, а когда нет.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Каскад — это <strong>«сначала спроси стажёра, не справился — эскалируй к старшему»</strong>. Большинство задач закрывает дешёвый исполнитель; дорогого эксперта подключаешь, только когда дешёвый явно не вытянул.</p><p>Каскад — из работы <strong>FrugalGPT</strong>, и там это лишь <strong>одна из трёх</strong> стратегий экономии, которые стэкаются: <strong>prompt adaptation</strong> (сжать вход — короче промпт, меньше токенов), <strong>LLM approximation</strong> (кэш ответов и дообучение мелкой модели) и <strong>LLM cascade</strong> (наша лестница моделей со scoring-функцией). Результат у FrugalGPT двойной: либо <strong>то же качество, что у лучшей модели (GPT-4), дешевле до 98%</strong>, либо <strong>+4% к точности за ту же цену</strong>. То есть экономия — это не только «срезать счёт», но и «за те же деньги получить больше».</p><p>Но у каскада есть цена: за <strong>проваленную</strong> дешёвую попытку ты всё равно заплатил. Поэтому каскад выгоден, когда дешёвые модели проходят <strong>часто</strong>; если почти всё сложное — он, наоборот, дороже, чем сразу звать топ.</p><h3>Как это работает</h3><pre><code>запрос → cheap → quality &gt;= gate? ──да──► ответ (заплатили мало)
-                     │ нет
-                     ▼
-                  mid → quality &gt;= gate? ──да──► ответ
-                     │ нет
-                     ▼
-                  top → ответ (платим за топ только когда нужно)
-   + prompt caching (чтение 0.1× входа)  + batch (−50%)  — стэкаются</code></pre><ul><li><code>cascade(request, answer_fn, quality_fn, gate)</code> — идти по лестнице моделей (дешёвая→дорогая), накапливая стоимость; на каждой проверять <code>quality_fn(request, answer)</code>; вернуть первый ответ с качеством ≥ <code>gate</code> (или лучший доступный, если до топа никто не прошёл).</li><li><code>quality_fn</code> — оценка качества (здесь стаб; в проде — дешёвая <strong>модель-судья</strong> из 2.5, чтобы не эскалировать зря).</li><li><code>always_top_cost()</code> — сколько стоило бы «всё через топ», для сравнения экономии.</li></ul><p>В терминах FrugalGPT каскад держится на двух функциях: <strong>generation function</strong> задаёт порядок моделей (у нас — фиксированная лестница <code>CASCADE</code> дёшево→дорого), а <strong>scoring function</strong> решает, принять ответ или эскалировать (у нас — <code>quality_fn</code> + порог <code>gate</code>). Ключ — <strong>quality-gate</strong>: порог, ниже которого ответ считается недостаточным и запускает следующую модель.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Лестница с условной ценой за вызов: <code>flash=1, sonnet=10, opus=30</code>, порог <code>gate=0.7</code>. Стаб качества: простое тянет любая модель (0.9), сложное — только Opus.</p><pre><code>"простой вопрос":
-  flash  → quality 0.9 ≥ 0.7  → СТОП.  cost = 1
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.3 · Runtime-каскад и паттерны экономии</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Результат урока:</strong> после урока студент сможет для неопределённого или пограничного task class построить ограниченный runtime-каскад с откалиброванным post-answer gate, отличить непройденный gate от ошибки измерения, вернуть <code>accepted</code> или <code>unresolved</code>, посчитать полную стоимость генераций и оценок на неизменном workload и обосновать применимость prompt caching и batch.</p><p><strong>Опоры:</strong> в 2.5 ты определил grader и eval-набор; в 7.5 отделил ошибку исполнения от провала качества и защитил critical slices; в 9.1 собрал rate cards и call mix; в 9.2 выбрал <code>cheapest model that passes</code> для классов с достаточным offline evidence. <strong>Дальше:</strong> 9.4 агрегирует трассы каскада по task class, модели, результату и типу стоимости и проверяет, дала ли оптимизация экономию на accepted outcome.</p><p><strong>Requires:</strong> обязательная практика работает офлайн на Python 3 и <code>pytest</code>, без API-ключей и сети. Для переноса в production понадобятся собственные eval, traces и актуальные rate cards выбранного провайдера.</p><blockquote><strong>Главная мысль.</strong> Каскад экономит не потому, что начинает с дешёвой модели, а потому, что умеет надёжно принять удачный дешёвый ответ, ограничить число неудачных попыток и честно оставить непроверенный результат нерешённым.</blockquote><h2>Проблема: статическая policy не видит конкретный ответ</h2><p>В 9.2 мы выбрали модель <strong>до вызова</strong>. Для стабильного <code>ticket_labeling</code> это правильный путь: один сопоставимый eval доказал, что <code>fixture/balanced-v1</code> проходит требования, поэтому начинать каждый запрос с заведомо слабого кандидата было бы лишней тратой.</p><p>Но в handoff 9.2 могли остаться другие случаи:</p><ul><li>новый task class ещё имеет статус <code>review</code>;</li><li>распределение production-входов изменилось — это называют <strong>drift</strong>, то есть заметным расхождением новых входов с теми, на которых собирали evidence;</li><li>отдельные пограничные входы распознаются только после генерации;</li><li>ответ можно проверить детерминированным правилом или другим надёжным сигналом до того, как он вызовет необратимое действие.</li></ul><p>Здесь помогает <strong>runtime-каскад</strong>: последовательность кандидатов, в которой система после каждой генерации проверяет конкретный ответ и только при провале переходит к следующей модели.</p><pre><code>request
+  → candidate 1 → оценка ответа → pass → accepted
+                         │ fail
+                         ▼
+                  candidate 2 → pass → accepted
+                         │ fail
+                         ▼
+                  candidate 3 → fail → unresolved</code></pre><p>Последняя стрелка принципиальна. Самая дорогая модель может тоже ошибиться. Поэтому «дошли до top» и «получили допустимый ответ» — разные события.</p><h2>Из каких контрактов состоит каскад</h2><h3>1. Task class и лестница кандидатов</h3><p>Каскад не работает для абстрактных «простых вопросов». Он получает конкретный <code>task_class</code> с известным входным контрактом и ценой ошибки. Из handoff 9.2 приходят:</p><ul><li>точные <code>model_id</code> и <code>mode</code>;</li><li><code>rate_card_id</code> и стоимость попытки;</li><li>порядок кандидатов от менее дорогого к более дорогому;</li><li>максимально допустимое число попыток.</li></ul><p>В уроке используются вымышленные стабильные ID <code>fixture/economy-v1</code>, <code>fixture/balanced-v1</code> и <code>fixture/frontier-v1</code>. Они делают упражнение воспроизводимым и не являются рекомендацией конкретного публичного продукта.</p><h3>2. Answer assessor</h3><p><strong>Assessor</strong>, или проверяющий, получает конкретный ответ и возвращает evidence для решения. Возможны три основных варианта:</p><ol><li><strong>Детерминированная проверка:</strong> JSON проходит schema, SQL выполняется только на разрешённых таблицах, ссылки действительно присутствуют в источнике. Если нужный инвариант можно проверить кодом, LLM-судья не нужен.</li><li><strong>Человек по рубрике:</strong> подходит для дорогих ошибок и небольшой нагрузки, но добавляет время и стоимость.</li><li><strong>Model judge:</strong> отдельная модель применяет заранее заданную рубрику. Это не «готовая функция из 2.5»: её нужно отдельно сравнить с человеческой разметкой, проверить на critical slices и учитывать как ещё один платный вызов.</li></ol><p>В нашем контракте assessor возвращает:</p><pre><code>{
+    "score": "0.94",          # число от 0 до 1
+    "critical_pass": True,    # защищённые случаи не нарушены
+    "cost": "0.25",          # стоимость именно этой оценки
+}</code></pre><p>Низкий <code>score</code> означает «ответ измерен и не прошёл». Таймаут assessor означает «мы не знаем качество». Это разные состояния: первое разрешает эскалацию, второе должно завершиться как <code>unresolved</code> или перейти в заранее определённый ручной fallback.</p><h3>3. Post-answer gate</h3><p><strong>Post-answer gate</strong> — правило принятия уже полученного ответа. В упражнении оно содержит:</p><pre><code>{
+    "gate_id": "policy-exception-review-v2",
+    "min_score": "0.90",
+    "require_critical_pass": True,
+}</code></pre><p><code>gate_id</code> связывает решение с конкретной версией рубрики, калибровки и eval. Порог <code>0.90</code> сам по себе ничего не означает: его смысл задаёт именно процедура измерения. Перенести число из другого task class — всё равно что измерить температуру линейкой и сравнить её с нормой в градусах.</p><p>Gate задают до сравнения вариантов и калибруют на данных 2.5/7.5. Если модель имеет высокий средний score, но нарушила защищённый critical case, ответ не принимается.</p><h3>4. Два корректных финала</h3><p>Каскад возвращает только один из двух статусов:</p><ul><li><code>accepted</code> — конкретная попытка прошла все gates; поле <code>accepted_by</code> содержит exact model ID;</li><li><code>unresolved</code> — ни одна попытка не доказала допустимость, исчерпан лимит или сломалось измерение.</li></ul><p>Для <code>unresolved</code> поле <code>answer</code> остаётся пустым. Кандидатские ответы сохраняются в trace для разбора, но не выдаются пользователю как проверенный результат. Следующее действие — ручная проверка, безопасный baseline или остановка — задаётся продуктовым контрактом, а не выбирается библиотекой молча.</p><h2>Разбор: где появляется экономия</h2><p>Пусть для <code>policy_exception_review</code> подготовлена учебная лестница:</p><table><thead><tr><th>Candidate</th><th>Generation cost</th><th>Что означает</th></tr></thead><tbody><tr><td><code>fixture/economy-v1</code></td><td>1.00</td><td>первая попытка</td></tr><tr><td><code>fixture/balanced-v1</code></td><td>4.00</td><td>первая эскалация</td></tr><tr><td><code>fixture/frontier-v1</code></td><td>12.00</td><td>последняя разрешённая попытка</td></tr></tbody></table><p>Каждая оценка assessor стоит <code>0.25</code>. Gate требует <code>score &gt;= 0.90</code> и прохождения critical slice.</p><p>Перед чтением расчёта предскажи ответы на два вопроса:</p><ol><li>Сколько будет стоить запрос, если первая модель сразу пройдёт gate?</li><li>Что вернёт система, если даже <code>fixture/frontier-v1</code> получит <code>0.88</code>?</li></ol><h3>Обычный вход</h3><pre><code>economy: generation 1.00 + assessment 0.25
+         score 0.94, critical pass → accepted
 
-"сложный вопрос":
-  flash  → 0.4 &lt; 0.7 → эскалация   (потратили 1)
-  sonnet → 0.4 &lt; 0.7 → эскалация   (потратили 1+10=11)
-  opus   → 0.9 ≥ 0.7 → СТОП.        cost = 1+10+30 = 41</code></pre><p>Теперь смесь — 3 простых + 1 сложный:</p><pre><code>каскад:     1 + 1 + 1 + 41 = 44
-всё на топ: 30 × 4         = 120        → каскад дешевле на 63%</code></pre><p>Каскад выиграл — но обрати внимание на честную деталь: <strong>сам сложный запрос в каскаде стоил 41 против 30 «сразу топ»</strong> — мы переплатили за провалившиеся flash и sonnet. Экономию дали три простых по цене 1 вместо 30. Вывод: каскад окупается <strong>долей простого</strong>. Если бы нагрузка была почти вся сложная, каскад проиграл бы прямому вызову топа — это его граница.</p><h2>BUILD IT</h2><p><strong>Задание: собери каскадный роутер с quality-gate</strong> — дёшево, эскалация по факту. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/9.3-cascade/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>cost_router.py</code>:</p><ul><li><strong><code>CASCADE</code></strong> — лестница <code>[(model, price), ...]</code> от дешёвой к дорогой (<code>flash=1, sonnet=10, opus=30</code>).</li><li><strong><code>cascade(request, answer_fn, quality_fn, gate=0.7, ladder=CASCADE)</code></strong> — идти по <code>ladder</code>: прибавлять <code>price</code> к <code>spent</code>, получить <code>answer = answer_fn(model, request)</code>, оценить <code>q = quality_fn(request, answer)</code>, запомнить <code>{model, answer, quality, cost: spent}</code>; если <code>q &gt;= gate</code> → вернуть. Дошли до конца → вернуть последний (лучший доступный).</li><li><strong><code>always_top_cost(ladder=CASCADE)</code></strong> — цена топ-модели (<code>ladder[-1][1]</code>).</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_cost_router.py</code> зелёные — они проверяют: простой запрос останавливается на самой дешёвой (cost 1); сложный эскалирует до Opus (quality ≥ gate); на смешанной нагрузке каскад дешевле «всегда топ»; если никто не прошёл gate — возвращается верхняя модель.</p><pre><code>pytest code -q          # красное → реализуй cascade → зелёное
-python code/cost_router.py # демо: простой → flash, сложный → opus</code></pre><p><strong>Подсказка.</strong> Копи <code>spent</code> ДО вызова модели (вызов уже стоит денег). Возвращай первый ответ с <code>q &gt;= gate</code>; если цикл закончился — отдавай последний <code>last</code>. <code>quality_fn</code> — заменяемая деталь (стаб ↔ LLM-judge).</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Паттерны экономии в проде стэкаются (мульти-провайдер). Ниже — best practices каждого, а не только «включи и сэкономишь».</p><p><strong>Каскад (best practices):</strong></p><ul><li><strong>Дешёвый scorer.</strong> Если scoring-функция — тяжёлая модель, она съест экономию. Гейт делают мелкой моделью-судьёй (2.5) или эвристикой; он должен быть в разы дешевле эскалации, которую предотвращает.</li><li><strong>Калибруй gate на eval-наборе.</strong> Порог — это компромисс «деньги vs брак»: высокий гонит всё на топ (нет экономии), низкий пропускает плохие ответы. Подбирай его на размеченном наборе (2.5/7.5), а не на глаз.</li><li><strong>Порядок дёшево→дорого и немного ступеней.</strong> 2–3 модели обычно достаточно; лишние ступени добавляют цену провалов без выигрыша.</li><li><strong>Каскад + статическая policy вместе, а не вместо.</strong> Доказанные классы из 9.2 сразу идут на cheapest passing model без лишней попытки; <code>review</code>, пограничные классы и входы с подходящим post-answer quality signal можно страховать каскадом. Не запускай лестницу там, где она добавляет цену, но не снижает риск.</li></ul><p><strong>Prompt caching (best practices — кэш работает по префиксу!):</strong></p><ul><li><strong>Статика в начало, динамика в конец.</strong> Порядок <code>tools → system → messages</code>: стабильное (инструменты, system-промпт, документы) — в начало, изменчивое (таймстамп, ввод пользователя) — в конец. <code>cache_control</code> ставь на <strong>последний неизменный</strong> блок. Частая ошибка: поставить breakpoint после блока с таймстампом — тогда префикс каждый раз разный, кэш <strong>никогда</strong> не попадает, и ты платишь только за записи.</li><li><strong>Следи за минимумом токенов.</strong> Короче порога кэш молча не создаётся (на 2026-06: Opus 4.8 и Sonnet 4.6 — ~1024 токена, Haiku 4.5 — ~4096). Проверяй поля <code>cache_read_input_tokens</code> / <code>cache_creation_input_tokens</code> в ответе: оба 0 → кэш не сработал.</li><li><strong>Выбирай TTL под частоту переиспользования.</strong> 5-минутный кэш (запись 1.25×) обновляется бесплатно при каждом использовании — для частых запросов; 1-часовой (запись 2×) — когда тот же контекст зовут реже, но в пределах часа.</li><li><strong>Помни про инвалидацию.</strong> Изменение на уровне иерархии бьёт этот уровень и все ниже: правка определения инструмента инвалидирует и system, и messages. Стабильный префикс — залог попаданий.</li></ul><p><strong>Batch API:</strong> асинхронные нетерминальные задачи (классификация, eval, массовая генерация) — −50% на вход и выход; стэкается с кэшем.</p><p>Маршрутизация, каскад, кэш и batch дают несколько независимых рычагов, но не гарантируют универсальный процент экономии. Каждый паттерн имеет свою границу применимости, а общий эффект нужно считать на неизменном workload и quality gate как бюджет «до/после».</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> <code>cost-aware-router</code> (skill) → <a href="#f-phases-09-model-economics-finops-03-cost-saving-patterns-outputs-cost-aware-router-skill-md"><code>outputs/cost-aware-router/SKILL.md</code></a></p><p>Скилл каскадного роутера: подставляешь модели, <code>quality_fn</code> и <code>gate</code> — получаешь дешёвую оркестрацию с эскалацией. Зарегистрирован в <a href="#f-claude-skills-cost-aware-router-skill-md"><code>.claude/skills/cost-aware-router</code></a>. Дальше: учёт расходов, лимиты и ROI (9.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать каскад бесплатным на сложном.</strong> За проваленную дешёвую попытку платишь. Каскад окупается долей простого; на почти-всё-сложной нагрузке прямой вызов топа дешевле.</li><li><strong>Дорогой quality-gate.</strong> Если судья — тяжёлая модель, он съест экономию каскада. Гейт — дешёвая модель-судья или эвристика (2.5).</li><li><strong>Слишком высокий или низкий gate.</strong> Высокий порог гонит всё на топ (нет экономии); низкий пропускает брак. Порог калибруют на eval-наборе (2.5/7.5).</li><li><strong>Не стэкать скидки.</strong> Caching и batch комбинируются и между собой, и с каскадом. Использовать только один паттерн — оставить деньги на столе.</li><li><strong>Каскад вместо статической policy, а не вместе.</strong> Если task class уже имеет cheapest passing model из 9.2, начинать каждый вызов с заведомо слабого кандидата — лишняя цена. Каскад нужен там, где остаётся неопределённость и есть проверяемый post-answer signal.</li><li><strong>Динамика перед кэш-breakpoint.</strong> Кэш работает по префиксу: если перед точкой кэширования стоит изменчивый блок (таймстамп, ввод), префикс каждый раз новый и кэш <strong>никогда</strong> не попадает — платишь только за записи. Статика в начало, <code>cache_control</code> на последний неизменный блок.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="9.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://arxiv.org/abs/2305.05176" target="_blank" rel="noopener">Chen et al., 2023 — FrugalGPT</a> — каскад LLM, экономия вплоть до 98%.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic — Prompt caching</a> — чтение из кэша за 0.1× входа.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/batch-processing" target="_blank" rel="noopener">Anthropic — Batch processing</a> — −50% на асинхронные задачи.</li><li><a href="https://platform.openai.com/docs/guides/prompt-caching" target="_blank" rel="noopener">OpenAI — Prompt caching</a> — авто, до −90% input / −80% latency; prefix-match (статику — в начало промпта).</li><li><a href="https://platform.openai.com/docs/guides/batch" target="_blank" rel="noopener">OpenAI — Batch API</a> — −50% на асинхронные задачи, окно 24ч.</li><li><a href="https://ai.google.dev/gemini-api/docs/caching" target="_blank" rel="noopener">Google Gemini — Context caching</a> — implicit (авто) + explicit (−90% на кэш-токены).</li><li><a href="https://github.com/zilliztech/GPTCache" target="_blank" rel="noopener">GPTCache</a> — семантический кэш: возвращает ответ на <strong>похожий</strong> запрос (не только точный), может пропустить вызов LLM.</li><li><a href="https://arxiv.org/abs/2310.12963" target="_blank" rel="noopener">Madaan &amp; Aggarwal et al., 2023 — AutoMix (NeurIPS'24)</a> — self-verification + POMDP-роутер: каскад с эскалацией к большей модели (ровно router + quality-gate урока).</li><li><a href="https://www.maviklabs.com/blog/llm-cost-optimization-2026" target="_blank" rel="noopener">Mavik Labs — LLM Cost Optimization: Routing, Caching, Batching</a> — практический разбор рычагов и % экономии (routing 40–70%, cache ~90% на хите, batch −50%).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-code-test-cost-router-py" open data-test="1"><summary><span class="fname">code/test_cost_router.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from cost_router import cascade, always_top_cost, CASCADE
+total = 1.25</code></pre><h3>Пограничный вход</h3><pre><code>economy:  1.00 + 0.25 → score 0.62 → gate_failed
+balanced: 4.00 + 0.25 → score 0.84 → gate_failed
+frontier:12.00 + 0.25 → score 0.95 → accepted
+
+total = 1.25 + 4.25 + 12.25 = 17.75</code></pre><p>Теперь возьмём неизменный workload: три обычных входа и один пограничный.</p><pre><code>cascade = 3 × 1.25 + 1 × 17.75 = 21.50
+direct  = 4 × (12.00 + 0.25)    = 49.00
+savings = 49.00 − 21.50         = 27.50
+savings% = 27.50 / 49.00 × 100% ≈ 56.12%</code></pre><p>Оба маршрута используют тот же gate и принимают четыре результата, поэтому стоимость сопоставима:</p><pre><code>cascade cost per accepted = 21.50 / 4 = 5.375
+direct cost per accepted  = 49.00 / 4 = 12.25</code></pre><p>Но если все четыре входа пограничные:</p><pre><code>cascade = 4 × 17.75 = 71.00
+direct  = 4 × 12.25 = 49.00</code></pre><p>Каскад становится дороже на <code>22.00</code>: он оплатил восемь заведомо неудачных генераций и их оценки. Значит, экономия зависит не от красивой архитектурной схемы, а от <strong>доли входов, принятых на ранних ступенях</strong>, стоимости assessor и распределения workload.</p><p>Для двух ступеней это видно и в формуле. Если дешёвая попытка стоит <code>c</code>, каждая оценка — <code>s</code>, top — <code>t</code>, а дешёвая модель проходит с вероятностью <code>p</code>, то:</p><pre><code>expected cascade = c + s + (1 − p) × (t + s)
+direct top       = t + s</code></pre><p>Каскад дешевле только когда <code>p &gt; (c + s) / (t + s)</code>. В production лучше не угадывать <code>p</code>, а измерить долю ранних принятия на репрезентативном workload.</p><h3>Когда нельзя публиковать savings</h3><p>Если каскад принял 95 ответов, а direct route — 100, разница в счёте ещё не является экономией: изменился результат. Сначала объясни пять <code>unresolved</code>, сравни качество и цену fallback. Даже одинакового количества недостаточно, если маршруты приняли разные запросы. Поэтому код выставляет <code>comparison_status = not_comparable</code> и не рассчитывает <code>savings</code>, пока профиль <code>accepted/unresolved</code> не совпадает для каждого входа или accepted outcomes нет вовсе.</p><p>Если текущий direct baseline не запускает assessor в production, сопоставимость всё равно нужна. Можно применить один assessor офлайн к записанным ответам обоих маршрутов либо использовать одну человеческую разметку; нельзя сравнивать «каскад прошёл gate» с «top вызван» как будто это один outcome.</p><h2>BUILD IT: ограниченный каскад с полной стоимостью</h2><p>Код здесь необходим: результат урока включает исполняемое правило остановки, различение failure states и воспроизводимый бюджет.</p><p><strong>Задание:</strong> создай <code>ai-native/9.3-cost-cascade/code/cost_router.py</code> и реализуй механизм на стандартной библиотеке.</p><h3>Контракт <code>run_cascade</code></h3><pre><code>run_cascade(
+    task_class,
+    request,
+    ladder,
+    gate,
+    answer_fn,
+    assess_fn,
+    max_attempts=None,
+)</code></pre><p>Функция должна:</p><ol><li>проверить непустую лестницу, уникальность exact candidates и неубывающую стоимость;</li><li>оплатить и записать каждую начатую генерацию;</li><li>отличить <code>generation_failed</code>, <code>assessment_failed</code> и <code>gate_failed</code>;</li><li>учитывать assessment cost отдельно от generation cost;</li><li>принять первый ответ, прошедший score и critical gate;</li><li>остановиться по <code>max_attempts</code>;</li><li>вернуть <code>unresolved</code>, если допустимость не доказана;</li><li>сохранить trace и итоговые <code>generation_cost</code>, <code>assessment_cost</code>, <code>total_cost</code>.</li></ol><p><code>summarize_results(results)</code> должен считать <code>accepted</code>, <code>unresolved</code>, <code>total_cost</code>, распределение <code>accepted_by</code> и <code>cost_per_accepted</code>. Если accepted outcomes нет, последняя метрика равна <code>None</code>, а не нулю.</p><p><code>compare_workload(...)</code> должен прогнать каскад и direct candidate на одних запросах и с одним gate. Экономию можно вернуть только когда оба маршрута дали одинаковый профиль <code>accepted/unresolved</code> на конкретных входах.</p><h3>Что проверяют тесты</h3><ul><li>принятие на первой ступени и включение assessor cost;</li><li>накопление полной трассы при эскалации;</li><li><code>unresolved</code>, если последняя модель не прошла;</li><li>critical failure при высоком среднем score;</li><li>отдельные состояния generation и assessment failure;</li><li>лимит попыток;</li><li>смешанный workload, где каскад дешевле;</li><li>неблагоприятный workload, где каскад дороже;</li><li>запрет savings при разных accepted outcomes, даже если совпало только их количество;</li><li>некорректный score и неправильную лестницу.</li></ul><pre><code>pytest code -q
+python code/cost_router.py</code></pre><p>Демо должно показать <code>cascade total = 21.50</code>, <code>direct total = 49.00</code> и <code>savings = 27.50</code> для учебного workload. Все суммы считаются через <code>Decimal</code>, чтобы промежуточное округление не меняло решение.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны три способа пройти упражнение: собрать самостоятельно, свериться с эталоном или делегировать реализацию ИИ и проверить её теми же тестами.</p><h2>Перенос: какой рычаг применять</h2><p>Каскад, prompt caching и batch решают разные проблемы. Они могут сочетаться у некоторых провайдеров и режимов, но сочетание нужно проверять по точной rate card, а не считать универсальным свойством.</p><table><thead><tr><th>Наблюдение о workload</th><th>Возможный рычаг</th><th>Что проверить до решения</th></tr></thead><tbody><tr><td>Известный task class уже имеет сильное evidence</td><td>Статическая policy 9.2</td><td>Не добавляет ли каскад заведомо слабую попытку</td></tr><tr><td>Качество видно только после ответа, ранние кандидаты часто проходят</td><td>Runtime-каскад</td><td>Калибровку gate, цену assessor, лимит времени и действие для unresolved</td></tr><tr><td>Во многих запросах повторяется длинное начало prompt</td><td>Prompt caching</td><td>Exact prefix, минимальную длину, write/read meters, TTL и фактический hit</td></tr><tr><td>Результат не нужен сразу, есть независимые запросы</td><td>Batch API</td><td>Асинхронный SLA, тариф, лимиты, ошибки и сопоставление результатов</td></tr><tr><td>Повторяются похожие, но не идентичные запросы</td><td>Semantic response cache</td><td>Риск устаревшего или смыслово неверного ответа, invalidation и новый eval</td></tr></tbody></table><h3>Prompt caching без магического процента</h3><p><strong>Prefix</strong>, или префикс, — неизменное начало prompt. Provider может повторно использовать вычисления только при совпадении поддерживаемой части префикса. Поэтому стабильные tools, system instructions и документы ставят раньше, а timestamp и пользовательский ввод — позже.</p><p><strong>Cache write</strong> — первая платная запись префикса; <strong>cache read</strong> — последующее чтение. <strong>TTL</strong> (<code>time to live</code>) — время, пока запись может быть переиспользована. Цена cache read не равна экономии всего запроса: остаются запись, изменяемый input, output и промахи.</p><p>Например, документация Anthropic на дату проверки <code>2026-08-11</code> указывает для поддерживаемых моделей коэффициенты <code>1.25×</code> за 5-минутную запись, <code>2×</code> за часовую и <code>0.1×</code> за чтение относительно обычного input. Там же указаны модельные минимумы длины и поля <code>cache_creation_input_tokens</code> / <code>cache_read_input_tokens</code>. Эти числа принадлежат конкретному контракту Anthropic и могут измениться; переносить их в OpenAI или Gemini нельзя.</p><h3>Batch — это обмен времени ответа на цену и пропускную способность</h3><p>Batch API обрабатывает набор независимых запросов асинхронно. Он подходит для eval, массовой классификации и фоновой генерации, но не для интерактивного ответа, который пользователь ждёт сейчас.</p><p>На дату проверки официальные Batch API Anthropic и OpenAI заявляют <code>50%</code> относительно соответствующих синхронных ставок и completion window до <code>24</code> часов. Это условия конкретных API, а не определение слова batch. Перед расчётом проверь точный endpoint, модель, ограничения и ошибки; затем измерь actual cost.</p><p>Anthropic документирует сочетание prompt caching с Message Batches, но cache hits внутри асинхронной конкурентной обработки предоставляются best effort. Даже официально совместимые модификаторы не гарантируют конкретный hit rate на твоём workload.</p><h2>SHIP IT: проверяемая спецификация маршрута</h2><p><strong>Артефакт:</strong> <a href="#f-phases-09-model-economics-finops-03-cost-saving-patterns-outputs-cost-aware-router-skill-md"><code>outputs/cost-aware-router/SKILL.md</code></a> + исполняемый <code>cost_router.py</code>.</p><p>Skill не выбирает «модель подешевле» по названию. Он заставляет сначала подтвердить применимость каскада, записать exact candidates, gate provenance, assessor cost, max attempts и fallback; затем сравнивает один workload и передаёт trace в 9.4.</p><p>Для каждой production-попытки сохрани как минимум:</p><pre><code>task_class, gate_id, status, reason,
+attempted models, accepted_by,
+generation_cost, assessment_cost, total_cost,
+cache mode/hit, batch mode</code></pre><p>Это и есть handoff в FinOps: 9.4 сможет посчитать не только расход по модели, но и стоимость accepted outcome, долю <code>unresolved</code>, частоту эскалаций и цену assessor.</p><h2>Частые ошибки</h2><ul><li><strong>Считать top автоматическим fallback.</strong> Top — последняя попытка, а не доказательство качества. Непройденный gate означает <code>unresolved</code>.</li><li><strong>Не считать assessor.</strong> Бесплатный стаб в тесте не делает production judge бесплатным. Учитывай его стоимость и задержку на каждой оценённой ступени.</li><li><strong>Смешивать низкий score и ошибку измерения.</strong> В первом случае качество известно и недостаточно; во втором оно неизвестно. Эскалация на основании сломанного прибора не чинит прибор.</li><li><strong>Запускать каскад для доказанного статического маршрута.</strong> Если 9.2 уже нашёл cheapest passing candidate, более слабая первая попытка обычно лишь добавляет цену и latency.</li><li><strong>Сравнивать разные outcomes.</strong> Меньший счёт при большем числе <code>unresolved</code> не доказывает экономию.</li><li><strong>Подбирать gate на production-ответе.</strong> Порог, выбранный после просмотра результата, подгоняет решение. Сначала eval и цена ошибки, затем gate.</li><li><strong>Обещать процент caching по одной ставке read.</strong> Учти cache writes, misses, изменяемые токены, output и фактическое повторное использование.</li><li><strong>Отправлять интерактивный путь в batch.</strong> Скидка не компенсирует нарушение пользовательского SLA.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу покажет объяснение.</p><div class="quiz-section" data-lesson="9.3"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже <strong>необязательны</strong>. Выбери ветку по интересу: научная модель каскада, точный provider contract или более широкий caching-паттерн.</p><h3>Каскады и routing research</h3><ul><li><a href="https://arxiv.org/abs/2305.05176" target="_blank" rel="noopener">Chen, Zaharia, Zou — FrugalGPT</a> — первичный источник о prompt adaptation, LLM approximation и обучаемом каскаде. Результаты <code>до 98%</code> экономии и <code>+4%</code> accuracy относятся к экспериментам статьи; сравни их допущения со своим workload.</li><li><a href="https://arxiv.org/abs/2310.12963" target="_blank" rel="noopener">Aggarwal, Madaan et al. — AutoMix</a> — углубление в noisy self-verification и POMDP-router; полезно после урока, если хочется понять, почему один confidence score ещё не делает эскалацию надёжной.</li></ul><h3>Точные provider contracts</h3><ul><li><a href="https://platform.claude.com/docs/en/build-with-claude/prompt-caching" target="_blank" rel="noopener">Anthropic — Prompt caching</a> — открыть разделы <strong>Pricing</strong>, <strong>Cache limitations</strong>, <strong>What invalidates the cache</strong> и <strong>Tracking cache performance</strong> для точных write/read meters, TTL, минимумов и usage fields.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/batch-processing" target="_blank" rel="noopener">Anthropic — Batch processing</a> — открыть <strong>Batch limitations</strong>, <strong>Pricing</strong> и <strong>Using prompt caching with Message Batches</strong> для асинхронного SLA, ставок и best-effort cache hits.</li><li><a href="https://developers.openai.com/api/docs/guides/prompt-caching" target="_blank" rel="noopener">OpenAI — Prompt caching</a> — открыть <strong>Structuring prompts</strong>, <strong>Prompt cache retention</strong> и <strong>Requirements</strong>; правила различаются между семействами моделей, поэтому не переносить старую универсальную аннотацию <code>−90%</code>.</li><li><a href="https://developers.openai.com/api/docs/guides/batch" target="_blank" rel="noopener">OpenAI — Batch API</a> — открыть <strong>Overview</strong>, поддерживаемые endpoints и обработку failed/expired requests; подходит для offline workload с completion window, а не интерактивного ответа.</li><li><a href="https://ai.google.dev/gemini-api/docs/caching" target="_blank" rel="noopener">Google Gemini — Context caching</a> — сравнить implicit caching, минимальные token thresholds и поле <code>usage.total_cached_tokens</code>; explicit caching доступен не во всех API.</li></ul><h3>За границей обязательного урока</h3><ul><li><a href="https://github.com/zilliztech/GPTCache" target="_blank" rel="noopener">GPTCache</a> — пример semantic response cache: похожий запрос может полностью пропустить LLM-вызов. Это уже новый quality-risk, поэтому нужен отдельный similarity threshold, invalidation и eval.</li><li><a href="https://www.maviklabs.com/blog/llm-cost-optimization-2026" target="_blank" rel="noopener">Mavik Labs — LLM Cost Optimization in 2026</a> — независимый практический обзор routing, caching, batching и anti-patterns. Использовать как operational checklist; модельные имена, целевые проценты и complexity-routing из статьи перепроверять на собственном evidence и официальных rate cards.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-code-test-cost-router-py" open data-test="1"><summary><span class="fname">code/test_cost_router.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from copy import deepcopy
+from decimal import Decimal
+
+import pytest
+
+from cost_router import (
+    AssessmentFailed,
+    DEMO_GATE,
+    DEMO_LADDER,
+    GenerationFailed,
+    compare_workload,
+    demo_answer,
+    demo_assess,
+    run_cascade,
+    summarize_results,
+)
 
 
-def answer_fn(model, req):
-    return f"[{model}] ответ"
+TASK_CLASS = "policy_exception_review"
 
 
-def quality_fn(req, ans):
-    if "сложн" in req.lower():
-        return 0.9 if "opus" in ans else 0.4     # сложное тянет только opus
-    return 0.9                                    # простое — любая модель
+def test_first_candidate_that_passes_is_accepted_with_assessment_cost():
+    result = run_cascade(
+        TASK_CLASS,
+        "обычный запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+
+    assert result["status"] == "accepted"
+    assert result["accepted_by"] == "fixture/economy-v1"
+    assert result["generation_cost"] == Decimal("1.00")
+    assert result["assessment_cost"] == Decimal("0.25")
+    assert result["total_cost"] == Decimal("1.25")
+    assert result["attempts"][0]["status"] == "accepted"
 
 
-def test_easy_stops_at_cheapest():
-    res = cascade("простой вопрос", answer_fn, quality_fn)
-    assert res["model"] == "gemini-flash"
-    assert res["cost"] == 1
+def test_borderline_request_escalates_and_keeps_full_trace():
+    result = run_cascade(
+        TASK_CLASS,
+        "пограничный запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+
+    assert result["status"] == "accepted"
+    assert result["accepted_by"] == "fixture/frontier-v1"
+    assert [attempt["status"] for attempt in result["attempts"]] == [
+        "gate_failed",
+        "gate_failed",
+        "accepted",
+    ]
+    assert result["generation_cost"] == Decimal("17.00")
+    assert result["assessment_cost"] == Decimal("0.75")
+    assert result["total_cost"] == Decimal("17.75")
+    assert result["attempts"][-1]["cumulative_cost"] == Decimal("17.75")
 
 
-def test_hard_escalates_to_top():
-    res = cascade("сложный вопрос", answer_fn, quality_fn)
-    assert res["model"] == "opus-4.8"
-    assert res["quality"] &gt;= 0.7
+def test_last_candidate_failure_is_unresolved_not_silently_accepted():
+    def never_passes(task_class, request, answer):
+        return {"score": "0.10", "critical_pass": True, "cost": "0.25"}
+
+    result = run_cascade(
+        TASK_CLASS,
+        "запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        never_passes,
+    )
+
+    assert result["status"] == "unresolved"
+    assert result["reason"] == "gate_not_met"
+    assert result["answer"] is None
+    assert result["accepted_by"] is None
+    assert result["attempts"][-1]["status"] == "gate_failed"
 
 
-def test_cascade_cheaper_than_always_top_on_mixed_workload():
-    workload = ["простой", "простой", "простой", "сложный"]
-    total = sum(cascade(r, answer_fn, quality_fn)["cost"] for r in workload)
-    always_top = always_top_cost() * len(workload)
-    assert total &lt; always_top          # каскад экономит на простых запросах
+def test_critical_slice_failure_escalates_even_with_high_average_score():
+    def protected_gate(task_class, request, answer):
+        economy = "economy" in answer
+        return {
+            "score": "0.98",
+            "critical_pass": not economy,
+            "cost": "0.20",
+        }
+
+    result = run_cascade(
+        TASK_CLASS,
+        "защищённый случай",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        protected_gate,
+    )
+
+    assert result["accepted_by"] == "fixture/balanced-v1"
+    assert result["attempts"][0]["score"] == Decimal("0.98")
+    assert result["attempts"][0]["critical_pass"] is False
 
 
-def test_returns_best_when_none_pass_gate():
-    res = cascade("сложный", answer_fn, lambda r, a: 0.1)   # никто не проходит gate
-    assert res["model"] == CASCADE[-1][0]
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-code-cost-router-py"><summary><span class="fname">code/cost_router.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Паттерны экономии: роутер + каскад с quality-gate — Build It для урока 9.3.
+def test_assessment_failure_is_not_treated_as_low_quality():
+    def broken_assessor(task_class, request, answer):
+        raise AssessmentFailed("grader timeout", cost="0.07")
 
-Без зависимостей. Каскад: сначала пробуем дешёвую модель; если качество ответа ниже
-порога (quality-gate) — эскалируем на более сильную. Так платим за топ-модель только
-там, где она реально нужна. Цены — как в 9.1, проверка качества — стаб (в проде LLM-judge).
+    result = run_cascade(
+        TASK_CLASS,
+        "запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        broken_assessor,
+    )
+
+    assert result["status"] == "unresolved"
+    assert result["reason"] == "assessment_failed"
+    assert result["attempts"][0]["status"] == "assessment_failed"
+    assert result["assessment_cost"] == Decimal("0.07")
+    assert len(result["attempts"]) == 1
+
+
+def test_generation_failure_is_traced_and_next_candidate_can_run():
+    def flaky_answer(model_id, mode, request):
+        if model_id == "fixture/economy-v1":
+            raise GenerationFailed("provider timeout")
+        return demo_answer(model_id, mode, request)
+
+    result = run_cascade(
+        TASK_CLASS,
+        "обычный запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        flaky_answer,
+        demo_assess,
+    )
+
+    assert result["status"] == "accepted"
+    assert result["accepted_by"] == "fixture/balanced-v1"
+    assert result["attempts"][0]["status"] == "generation_failed"
+    assert result["generation_cost"] == Decimal("5.00")
+    assert result["assessment_cost"] == Decimal("0.25")
+
+
+def test_max_attempts_produces_explicit_unresolved_status():
+    result = run_cascade(
+        TASK_CLASS,
+        "пограничный запрос",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+        max_attempts=2,
+    )
+
+    assert result["status"] == "unresolved"
+    assert result["reason"] == "attempt_limit_reached"
+    assert len(result["attempts"]) == 2
+
+
+def test_mixed_workload_is_compared_under_the_same_gate():
+    result = compare_workload(
+        ["обычный A", "обычный B", "обычный C", "пограничный D"],
+        TASK_CLASS,
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+
+    assert result["comparison_status"] == "comparable"
+    assert result["cascade"]["accepted"] == 4
+    assert result["direct"]["accepted"] == 4
+    assert result["cascade"]["total_cost"] == Decimal("21.50")
+    assert result["direct"]["total_cost"] == Decimal("49.00")
+    assert result["savings"] == Decimal("27.50")
+
+
+def test_cascade_can_cost_more_on_an_unfavourable_workload():
+    result = compare_workload(
+        [f"пограничный {number}" for number in range(4)],
+        TASK_CLASS,
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+
+    assert result["comparison_status"] == "comparable"
+    assert result["cascade"]["total_cost"] == Decimal("71.00")
+    assert result["direct"]["total_cost"] == Decimal("49.00")
+    assert result["savings"] == Decimal("-22.00")
+
+
+def test_different_outcome_counts_block_a_savings_claim():
+    def top_regresses(task_class, request, answer):
+        score = "0.95" if "economy" in answer else "0.10"
+        return {"score": score, "critical_pass": True, "cost": "0.25"}
+
+    result = compare_workload(
+        ["обычный A", "обычный B"],
+        TASK_CLASS,
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        top_regresses,
+    )
+
+    assert result["cascade"]["accepted"] == 2
+    assert result["direct"]["accepted"] == 0
+    assert result["comparison_status"] == "not_comparable"
+    assert result["savings"] is None
+    assert result["savings_pct"] is None
+
+
+def test_same_accepted_count_on_different_requests_is_not_comparable():
+    def routes_disagree(task_class, request, answer):
+        cascade_candidate = "economy" in answer
+        first_request = request == "A"
+        passed = cascade_candidate == first_request
+        return {
+            "score": "0.95" if passed else "0.10",
+            "critical_pass": True,
+            "cost": "0.25",
+        }
+
+    result = compare_workload(
+        ["A", "B"],
+        TASK_CLASS,
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        routes_disagree,
+        max_attempts=1,
+    )
+
+    assert result["cascade"]["accepted"] == 1
+    assert result["direct"]["accepted"] == 1
+    assert result["comparison_status"] == "not_comparable"
+    assert result["savings"] is None
+
+
+def test_zero_accepted_outcomes_do_not_create_a_fake_cost_metric():
+    results = [
+        run_cascade(
+            TASK_CLASS,
+            "запрос",
+            DEMO_LADDER,
+            DEMO_GATE,
+            demo_answer,
+            lambda task, request, answer: {
+                "score": "0.10",
+                "critical_pass": True,
+                "cost": "0.25",
+            },
+        )
+    ]
+
+    summary = summarize_results(results)
+
+    assert summary["accepted"] == 0
+    assert summary["unresolved"] == 1
+    assert summary["cost_per_accepted"] is None
+
+
+@pytest.mark.parametrize(
+    "assessment",
+    [
+        {"score": "1.1", "critical_pass": True, "cost": "0.1"},
+        {"score": "NaN", "critical_pass": True, "cost": "0.1"},
+        {"score": "0.9", "critical_pass": "yes", "cost": "0.1"},
+        {"score": "0.9", "critical_pass": True, "cost": "-0.1"},
+    ],
+)
+def test_invalid_assessment_contract_is_rejected(assessment):
+    with pytest.raises(ValueError):
+        run_cascade(
+            TASK_CLASS,
+            "запрос",
+            DEMO_LADDER,
+            DEMO_GATE,
+            demo_answer,
+            lambda task, request, answer: assessment,
+        )
+
+
+def test_empty_or_unsorted_ladder_is_rejected():
+    with pytest.raises(ValueError, match="must not be empty"):
+        run_cascade(
+            TASK_CLASS,
+            "запрос",
+            [],
+            DEMO_GATE,
+            demo_answer,
+            demo_assess,
+        )
+
+    ladder = deepcopy(list(DEMO_LADDER))
+    ladder[1]["generation_cost"] = "0.50"
+    with pytest.raises(ValueError, match="non-decreasing"):
+        run_cascade(
+            TASK_CLASS,
+            "запрос",
+            ladder,
+            DEMO_GATE,
+            demo_answer,
+            demo_assess,
+        )
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-code-cost-router-py"><summary><span class="fname">code/cost_router.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Run and compare an offline, evidence-gated model cascade.
+
+The fixture IDs and costs are deliberately fictional. Replace them with exact model
+IDs, modes, and rate cards from lessons 9.1–9.2 before using the mechanism elsewhere.
 """
 
-# Каскад от дешёвого к дорогому + цена за «вызов» (усл. единицы, см. 9.1).
-CASCADE = [("gemini-flash", 1), ("sonnet-4.6", 10), ("opus-4.8", 30)]
+from collections import Counter
+from decimal import Decimal, InvalidOperation
 
 
-def cascade(request, answer_fn, quality_fn, gate=0.7, ladder=CASCADE):
-    """Идти по лестнице моделей, пока качество &gt;= gate. Возвращает результат + стоимость.
+DEMO_LADDER = (
+    {
+        "model_id": "fixture/economy-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "1.00",
+    },
+    {
+        "model_id": "fixture/balanced-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "4.00",
+    },
+    {
+        "model_id": "fixture/frontier-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "12.00",
+    },
+)
 
-    answer_fn(model, request) -&gt; ответ; quality_fn(request, answer) -&gt; [0..1].
+DEMO_GATE = {
+    "gate_id": "policy-exception-review-v2",
+    "min_score": "0.90",
+    "require_critical_pass": True,
+}
+
+
+class GenerationFailed(RuntimeError):
+    """A paid generation attempt failed before an answer could be assessed."""
+
+
+class AssessmentFailed(RuntimeError):
+    """The runtime assessor failed, so answer quality is unknown."""
+
+    def __init__(self, message, *, cost="0"):
+        super().__init__(message)
+        self.cost = _decimal(cost, "assessment failure cost")
+
+
+def _non_empty_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _decimal(value, field, *, maximum=None):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} must be a decimal number") from None
+    if not number.is_finite() or number &lt; 0:
+        raise ValueError(f"{field} must be finite and non-negative")
+    if maximum is not None and number &gt; maximum:
+        raise ValueError(f"{field} must be no greater than {maximum}")
+    return number
+
+
+def _normalize_ladder(ladder):
+    if isinstance(ladder, (str, bytes)) or not isinstance(ladder, (list, tuple)):
+        raise ValueError("ladder must be a list or tuple")
+    if not ladder:
+        raise ValueError("ladder must not be empty")
+
+    normalized = []
+    seen = set()
+    previous_cost = None
+    required = {"model_id", "mode", "rate_card_id", "generation_cost"}
+
+    for raw in ladder:
+        if not isinstance(raw, dict):
+            raise ValueError("each ladder candidate must be a dictionary")
+        missing = required - raw.keys()
+        if missing:
+            raise ValueError(f"candidate is missing fields: {', '.join(sorted(missing))}")
+
+        candidate = {
+            "model_id": _non_empty_text(raw["model_id"], "model_id"),
+            "mode": _non_empty_text(raw["mode"], "mode"),
+            "rate_card_id": _non_empty_text(raw["rate_card_id"], "rate_card_id"),
+            "generation_cost": _decimal(raw["generation_cost"], "generation_cost"),
+        }
+        identity = (candidate["model_id"], candidate["mode"])
+        if identity in seen:
+            raise ValueError(f"duplicate ladder candidate: {identity[0]} / {identity[1]}")
+        if previous_cost is not None and candidate["generation_cost"] &lt; previous_cost:
+            raise ValueError("ladder generation costs must be non-decreasing")
+
+        seen.add(identity)
+        previous_cost = candidate["generation_cost"]
+        normalized.append(candidate)
+
+    return normalized
+
+
+def _normalize_gate(gate):
+    if not isinstance(gate, dict):
+        raise ValueError("gate must be a dictionary")
+    required = {"gate_id", "min_score", "require_critical_pass"}
+    missing = required - gate.keys()
+    if missing:
+        raise ValueError(f"gate is missing fields: {', '.join(sorted(missing))}")
+    if not isinstance(gate["require_critical_pass"], bool):
+        raise ValueError("require_critical_pass must be boolean")
+    return {
+        "gate_id": _non_empty_text(gate["gate_id"], "gate_id"),
+        "min_score": _decimal(gate["min_score"], "min_score", maximum=Decimal("1")),
+        "require_critical_pass": gate["require_critical_pass"],
+    }
+
+
+def _normalize_assessment(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("assessment must be a dictionary")
+    required = {"score", "critical_pass", "cost"}
+    missing = required - raw.keys()
+    if missing:
+        raise ValueError(f"assessment is missing fields: {', '.join(sorted(missing))}")
+    if not isinstance(raw["critical_pass"], bool):
+        raise ValueError("assessment critical_pass must be boolean")
+    return {
+        "score": _decimal(raw["score"], "assessment score", maximum=Decimal("1")),
+        "critical_pass": raw["critical_pass"],
+        "cost": _decimal(raw["cost"], "assessment cost"),
+    }
+
+
+def _finish(status, reason, task_class, gate, answer, accepted_by, attempts):
+    generation_cost = sum(
+        (item["generation_cost"] for item in attempts), Decimal("0")
+    )
+    assessment_cost = sum(
+        (item["assessment_cost"] for item in attempts), Decimal("0")
+    )
+    return {
+        "status": status,
+        "reason": reason,
+        "task_class": task_class,
+        "gate_id": gate["gate_id"],
+        "answer": answer,
+        "accepted_by": accepted_by,
+        "attempts": attempts,
+        "generation_cost": generation_cost,
+        "assessment_cost": assessment_cost,
+        "total_cost": generation_cost + assessment_cost,
+    }
+
+
+def run_cascade(
+    task_class,
+    request,
+    ladder,
+    gate,
+    answer_fn,
+    assess_fn,
+    *,
+    max_attempts=None,
+):
+    """Return the first gated answer or an explicit unresolved result.
+
+    ``answer_fn(model_id, mode, request)`` returns an answer and may raise
+    ``GenerationFailed``. ``assess_fn(task_class, request, answer)`` returns
+    ``{score, critical_pass, cost}`` and may raise ``AssessmentFailed``.
     """
-    spent = 0
-    last = None
-    for model, price in ladder:
-        spent += price
-        answer = answer_fn(model, request)
-        q = quality_fn(request, answer)
-        last = {"model": model, "answer": answer, "quality": q, "cost": spent}
-        if q &gt;= gate:
-            return last
-    return last          # дошли до топа — отдаём лучший доступный
+
+    task_class = _non_empty_text(task_class, "task_class")
+    candidates = _normalize_ladder(ladder)
+    normalized_gate = _normalize_gate(gate)
+
+    if max_attempts is None:
+        limit = len(candidates)
+    elif isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
+        raise ValueError("max_attempts must be a positive integer")
+    elif max_attempts &lt;= 0:
+        raise ValueError("max_attempts must be a positive integer")
+    else:
+        limit = min(max_attempts, len(candidates))
+
+    attempts = []
+    had_gate_failure = False
+
+    for stage, candidate in enumerate(candidates[:limit], start=1):
+        attempt = {
+            "stage": stage,
+            "model_id": candidate["model_id"],
+            "mode": candidate["mode"],
+            "rate_card_id": candidate["rate_card_id"],
+            "status": None,
+            "score": None,
+            "critical_pass": None,
+            "generation_cost": candidate["generation_cost"],
+            "assessment_cost": Decimal("0"),
+            "cumulative_cost": None,
+            "error": None,
+        }
+
+        try:
+            answer = answer_fn(candidate["model_id"], candidate["mode"], request)
+        except GenerationFailed as error:
+            attempt["status"] = "generation_failed"
+            attempt["error"] = str(error)
+            attempts.append(attempt)
+            attempt["cumulative_cost"] = sum(
+                (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+                Decimal("0"),
+            )
+            continue
+
+        try:
+            assessment = _normalize_assessment(assess_fn(task_class, request, answer))
+        except AssessmentFailed as error:
+            attempt["status"] = "assessment_failed"
+            attempt["assessment_cost"] = error.cost
+            attempt["error"] = str(error)
+            attempts.append(attempt)
+            attempt["cumulative_cost"] = sum(
+                (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+                Decimal("0"),
+            )
+            return _finish(
+                "unresolved",
+                "assessment_failed",
+                task_class,
+                normalized_gate,
+                None,
+                None,
+                attempts,
+            )
+
+        attempt["score"] = assessment["score"]
+        attempt["critical_pass"] = assessment["critical_pass"]
+        attempt["assessment_cost"] = assessment["cost"]
+        score_passed = assessment["score"] &gt;= normalized_gate["min_score"]
+        critical_passed = (
+            assessment["critical_pass"]
+            or not normalized_gate["require_critical_pass"]
+        )
+        accepted = score_passed and critical_passed
+        attempt["status"] = "accepted" if accepted else "gate_failed"
+        attempts.append(attempt)
+        attempt["cumulative_cost"] = sum(
+            (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+            Decimal("0"),
+        )
+
+        if accepted:
+            return _finish(
+                "accepted",
+                "gate_passed",
+                task_class,
+                normalized_gate,
+                answer,
+                candidate["model_id"],
+                attempts,
+            )
+        had_gate_failure = True
+
+    if limit &lt; len(candidates):
+        reason = "attempt_limit_reached"
+    elif had_gate_failure:
+        reason = "gate_not_met"
+    else:
+        reason = "generation_failed"
+    return _finish(
+        "unresolved",
+        reason,
+        task_class,
+        normalized_gate,
+        None,
+        None,
+        attempts,
+    )
 
 
-def always_top_cost(ladder=CASCADE):
-    return ladder[-1][1]
+def summarize_results(results):
+    """Summarize cost per accepted outcome without hiding unresolved requests."""
+
+    if isinstance(results, (str, bytes)) or not isinstance(results, (list, tuple)):
+        raise ValueError("results must be a list or tuple")
+    if not results:
+        raise ValueError("results must not be empty")
+
+    total_cost = sum((item["total_cost"] for item in results), Decimal("0"))
+    accepted = [item for item in results if item["status"] == "accepted"]
+    accepted_by = Counter(item["accepted_by"] for item in accepted)
+    return {
+        "requests": len(results),
+        "accepted": len(accepted),
+        "unresolved": len(results) - len(accepted),
+        "total_cost": total_cost,
+        "cost_per_accepted": total_cost / len(accepted) if accepted else None,
+        "accepted_by": dict(sorted(accepted_by.items())),
+    }
+
+
+def compare_workload(
+    requests,
+    task_class,
+    ladder,
+    gate,
+    answer_fn,
+    assess_fn,
+    *,
+    max_attempts=None,
+    direct_candidate=None,
+):
+    """Compare cascade and direct policy under the same gate and workload."""
+
+    if isinstance(requests, (str, bytes)) or not isinstance(requests, (list, tuple)):
+        raise ValueError("requests must be a list or tuple")
+    if not requests:
+        raise ValueError("requests must not be empty")
+
+    candidates = _normalize_ladder(ladder)
+    direct = direct_candidate or candidates[-1]
+    direct_ladder = [direct]
+
+    cascade_results = [
+        run_cascade(
+            task_class,
+            request,
+            candidates,
+            gate,
+            answer_fn,
+            assess_fn,
+            max_attempts=max_attempts,
+        )
+        for request in requests
+    ]
+    direct_results = [
+        run_cascade(
+            task_class,
+            request,
+            direct_ladder,
+            gate,
+            answer_fn,
+            assess_fn,
+            max_attempts=1,
+        )
+        for request in requests
+    ]
+    cascade_summary = summarize_results(cascade_results)
+    direct_summary = summarize_results(direct_results)
+
+    same_outcome_profile = all(
+        cascade_item["status"] == direct_item["status"]
+        for cascade_item, direct_item in zip(cascade_results, direct_results)
+    )
+    comparable = same_outcome_profile and cascade_summary["accepted"] &gt; 0
+    savings = None
+    savings_pct = None
+    if comparable:
+        savings = direct_summary["total_cost"] - cascade_summary["total_cost"]
+        if direct_summary["total_cost"]:
+            savings_pct = savings / direct_summary["total_cost"] * Decimal("100")
+
+    return {
+        "comparison_status": "comparable" if comparable else "not_comparable",
+        "cascade": cascade_summary,
+        "direct": direct_summary,
+        "savings": savings,
+        "savings_pct": savings_pct,
+        "cascade_results": cascade_results,
+        "direct_results": direct_results,
+    }
+
+
+def demo_answer(model_id, mode, request):
+    return f"{model_id}|{mode}|{request}"
+
+
+def demo_assess(task_class, request, answer):
+    del task_class
+    model_id = answer.split("|", 1)[0]
+    if "пограничный" in request.lower():
+        score = {
+            "fixture/economy-v1": "0.62",
+            "fixture/balanced-v1": "0.84",
+            "fixture/frontier-v1": "0.95",
+        }[model_id]
+    else:
+        score = {
+            "fixture/economy-v1": "0.94",
+            "fixture/balanced-v1": "0.96",
+            "fixture/frontier-v1": "0.97",
+        }[model_id]
+    return {"score": score, "critical_pass": True, "cost": "0.25"}
 
 
 if __name__ == "__main__":
-    # стаб: дешёвая модель хороша на простом, плоха на сложном
-    def answer_fn(model, req):
-        return f"[{model}] ответ"
-
-    def quality_fn(req, ans):
-        hard = "сложн" in req.lower()
-        if hard:
-            return 0.9 if "opus" in ans else 0.4      # только opus тянет сложное
-        return 0.9                                     # простое тянет любая
-
-    print("простой:", cascade("простой вопрос", answer_fn, quality_fn))
-    print("сложный:", cascade("сложный вопрос", answer_fn, quality_fn))
+    demo = compare_workload(
+        ["обычный A", "обычный B", "обычный C", "пограничный D"],
+        "policy_exception_review",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+    print("cascade:", demo["cascade"])
+    print("direct:", demo["direct"])
+    print("savings:", demo["savings"], demo["savings_pct"])
 </code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-outputs-cost-aware-router-skill-md" open><summary><span class="fname">outputs/cost-aware-router/SKILL.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>---
 name: cost-aware-router
-description: "Экономная маршрутизация моделей курса AI Native: каскад дешёвая→топ с quality-gate. Триггеры: «/cost-aware-router», «выбери модель подешевле», «сократи расходы на LLM», «каскад моделей», «какую модель взять под задачу». Артефакт урока 9.3."
+description: Проектировать и проверять экономный runtime-каскад моделей с post-answer quality gate, явным unresolved-результатом, полной стоимостью генерации и оценки и сравнением с прямым маршрутом. Использовать для неопределённых или пограничных task classes, когда статической routing policy недостаточно и качество конкретного ответа можно надёжно проверить после генерации. Не использовать для автоматического выбора «дешёвой модели вообще» без eval, gate и фиксированного workload.
 ---
 
-# cost-aware-router — каскадная маршрутизация по цене
+# Cost-aware runtime router
 
-Платим за топ-модель только когда дешёвая не справилась: каскад от дешёвой к дорогой с проверкой качества (quality-gate).
+Спроектировать каскад как проверяемое решение, а не как обещание универсальной экономии.
+Использовать приложенный `cost_router.py` для офлайн-проверки поведения и бюджета.
 
-## Как пользоваться
+## 1. Проверить применимость каскада
 
-1. Задай лестницу моделей по возрастанию цены: `CASCADE = [("gemini-flash",1),("sonnet-4.6",10),("opus-4.8",30)]`.
-2. Дай `answer_fn(model, request)` (в проде — вызов модели) и `quality_fn(request, answer)-&gt;[0..1]` (LLM-judge, урок 2.5).
-3. Запусти каскад:
+Запускать каскад только когда одновременно выполняются условия:
 
-```bash
-python -c "import cost_router as c; \
-print(c.cascade('запрос', lambda m,r: f'[{m}]', lambda r,a: 0.9 if 'opus' in a else 0.4))"
+- статическая policy 9.2 оставила task class в `review` либо у класса есть обоснованная
+  runtime-неопределённость;
+- качество конкретного ответа можно оценить после генерации;
+- ошибка дешёвого ответа обнаруживается до необратимого действия;
+- дополнительные попытки укладываются в SLA и лимит стоимости.
+
+Если task class уже имеет доказанный `cheapest model that passes`, не начинать каждый
+вызов с заведомо слабого кандидата. Если post-answer signal ненадёжен, не маскировать это
+каскадом: оставить ручное решение или собрать новый eval.
+
+## 2. Зафиксировать входной контракт
+
+Перед запуском записать:
+
+- `task_class`, границу входов и неизменный workload;
+- точные `model_id`, `mode`, `rate_card_id` и стоимость одной генерации;
+- `gate_id`, минимальный score и требование к critical slice;
+- тип assessor: детерминированная проверка, человек или откалиброванный model judge;
+- evidence калибровки assessor и его стоимость;
+- `max_attempts`, допустимую задержку и действие для `unresolved`.
+
+Не переносить порог, rubric или rate card из другого класса задач без нового evidence.
+
+## 3. Выполнить каскад fail closed
+
+Вызывать `run_cascade(...)` из `cost_router.py`. Для каждой попытки сохранять:
+
+```text
+stage, exact model ID, mode, rate card,
+generation status, assessment status, score, critical pass,
+generation cost, assessment cost, cumulative cost
 ```
 
-4. Результат: `{model, answer, quality, cost}` — самая дешёвая модель, прошедшая gate.
+Принимать ответ только при прохождении всех runtime-gates. Если все кандидаты провалили
+gate, исчерпан `max_attempts` или assessor сломался, возвращать `unresolved`; не считать
+последний или самый дорогой ответ автоматически подходящим.
 
-## Когда применять
+Техническую ошибку генерации, ошибку assessor и низкое качество отмечать разными
+статусами. Некорректный score вне `[0, 1]` считать нарушением контракта измерения.
 
-- Массовые/смешанные нагрузки, где часть запросов простая.
-- Перед сменой «всё через Opus» на экономную схему — сравни с `always_top_cost()`.
+## 4. Сравнить экономику на одном workload
 
-## Связи
+Использовать `compare_workload(...)` и применить к каскаду и прямому маршруту:
 
-- Стоимость считается калькулятором из урока 9.1; классификатор сложности — 9.2.
-- Дополняй prompt caching (−90%) и batch (−50%) — стэкается.
-- Учёт расходов и ROI — урок 9.4.
-</code></pre></details><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-outputs-cost-aware-router-cost-router-py" open><summary><span class="fname">outputs/cost-aware-router/cost_router.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Паттерны экономии: роутер + каскад с quality-gate — Build It для урока 9.3.
+- один набор запросов;
+- один gate и assessor;
+- одинаковое определение принятого результата;
+- полную стоимость генераций и оценок.
 
-Без зависимостей. Каскад: сначала пробуем дешёвую модель; если качество ответа ниже
-порога (quality-gate) — эскалируем на более сильную. Так платим за топ-модель только
-там, где она реально нужна. Цены — как в 9.1, проверка качества — стаб (в проде LLM-judge).
+Сравнивать `total_cost`, `accepted`, `unresolved` и `cost_per_accepted`. Публиковать
+`savings` только при одинаковом профиле `accepted/unresolved` для конкретных входов, а
+не просто при совпавшем количестве. Отдельно прогнать смесь,
+где дешёвая ступень проходит часто, и неблагоприятную смесь, где она почти всегда
+проваливается.
+
+## 5. Выбрать дополнительные рычаги
+
+Рассматривать caching и batch как отдельные решения, а не как гарантированные проценты:
+
+| Рычаг | Применять, когда | Проверить в rate card и trace |
+|---|---|---|
+| Prompt caching | есть достаточно длинный идентичный префикс и повторное использование в пределах TTL | write/read meters, минимальную длину, TTL, фактические cache-hit fields |
+| Batch | результат не нужен синхронно и workload можно отправить пачкой | batch-тариф, completion window, ошибки и порядок сопоставления результатов |
+| Оба | точный provider/model/mode официально поддерживает сочетание | как применяются модификаторы и какой cache-hit получен фактически |
+
+Не заявлять экономию по цене cache hit, если сначала оплачивается запись и workload не
+даёт достаточного повторного использования.
+
+## 6. Передать результат в FinOps
+
+Передать в 9.4 как минимум:
+
+```text
+task_class, gate_id, status, reason, attempted models, accepted_by,
+generation_cost, assessment_cost, total_cost, cache mode/hit, batch mode
+```
+
+Сохранить baseline, workload, дату rate cards, результаты сравнения и условие пересмотра.
+
+## 4D и ответственность
+
+- **Delegation:** явно ограничить классы и действия, где каскад имеет право принимать
+  ответ автоматически.
+- **Description:** передать exact candidates, gate, assessor, лимиты и fallback.
+- **Discernment:** проверить critical slice, unresolved и неблагоприятный workload.
+- **Diligence:** сохранить trace и стоимость каждого этапа; пересмотреть решение при
+  смене prompt, модели, grader, rate card или распределения workload.
+
+## Критерии готовности
+
+- [ ] Каскад применяется только к обоснованным task classes.
+- [ ] Gate имеет ID, происхождение и critical requirement.
+- [ ] Стоимость assessor входит в каждый результат и бюджет.
+- [ ] Последний непройденный ответ возвращается как `unresolved`, а не `accepted`.
+- [ ] Есть ограничение попыток и явное действие для `unresolved`.
+- [ ] Сравнение использует один workload, gate и определение результата.
+- [ ] Отдельно показан сценарий, где каскад дороже прямого маршрута.
+- [ ] Экономия не публикуется при несопоставимом качестве или outcome-профиле.
+- [ ] Caching и batch выбраны по применимости и точной rate card.
+- [ ] Поля для FinOps переданы в 9.4.
+</code></pre></details><details class="filebox" id="f-phases-09-model-economics-finops-03-cost-saving-patterns-outputs-cost-aware-router-cost-router-py" open><summary><span class="fname">outputs/cost-aware-router/cost_router.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Run and compare an offline, evidence-gated model cascade.
+
+The fixture IDs and costs are deliberately fictional. Replace them with exact model
+IDs, modes, and rate cards from lessons 9.1–9.2 before using the mechanism elsewhere.
 """
 
-# Каскад от дешёвого к дорогому + цена за «вызов» (усл. единицы, см. 9.1).
-CASCADE = [("gemini-flash", 1), ("sonnet-4.6", 10), ("opus-4.8", 30)]
+from collections import Counter
+from decimal import Decimal, InvalidOperation
 
 
-def cascade(request, answer_fn, quality_fn, gate=0.7, ladder=CASCADE):
-    """Идти по лестнице моделей, пока качество &gt;= gate. Возвращает результат + стоимость.
+DEMO_LADDER = (
+    {
+        "model_id": "fixture/economy-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "1.00",
+    },
+    {
+        "model_id": "fixture/balanced-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "4.00",
+    },
+    {
+        "model_id": "fixture/frontier-v1",
+        "mode": "fixture",
+        "rate_card_id": "fixture-rate-card-v1",
+        "generation_cost": "12.00",
+    },
+)
 
-    answer_fn(model, request) -&gt; ответ; quality_fn(request, answer) -&gt; [0..1].
+DEMO_GATE = {
+    "gate_id": "policy-exception-review-v2",
+    "min_score": "0.90",
+    "require_critical_pass": True,
+}
+
+
+class GenerationFailed(RuntimeError):
+    """A paid generation attempt failed before an answer could be assessed."""
+
+
+class AssessmentFailed(RuntimeError):
+    """The runtime assessor failed, so answer quality is unknown."""
+
+    def __init__(self, message, *, cost="0"):
+        super().__init__(message)
+        self.cost = _decimal(cost, "assessment failure cost")
+
+
+def _non_empty_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _decimal(value, field, *, maximum=None):
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} must be a decimal number") from None
+    if not number.is_finite() or number &lt; 0:
+        raise ValueError(f"{field} must be finite and non-negative")
+    if maximum is not None and number &gt; maximum:
+        raise ValueError(f"{field} must be no greater than {maximum}")
+    return number
+
+
+def _normalize_ladder(ladder):
+    if isinstance(ladder, (str, bytes)) or not isinstance(ladder, (list, tuple)):
+        raise ValueError("ladder must be a list or tuple")
+    if not ladder:
+        raise ValueError("ladder must not be empty")
+
+    normalized = []
+    seen = set()
+    previous_cost = None
+    required = {"model_id", "mode", "rate_card_id", "generation_cost"}
+
+    for raw in ladder:
+        if not isinstance(raw, dict):
+            raise ValueError("each ladder candidate must be a dictionary")
+        missing = required - raw.keys()
+        if missing:
+            raise ValueError(f"candidate is missing fields: {', '.join(sorted(missing))}")
+
+        candidate = {
+            "model_id": _non_empty_text(raw["model_id"], "model_id"),
+            "mode": _non_empty_text(raw["mode"], "mode"),
+            "rate_card_id": _non_empty_text(raw["rate_card_id"], "rate_card_id"),
+            "generation_cost": _decimal(raw["generation_cost"], "generation_cost"),
+        }
+        identity = (candidate["model_id"], candidate["mode"])
+        if identity in seen:
+            raise ValueError(f"duplicate ladder candidate: {identity[0]} / {identity[1]}")
+        if previous_cost is not None and candidate["generation_cost"] &lt; previous_cost:
+            raise ValueError("ladder generation costs must be non-decreasing")
+
+        seen.add(identity)
+        previous_cost = candidate["generation_cost"]
+        normalized.append(candidate)
+
+    return normalized
+
+
+def _normalize_gate(gate):
+    if not isinstance(gate, dict):
+        raise ValueError("gate must be a dictionary")
+    required = {"gate_id", "min_score", "require_critical_pass"}
+    missing = required - gate.keys()
+    if missing:
+        raise ValueError(f"gate is missing fields: {', '.join(sorted(missing))}")
+    if not isinstance(gate["require_critical_pass"], bool):
+        raise ValueError("require_critical_pass must be boolean")
+    return {
+        "gate_id": _non_empty_text(gate["gate_id"], "gate_id"),
+        "min_score": _decimal(gate["min_score"], "min_score", maximum=Decimal("1")),
+        "require_critical_pass": gate["require_critical_pass"],
+    }
+
+
+def _normalize_assessment(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("assessment must be a dictionary")
+    required = {"score", "critical_pass", "cost"}
+    missing = required - raw.keys()
+    if missing:
+        raise ValueError(f"assessment is missing fields: {', '.join(sorted(missing))}")
+    if not isinstance(raw["critical_pass"], bool):
+        raise ValueError("assessment critical_pass must be boolean")
+    return {
+        "score": _decimal(raw["score"], "assessment score", maximum=Decimal("1")),
+        "critical_pass": raw["critical_pass"],
+        "cost": _decimal(raw["cost"], "assessment cost"),
+    }
+
+
+def _finish(status, reason, task_class, gate, answer, accepted_by, attempts):
+    generation_cost = sum(
+        (item["generation_cost"] for item in attempts), Decimal("0")
+    )
+    assessment_cost = sum(
+        (item["assessment_cost"] for item in attempts), Decimal("0")
+    )
+    return {
+        "status": status,
+        "reason": reason,
+        "task_class": task_class,
+        "gate_id": gate["gate_id"],
+        "answer": answer,
+        "accepted_by": accepted_by,
+        "attempts": attempts,
+        "generation_cost": generation_cost,
+        "assessment_cost": assessment_cost,
+        "total_cost": generation_cost + assessment_cost,
+    }
+
+
+def run_cascade(
+    task_class,
+    request,
+    ladder,
+    gate,
+    answer_fn,
+    assess_fn,
+    *,
+    max_attempts=None,
+):
+    """Return the first gated answer or an explicit unresolved result.
+
+    ``answer_fn(model_id, mode, request)`` returns an answer and may raise
+    ``GenerationFailed``. ``assess_fn(task_class, request, answer)`` returns
+    ``{score, critical_pass, cost}`` and may raise ``AssessmentFailed``.
     """
-    spent = 0
-    last = None
-    for model, price in ladder:
-        spent += price
-        answer = answer_fn(model, request)
-        q = quality_fn(request, answer)
-        last = {"model": model, "answer": answer, "quality": q, "cost": spent}
-        if q &gt;= gate:
-            return last
-    return last          # дошли до топа — отдаём лучший доступный
+
+    task_class = _non_empty_text(task_class, "task_class")
+    candidates = _normalize_ladder(ladder)
+    normalized_gate = _normalize_gate(gate)
+
+    if max_attempts is None:
+        limit = len(candidates)
+    elif isinstance(max_attempts, bool) or not isinstance(max_attempts, int):
+        raise ValueError("max_attempts must be a positive integer")
+    elif max_attempts &lt;= 0:
+        raise ValueError("max_attempts must be a positive integer")
+    else:
+        limit = min(max_attempts, len(candidates))
+
+    attempts = []
+    had_gate_failure = False
+
+    for stage, candidate in enumerate(candidates[:limit], start=1):
+        attempt = {
+            "stage": stage,
+            "model_id": candidate["model_id"],
+            "mode": candidate["mode"],
+            "rate_card_id": candidate["rate_card_id"],
+            "status": None,
+            "score": None,
+            "critical_pass": None,
+            "generation_cost": candidate["generation_cost"],
+            "assessment_cost": Decimal("0"),
+            "cumulative_cost": None,
+            "error": None,
+        }
+
+        try:
+            answer = answer_fn(candidate["model_id"], candidate["mode"], request)
+        except GenerationFailed as error:
+            attempt["status"] = "generation_failed"
+            attempt["error"] = str(error)
+            attempts.append(attempt)
+            attempt["cumulative_cost"] = sum(
+                (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+                Decimal("0"),
+            )
+            continue
+
+        try:
+            assessment = _normalize_assessment(assess_fn(task_class, request, answer))
+        except AssessmentFailed as error:
+            attempt["status"] = "assessment_failed"
+            attempt["assessment_cost"] = error.cost
+            attempt["error"] = str(error)
+            attempts.append(attempt)
+            attempt["cumulative_cost"] = sum(
+                (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+                Decimal("0"),
+            )
+            return _finish(
+                "unresolved",
+                "assessment_failed",
+                task_class,
+                normalized_gate,
+                None,
+                None,
+                attempts,
+            )
+
+        attempt["score"] = assessment["score"]
+        attempt["critical_pass"] = assessment["critical_pass"]
+        attempt["assessment_cost"] = assessment["cost"]
+        score_passed = assessment["score"] &gt;= normalized_gate["min_score"]
+        critical_passed = (
+            assessment["critical_pass"]
+            or not normalized_gate["require_critical_pass"]
+        )
+        accepted = score_passed and critical_passed
+        attempt["status"] = "accepted" if accepted else "gate_failed"
+        attempts.append(attempt)
+        attempt["cumulative_cost"] = sum(
+            (item["generation_cost"] + item["assessment_cost"] for item in attempts),
+            Decimal("0"),
+        )
+
+        if accepted:
+            return _finish(
+                "accepted",
+                "gate_passed",
+                task_class,
+                normalized_gate,
+                answer,
+                candidate["model_id"],
+                attempts,
+            )
+        had_gate_failure = True
+
+    if limit &lt; len(candidates):
+        reason = "attempt_limit_reached"
+    elif had_gate_failure:
+        reason = "gate_not_met"
+    else:
+        reason = "generation_failed"
+    return _finish(
+        "unresolved",
+        reason,
+        task_class,
+        normalized_gate,
+        None,
+        None,
+        attempts,
+    )
 
 
-def always_top_cost(ladder=CASCADE):
-    return ladder[-1][1]
+def summarize_results(results):
+    """Summarize cost per accepted outcome without hiding unresolved requests."""
+
+    if isinstance(results, (str, bytes)) or not isinstance(results, (list, tuple)):
+        raise ValueError("results must be a list or tuple")
+    if not results:
+        raise ValueError("results must not be empty")
+
+    total_cost = sum((item["total_cost"] for item in results), Decimal("0"))
+    accepted = [item for item in results if item["status"] == "accepted"]
+    accepted_by = Counter(item["accepted_by"] for item in accepted)
+    return {
+        "requests": len(results),
+        "accepted": len(accepted),
+        "unresolved": len(results) - len(accepted),
+        "total_cost": total_cost,
+        "cost_per_accepted": total_cost / len(accepted) if accepted else None,
+        "accepted_by": dict(sorted(accepted_by.items())),
+    }
+
+
+def compare_workload(
+    requests,
+    task_class,
+    ladder,
+    gate,
+    answer_fn,
+    assess_fn,
+    *,
+    max_attempts=None,
+    direct_candidate=None,
+):
+    """Compare cascade and direct policy under the same gate and workload."""
+
+    if isinstance(requests, (str, bytes)) or not isinstance(requests, (list, tuple)):
+        raise ValueError("requests must be a list or tuple")
+    if not requests:
+        raise ValueError("requests must not be empty")
+
+    candidates = _normalize_ladder(ladder)
+    direct = direct_candidate or candidates[-1]
+    direct_ladder = [direct]
+
+    cascade_results = [
+        run_cascade(
+            task_class,
+            request,
+            candidates,
+            gate,
+            answer_fn,
+            assess_fn,
+            max_attempts=max_attempts,
+        )
+        for request in requests
+    ]
+    direct_results = [
+        run_cascade(
+            task_class,
+            request,
+            direct_ladder,
+            gate,
+            answer_fn,
+            assess_fn,
+            max_attempts=1,
+        )
+        for request in requests
+    ]
+    cascade_summary = summarize_results(cascade_results)
+    direct_summary = summarize_results(direct_results)
+
+    same_outcome_profile = all(
+        cascade_item["status"] == direct_item["status"]
+        for cascade_item, direct_item in zip(cascade_results, direct_results)
+    )
+    comparable = same_outcome_profile and cascade_summary["accepted"] &gt; 0
+    savings = None
+    savings_pct = None
+    if comparable:
+        savings = direct_summary["total_cost"] - cascade_summary["total_cost"]
+        if direct_summary["total_cost"]:
+            savings_pct = savings / direct_summary["total_cost"] * Decimal("100")
+
+    return {
+        "comparison_status": "comparable" if comparable else "not_comparable",
+        "cascade": cascade_summary,
+        "direct": direct_summary,
+        "savings": savings,
+        "savings_pct": savings_pct,
+        "cascade_results": cascade_results,
+        "direct_results": direct_results,
+    }
+
+
+def demo_answer(model_id, mode, request):
+    return f"{model_id}|{mode}|{request}"
+
+
+def demo_assess(task_class, request, answer):
+    del task_class
+    model_id = answer.split("|", 1)[0]
+    if "пограничный" in request.lower():
+        score = {
+            "fixture/economy-v1": "0.62",
+            "fixture/balanced-v1": "0.84",
+            "fixture/frontier-v1": "0.95",
+        }[model_id]
+    else:
+        score = {
+            "fixture/economy-v1": "0.94",
+            "fixture/balanced-v1": "0.96",
+            "fixture/frontier-v1": "0.97",
+        }[model_id]
+    return {"score": score, "critical_pass": True, "cost": "0.25"}
 
 
 if __name__ == "__main__":
-    # стаб: дешёвая модель хороша на простом, плоха на сложном
-    def answer_fn(model, req):
-        return f"[{model}] ответ"
-
-    def quality_fn(req, ans):
-        hard = "сложн" in req.lower()
-        if hard:
-            return 0.9 if "opus" in ans else 0.4      # только opus тянет сложное
-        return 0.9                                     # простое тянет любая
-
-    print("простой:", cascade("простой вопрос", answer_fn, quality_fn))
-    print("сложный:", cascade("сложный вопрос", answer_fn, quality_fn))
-</code></pre></details><h3>Связанные файлы</h3><details class="filebox" id="f-claude-skills-cost-aware-router-skill-md" open><summary><span class="fname">.claude/skills/cost-aware-router/SKILL.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>---
-name: cost-aware-router
-description: "Экономная маршрутизация моделей курса AI Native: каскад дешёвая→топ с quality-gate. Триггеры: «/cost-aware-router», «выбери модель подешевле», «сократи расходы на LLM», «каскад моделей», «какую модель взять под задачу». Артефакт урока 9.3."
----
-
-# cost-aware-router — каскадная маршрутизация по цене
-
-Платим за топ-модель только когда дешёвая не справилась: каскад от дешёвой к дорогой с проверкой качества (quality-gate).
-
-## Как пользоваться
-
-1. Задай лестницу моделей по возрастанию цены: `CASCADE = [("gemini-flash",1),("sonnet-4.6",10),("opus-4.8",30)]`.
-2. Дай `answer_fn(model, request)` (в проде — вызов модели) и `quality_fn(request, answer)-&gt;[0..1]` (LLM-judge, урок 2.5).
-3. Запусти каскад:
-
-```bash
-python -c "import cost_router as c; \
-print(c.cascade('запрос', lambda m,r: f'[{m}]', lambda r,a: 0.9 if 'opus' in a else 0.4))"
-```
-
-4. Результат: `{model, answer, quality, cost}` — самая дешёвая модель, прошедшая gate.
-
-## Когда применять
-
-- Массовые/смешанные нагрузки, где часть запросов простая.
-- Перед сменой «всё через Opus» на экономную схему — сравни с `always_top_cost()`.
-
-## Связи
-
-- Стоимость считается калькулятором из урока 9.1; классификатор сложности — 9.2.
-- Дополняй prompt caching (−90%) и batch (−50%) — стэкается.
-- Учёт расходов и ROI — урок 9.4.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+    demo = compare_workload(
+        ["обычный A", "обычный B", "обычный C", "пограничный D"],
+        "policy_exception_review",
+        DEMO_LADDER,
+        DEMO_GATE,
+        demo_answer,
+        demo_assess,
+    )
+    print("cascade:", demo["cascade"])
+    print("direct:", demo["direct"])
+    print("savings:", demo["savings"], demo["savings_pct"])
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 17 behavioral tests зелёные; последний непройденный ответ даёт <code>unresolved</code>; scorer cost включён; смешанный и неблагоприятный workload сравнены на одном gate; артефакт передаёт трассу в 9.4. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/model-per-task/"><small>← 9.2</small>Какую модель под какую задачу</a><a href="../../lessons/finops-for-ai/" style="text-align:right"><small>9.4 →</small>FinOps для ИИ</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=5b47f8516ac8"></script>
-  <script src="../../progress.js?v=5b47f8516ac8"></script>
-  <script src="../../header.js?v=5b47f8516ac8"></script>
-  <script src="../../app.js?v=5b47f8516ac8"></script>
+  <script src="../../data.js?v=4e3a528b2117"></script>
+  <script src="../../progress.js?v=4e3a528b2117"></script>
+  <script src="../../header.js?v=4e3a528b2117"></script>
+  <script src="../../app.js?v=4e3a528b2117"></script>
 </body>
 </html>

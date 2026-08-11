@@ -4,8 +4,11 @@
 
 ## Что тегировать в каждом запросе
 
-```
-{team, feature, model, cache_hit, input_tokens, output_tokens, cost}
+```text
+team, feature, task_class, gate_id, status, reason,
+attempted_models, accepted_by,
+generation_cost, assessment_cost, total_cost,
+cache_mode, cache_hit, batch_mode, input_tokens, output_tokens
 ```
 
 Без тегов нет attribution — невозможно понять, куда уходят деньги.
@@ -16,8 +19,10 @@
 |---|---|---|
 | По команде/фиче | сумма $, доля | кому отнести расход |
 | По модели | сумма $, доля вызовов | где гонять дешевле (роутинг 9.2) |
+| По исходу каскада | accepted / unresolved, escalation rate | где gate или лестница не дают надёжного результата (9.3) |
+| По типу стоимости | generation / assessment | не съел ли scorer экономию каскада |
 | Cache-hit rate | % попаданий в кэш | потенциал prompt caching (9.3) |
-| Cost per outcome | $ / результат | главная метрика зрелости (не cost per inference) |
+| Cost per accepted outcome | $ / принятый результат | unresolved не маскируются дешёвыми вызовами |
 | Тренд/форкаст | $/день, прогноз | расходы ИИ нелинейны — нужен форкаст |
 
 ## Лимиты и алерты
