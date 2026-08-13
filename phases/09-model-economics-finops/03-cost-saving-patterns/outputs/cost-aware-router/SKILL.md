@@ -82,12 +82,21 @@ gate, исчерпан `max_attempts` или assessor сломался, возв
 
 ## 6. Передать результат в FinOps
 
-Передать в 9.4 как минимум:
+Разделить ответственность за итоговую запись:
 
 ```text
-task_class, gate_id, status, reason, attempted models, accepted_by,
-generation_cost, assessment_cost, total_cost, cache mode/hit, batch mode
+router trace:
+  task_class, gate_id, status, reason, attempts, accepted_by,
+  generation_cost, assessment_cost, total_cost
+
+caller metadata:
+  request_id, team, feature, cache_mode/cache_hit, batch_mode
 ```
+
+Router отдаёт только то, что действительно знает: task class, gate, outcome, attempts и
+costs. Вызывающий процесс добавляет уникальный `request_id`, attribution tags и
+подтверждённые cache/batch modes. В 9.4 обе части соединяет явный adapter. Не выводить
+operational tags из текста запроса или выбранной модели задним числом.
 
 Сохранить baseline, workload, дату rate cards, результаты сравнения и условие пересмотра.
 

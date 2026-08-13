@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>10.1 Интеграция в рабочие пакеты — AI Native</title>
-  <meta name="description" content="ИИ полезен, когда встроен в работу: фича-флаг + fallback делают встраивание безопасным.">
+  <title>10.1 Безопасное встраивание AI-шага: контракт, fallback и rollout — AI Native</title>
+  <meta name="description" content="Урок 10.1 курса AI Native: Безопасное встраивание AI-шага: контракт, fallback и rollout. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/integration-into-workspaces/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="10.1 Интеграция в рабочие пакеты — AI Native">
-  <meta property="og:description" content="ИИ полезен, когда встроен в работу: фича-флаг + fallback делают встраивание безопасным.">
+  <meta property="og:title" content="10.1 Безопасное встраивание AI-шага: контракт, fallback и rollout — AI Native">
+  <meta property="og:description" content="Урок 10.1 курса AI Native: Безопасное встраивание AI-шага: контракт, fallback и rollout. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/integration-into-workspaces/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=4e3a528b2117">
+  <link rel="stylesheet" href="../../style.css?v=30adab49ce7f">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,137 +31,649 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.1 · Интеграция в рабочие пакеты</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.</p><p><strong>Requires (только для USE IT):</strong> лицензия Copilot/Gemini или API-ключ. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Это вход в Фазу 10 — прод.</strong> Мы умеем строить агентов, считать их стоимость, оркестрировать. Но ИИ полезен, только когда встроен в реальную работу — и встроен <strong>безопасно</strong>, чтобы сбой модели не положил рабочий инструмент.</p><blockquote><strong>MOTTO.</strong> ИИ полезен, когда встроен в работу: фича-флаг + fallback делают встраивание безопасным.</blockquote><h2>PROBLEM</h2><p>Демо в чате — это не прод. В демо модель «обычно отвечает», и если разок выдала чушь — не страшно. В рабочем процессе (CRM, поддержка, документы) всё иначе: если AI-шаг упал по таймауту или выдал мусор, <strong>весь процесс не должен встать</strong>. Менеджер не может «подождать, пока модель оживёт» — ему нужно закрыть тикет сейчас.</p><p>Значит, встраивая ИИ, закладывай две вещи сразу: <strong>фича-флаг</strong> (мгновенно выключить ИИ, не выкатывая релиз) и <strong>graceful fallback</strong> (модель упала или выключена → процесс деградирует на старый детерминированный путь, а не падает). ИИ должен быть <strong>заменяемой деталью</strong>, а не точкой отказа. Соберём такую безопасную обёртку.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Думай про AI-шаг как про <strong>раздвижную дверь с ручным режимом</strong>. В норме она открывается автоматически (ИИ работает). Отключили питание или заклинило — она не запирает людей внутри, а переходит в ручной режим (fallback). И есть рубильник (фича-флаг), которым охрана мгновенно переводит её в ручной, если что-то не так. Дверь полезна автоматикой, но безопасна тем, что <strong>всегда есть запасной путь</strong>.</p><p>ИИ в проде — такая дверь: ценность от автоматики, безопасность от запасного пути и рубильника.</p><h3>Как это работает</h3><pre><code>существующий процесс
-   └─ [ AI-шаг ]
-        enabled? ──нет──► fallback (старый детерминированный путь)
-        try AI ──ошибка──► fallback
-        ok ──► AI-результат</code></pre><ul><li><code>AIFeature(fn, fallback, enabled)</code> — обёртка: <code>fn</code> (вызов модели), <code>fallback</code> (детерминированный запасной путь), <code>enabled</code> (фича-флаг).</li><li><code>run(x)</code> — если фича выключена → сразу <code>fallback</code>; иначе <code>try fn(x)</code>, при <strong>любом</strong> исключении → <code>fallback</code>. Прод не падает из-за ИИ.</li><li><code>run_pipeline(steps, x)</code> — ИИ как <strong>один из шагов</strong> существующего пайплайна, а не его центр.</li></ul><p>Две независимые защиты: фича-флаг (управляемое отключение — для инцидента или раскатки) и try/except (защита от непредвиденного сбоя). Точки встраивания ищут там, где ИИ даёт ценность (черновик, классификация, саммари), но <strong>всегда</strong> с запасным путём — это делает откат безрисковым.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним <code>AIFeature.run</code> в трёх состояниях (ИИ-саммари падает на тексте со словом «ошибка», fallback — наивная выжимка):</p><pre><code>1. enabled=True,  вход "длинный текст для пересказа"
-   fn не падает → "AI-саммари: длинный текст для ..."          (ИИ сработал)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.1 · Безопасное встраивание AI-шага: контракт, fallback и rollout</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.</p><p><strong>Результат урока.</strong> После урока ты сможешь выбрать одну обратимую точку в существующем процессе, задать правила допустимого AI-результата и запасного пути, реализовать наблюдаемую границу встраивания с флагом включения и оформить план постепенного запуска и отката.</p><p><strong>Опоры:</strong> в 2.5 и 7.5 ты проверял результат через заранее заданный gate; в 6.5 отделял trusted context и permissions от данных модели; в 7.4 различал failure states по trace; в 9.4 связал <code>request_id</code>, <code>feature</code>, <code>task_class</code>, outcome и стоимость. <strong>Дальше:</strong> 10.2 превратит события этой границы в метрики и алерты, 10.3 добавит production usage и fingerprint, а 10.4 развернёт один request в trace из нескольких spans.</p><p><strong>Requires:</strong> обязательная практика работает офлайн на Python 3 и <code>pytest</code>, без ключей и сети. Лицензия рабочего пакета или API-ключ нужны только для необязательного переноса в реальный инструмент.</p><blockquote><strong>Главная мысль.</strong> Fallback без проверки и события — не безопасная деградация, а скрытая ошибка.</blockquote><h2>Проблема: «функция вернула значение» ещё не значит «процесс продолжился правильно»</h2><p>Команда добавляет AI-саммари в обработку тикета. Старый процесс отправлял сложный тикет человеку. Новая модель должна вернуть структуру:</p><pre><code>{"summary": "Клиент не может войти", "needs_review": False}</code></pre><p>На демо всё работает. В реальном потоке возникают четыре разных ситуации:</p><ol><li>провайдер не ответил вовремя — ожидаемый технический сбой;</li><li>вызов завершился без исключения, но вернул пустой <code>summary</code>;</li><li>в новом коде появился <code>KeyError</code> — это уже неизвестный программный дефект;</li><li>запасная ручная очередь сама недоступна.</li></ol><p>Простой <code>try: ai(...) / except Exception: fallback(...)</code> смешивает эти случаи. Он считает валидным любой возврат модели, маскирует программный дефект под нормальную деградацию и не доказывает, что fallback вообще выполнил тот же выходной контракт. Мониторинг при этом может показывать «ошибок нет», хотя все запросы уже обслуживает запасной путь.</p><p>Перед чтением дальше предскажи решения:</p><ul><li>пустой <code>summary</code> — это успех AI, исключение или отдельный failure state?</li><li>должен ли <code>KeyError</code> автоматически перейти в fallback?</li><li>что вернуть caller, если и AI, и fallback не дали допустимого результата?</li></ul><h2>Центральная модель: один необязательный шаг, два допустимых пути и одно evidence</h2><p>Сначала договоримся о словах.</p><table><thead><tr><th>Термин</th><th>Простое значение в этом уроке</th></tr></thead><tbody><tr><td><strong>Точка встраивания</strong></td><td>один ограниченный шаг существующего процесса, который мы хотим улучшить ИИ</td></tr><tr><td><strong>Output contract</strong></td><td>проверяемые правила формы и смысла результата, одинаковые для AI и fallback</td></tr><tr><td><strong>Feature flag</strong></td><td>решение для конкретного запроса: пробовать AI или сразу использовать запасной путь</td></tr><tr><td><strong>Fallback</strong></td><td>заранее выбранный допустимый путь при выключенном AI или известной деградации</td></tr><tr><td><strong>Degraded result</strong></td><td>результат пригоден для продолжения процесса, но создан запасным путём и явно так помечен</td></tr><tr><td><strong>Rollout</strong></td><td>постепенное включение AI для выбранных сегментов или доли запросов</td></tr><tr><td><strong>Rollback</strong></td><td>возврат трафика на проверенный путь по заранее заданному сигналу</td></tr><tr><td><strong>Integration boundary</strong></td><td>небольшая программная граница, которая применяет эти правила к одному AI-шагу</td></tr></tbody></table><p>Граница встраивания не обещает, что процесс <strong>всегда</strong> успешно завершится. Она обещает более важное: допустимый результат нельзя перепутать с недопустимым, деградацию нельзя перепутать с обычным AI-успехом, а полный отказ нельзя скрыть.</p><pre><code>request + trusted context
+        │
+        ├─ flag выключен ──────────────┐
+        │                              │
+        └─ flag включён → AI call      │
+                            │           │
+                ┌───────────┼───────────┘
+                │           │
+        valid output   ожидаемый сбой / invalid output
+                │           │
+                ▼           ▼
+           AI result     fallback
+                │           │
+                │       validate output
+                │        │           │
+                │      valid       invalid/error
+                │        │           │
+                ▼        ▼           ▼
+event: ok/ai   event: degraded   event: failed
+        │             /fallback          │
+        └──────── valid result ──────────┤
+                                        ▼
+                              IntegrationUnavailable</code></pre><h3>1. Сначала один output contract</h3><p>И AI, и fallback должны возвращать объект, который следующий шаг умеет обработать. Для саммари минимальный контракт может быть таким:</p><pre><code>result — dict
+result.summary — непустая строка
+result.needs_review — bool</code></pre><p>Исключение — только один способ нарушить контракт. Модель может вернуть пустую строку, не тот тип или уверенный текст без обязательного поля. Поэтому validation выполняется <strong>после</strong> успешного вызова AI и повторяется для fallback.</p><p>Проверка не обязана доказывать идеальное качество текста. Она отвечает за минимальную границу, после которой результат допустимо передать дальше. Более глубокое качество остаётся в eval и outcome-gate из 2.5/7.5.</p><h3>2. Fallback выбирают по допустимому исходу, а не по удобству реализации</h3><p>Fallback не обязан решать задачу тем же способом. Он обязан привести процесс в заранее разрешённое состояние.</p><table><thead><tr><th>AI-шаг</th><th>Возможный fallback</th><th>Почему допустим</th></tr></thead><tbody><tr><td>создать черновик ответа</td><td>пустой черновик + <code>needs_review=True</code></td><td>человек видит, что автоматизация не завершена</td></tr><tr><td>классифицировать обычный тикет</td><td>старое проверенное правило</td><td>правило даёт тот же label contract</td></tr><tr><td>извлечь необязательные теги</td><td>продолжить без тегов с отметкой деградации</td><td>основной процесс не зависит от тегов</td></tr><tr><td>выполнить необратимое действие</td><td>остановка или HITL, а не автоматический «запасной клик»</td><td>нельзя безопасно угадывать side effect</td></tr></tbody></table><p>«Первые три слова» не являются fallback для качественного саммари, если следующий шаг воспринимает их как готовый результат. Ручная очередь тоже не магия: если она недоступна, нужен явный <code>IntegrationUnavailable</code>, владелец реакции и событие для алерта.</p><h3>3. Не все исключения означают одно и то же</h3><p>В конструктор границы передаётся явный список <code>recoverable_errors</code>. Это те ошибки, для которых владелец процесса заранее разрешил деградацию: например, timeout или временная ошибка соединения.</p><p>Неожиданный <code>KeyError</code>, <code>TypeError</code> или нарушение контракта самого validator не следует молча превращать в обычный fallback. Граница записывает безопасное событие и повторно поднимает ошибку: deployment сломан и должен стать видимым. Внешний сервис может изолировать один request, но не должен выдавать программный дефект за здоровую работу.</p><p>Это не запрет на широкий <code>except Exception</code> вообще. На самой внешней failure boundary он может быть нужен для изоляции request. Важно, что после него ошибка получает отдельный status и alert, а не исчезает.</p><h3>4. Feature flag — решение на request, а не изменяемая переменная в объекте</h3><p>В учебном коде <code>enabled</code> передаётся в <code>run(...)</code> для каждого запроса. Поэтому один сегмент можно отправить на AI, а другой оставить на старом пути без пересоздания объекта. В production это значение обычно приходит из feature-flag service или конфигурации rollout. Модель не выбирает, включена ли она сама.</p><p>Flag отвечает на вопрос «пробовать ли AI сейчас», но не проверяет качество. Даже при <code>enabled=True</code> output contract остаётся обязательным.</p><h3>5. Деградация должна оставить минимальное событие</h3><p>Граница передаёт в <code>event_sink</code> одно структурированное событие:</p><pre><code>request_id, feature, task_class,
+status: ok | degraded | failed,
+route: ai | fallback | none,
+trigger, failure, error_type</code></pre><p><code>trigger</code> объясняет, почему понадобился fallback: флаг выключен, произошёл ожидаемый сбой или AI-output не прошёл contract. <code>failure</code> заполняется, если неожиданный defect остановил основной путь или допустимого результата не дал fallback. В <code>error_type</code> достаточно безопасного имени класса ошибки; сырой exception message, prompt и response в событие не попадают.</p><p>Поля <code>request_id</code>, <code>feature</code> и <code>task_class</code> продолжают контракт 9.4. В 10.2 события превратятся в error/degradation rates и алерты. Пока это обычный список в памяти: урок не делает вид, что уже построил надёжную production-телеметрию.</p><h2>Разбор четырёх маршрутов</h2><p>В reference-коде AI создаёт саммари тикета, fallback ставит тикет в ручную очередь, а <code>valid_summary(...)</code> проверяет общий output contract.</p><table><thead><tr><th>Request</th><th>Что произошло</th><th>Итоговый route</th><th>Событие</th></tr></thead><tbody><tr><td><code>req-1</code></td><td>AI вернул валидную структуру</td><td><code>ai</code></td><td><code>ok</code></td></tr><tr><td><code>req-2</code></td><td><code>TimeoutError</code> объявлен recoverable</td><td><code>fallback</code></td><td><code>degraded / recoverable_ai_error</code></td></tr><tr><td><code>req-3</code></td><td>AI вернул пустой <code>summary</code> без исключения</td><td><code>fallback</code></td><td><code>degraded / invalid_ai_output</code></td></tr><tr><td><code>req-4</code></td><td>flag выключен до вызова AI</td><td><code>fallback</code></td><td><code>degraded / feature_disabled</code></td></tr></tbody></table><p>До запуска предскажи ещё два исхода:</p><ul><li><code>KeyError</code> внутри AI: событие <code>failed / unexpected_ai_error</code>, fallback не вызывается, ошибка поднимается выше;</li><li>невалидный результат fallback: событие <code>failed / invalid_fallback_output</code>, caller получает <code>IntegrationUnavailable</code>.</li></ul><p>Так <code>route="fallback"</code> больше не означает «что-то пошло не так, но мы не знаем что». Можно отдельно увидеть planned rollback, provider degradation и рост invalid outputs.</p><h2>BUILD IT: реализуй наблюдаемую integration boundary</h2><p>Код здесь нужен: переключение маршрутов, validation и failure policy являются исполняемым механизмом, а не только пунктами плана.</p><p>Работай в личной папке <code>course-work/10.1/</code>; репозиторий курса клонировать не нужно. Скопируй со страницы <code>test_integration.py</code>, затем создай рядом <code>integration.py</code>.</p><p>Реализуй:</p><h3><code>IntegrationResult</code></h3><p>Результат содержит <code>value</code>, <code>route</code> (<code>ai</code> или <code>fallback</code>) и <code>degraded</code>.</p><h3><code>IntegrationUnavailable</code></h3><p>Явная ошибка означает, что ни один разрешённый путь не произвёл валидный результат.</p><h3><code>AIBoundary(...)</code></h3><p>Конструктор получает:</p><pre><code>ai_fn, fallback_fn, validate_fn, event_sink, recoverable_errors</code></pre><p>Метод <code>run(value, *, request_id, feature, task_class, enabled=True)</code> должен:</p><ol><li>проверить обязательный operational context и boolean-флаг;</li><li>при выключенном flag не вызывать AI и проверить fallback;</li><li>перевести только объявленные recoverable errors в fallback;</li><li>записать и повторно поднять неожиданный AI error;</li><li>проверить AI-output даже при отсутствии исключения;</li><li>проверить fallback тем же output contract;</li><li>вернуть <code>IntegrationResult</code> только для валидного результата;</li><li>записать событие без prompt, response и сырого exception message;</li><li>поднять <code>IntegrationUnavailable</code>, если fallback упал или не прошёл validation.</li></ol><h3>Что проверяют тесты</h3><p>12 behavioral checks покрывают:</p><ul><li>валидный AI-route и событие <code>ok</code>;</li><li>выключенный flag без вызова AI;</li><li>ожидаемый timeout с безопасной деградацией;</li><li>неожиданный программный дефект без маскировки;</li><li>невалидный AI-output без исключения;</li><li>ошибку и невалидный output fallback;</li><li>сломанный контракт validator;</li><li>обязательные <code>request_id</code>, <code>feature</code>, <code>task_class</code>;</li><li>строго boolean-решение feature flag;</li><li>отсутствие сырого exception message в событии.</li></ul><pre><code>python -m pytest course-work/10.1/test_integration.py -q
+python course-work/10.1/integration.py</code></pre><p>Демо должно показать один обычный AI-result, три явные деградации и четыре события с разными <code>trigger</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны три пути: реализовать механизм самостоятельно, свериться с эталоном или делегировать черновик ИИ и проверить его теми же тестами и разбором событий.</p><h2>Перенос в свой процесс</h2><p>Возьми один <strong>уже существующий</strong> шаг процесса из 8.4 или своего рабочего workflow. Не начинай с «встроим AI повсюду».</p><ol><li>Назови вход и следующий потребитель результата.</li><li>Запиши минимальный output contract до выбора модели или платформы.</li><li>Выбери допустимый fallback и объясни, что пользователь потеряет при деградации.</li><li>Назови только recoverable failures, для которых fallback действительно разрешён.</li><li>Передай из trusted application context <code>request_id</code>, <code>feature</code>, <code>task_class</code> и решение feature flag; модель не должна создавать эти поля сама.</li><li>Прогони AI success, flag off, recoverable error, invalid output и fallback failure.</li><li>Для rollout выбери малый безопасный сегмент и заранее задай rollback gate.</li></ol><p>Если действие меняет состояние или имеет высокую цену ошибки, эта граница не заменяет HITL и authorization из 7.3/6.5. Сначала останови действие до подтверждения, а не придумывай автоматический fallback для необратимого side effect.</p><h3>Готовый рабочий пакет или свой API</h3><p>Это вторичное решение после контракта процесса:</p><table><thead><tr><th>Ситуация</th><th>Разумная ветка</th><th>Что проверить</th></tr></thead><tbody><tr><td>задача уже выполняется внутри M365 или Google Workspace</td><td>одобренная организацией встроенная функция</td><td>точную редакцию/лицензию, admin controls, фактические permissions и data policy</td></tr><tr><td>нужен собственный workflow, формат или backend</td><td>интеграция через API</td><td>trusted identity, object access, timeout, usage attribution и собственный rollback</td></tr><tr><td>нет подтверждённой корпоративной конфигурации</td><td>offline fixture или обезличенный пилот</td><td>не переносить рабочие данные ради прохождения урока</td></tr></tbody></table><p>Названия продукта сами по себе не являются security evidence. Проверь обязательства точной корпоративной редакции и конфигурации; consumer account может иметь другой контракт обработки данных.</p><h2>SHIP IT: план безопасной интеграции</h2><p><strong>Артефакт:</strong> <a href="#f-phases-10-production-and-integration-01-integration-into-workspaces-outputs-integration-plan-md"><code>outputs/integration-plan.md</code></a></p><p>План фиксирует одно решение, которое можно передать владельцу процесса и инженеру: точку встраивания, input/output contract, допустимый fallback, список recoverable errors, trusted context, rollout/rollback gates и события для 10.2. FinOps tags из 9.4 остаются частью того же request envelope, а не отдельной таблицей без связи с запуском.</p><p>Артефакт принят не по наличию заголовков. Из него должно быть возможно ответить:</p><ul><li>почему выбранный AI-шаг обратим;</li><li>какой конкретный результат допустимо передать дальше;</li><li>чем деградация отличается от полного отказа;</li><li>кто и по какому evidence расширяет или откатывает rollout;</li><li>какие поля получит мониторинг 10.2.</li></ul><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может предложить adapter, validator и негативные tests; выбор допустимого fallback и rollback gate остаётся у владельца процесса.</li><li><strong>Description:</strong> передай точный input/output contract, recoverable errors, operational context и запрещённые side effects.</li><li><strong>Discernment:</strong> проверь не только отсутствие exception, но и валидность AI/fallback outputs и смысл degraded result для следующего шага.</li><li><strong>Diligence:</strong> воспроизведи все маршруты, прочитай события, убедись, что raw content и error messages не утекли, и сохрани решение rollout вместе с evidence.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Считать любой возврат AI успехом.</strong> Невалидный output без исключения должен перейти в отдельный failure state и разрешённый fallback.</li><li><strong>Ловить все ошибки и молча продолжать.</strong> Так программный дефект становится скрытой деградацией. Recoverable policy должна быть явной, а неожиданная ошибка — наблюдаемой.</li><li><strong>Не проверять fallback.</strong> Старый путь, ручная очередь и шаблон тоже могут нарушить контракт или быть недоступны.</li><li><strong>Называть fallback автоматическим успехом.</strong> <code>degraded</code> остаётся отдельным статусом; иначе monitoring и outcome-метрики будут завышены.</li><li><strong>Давать модели operational context.</strong> <code>request_id</code>, permissions, feature flag и attribution tags приходят из trusted application boundary, а не из текста модели.</li><li><strong>Использовать один глобальный boolean как rollout.</strong> Решение должно приниматься для конкретного request/segment и оставлять evidence.</li><li><strong>Выбирать платформу раньше задачи.</strong> Сначала точка встраивания и контракт, потом M365, Workspace или собственный API.</li><li><strong>Автоматизировать необратимый side effect через обычный fallback.</strong> Для него нужны authorization, HITL или явная остановка.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии ниже проверяют, различаешь ли ты успешный маршрут, безопасную деградацию, неожиданный defect и полный отказ.</p><div class="quiz-section" data-lesson="10.1"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже <strong>необязательны</strong>. Не нужно читать список подряд: выберите одну ветку под тот вопрос, который остался после урока.</p><h3>Если хотите глубже разобраться в feature flag</h3><ul><li><a href="https://openfeature.dev/specification/sections/evaluation-context/" target="_blank" rel="noopener">OpenFeature — Evaluation Context</a> — прочитайте <strong>Overview</strong>, <strong>Fields</strong> и <strong>Context levels and merging</strong>. Сопоставьте <code>targeting key</code> и invocation context с тем, откуда в вашем процессе берётся доверенное решение <code>enabled</code> для конкретного запроса.</li><li><a href="https://martinfowler.com/articles/feature-toggles.html" target="_blank" rel="noopener">Martin Fowler — Feature Toggles</a> — начните с <strong>Categories of toggles</strong>, затем прочитайте <strong>Per-request overrides</strong> и <strong>Managing the carrying cost of Feature Toggles</strong>. Материал помогает отличить временный rollout-флаг от постоянного permission-флага и заранее продумать владельца и срок удаления.</li></ul><h3>Если проектируете fallback и rollout</h3><ul><li><a href="https://sre.google/sre-book/addressing-cascading-failures/" target="_blank" rel="noopener">Google SRE — Addressing Cascading Failures</a> — раздел <strong>Load Shedding and Graceful Degradation</strong>. Проверьте по нему свой fallback: какой сигнал его включает, что именно упрощается, как команда замечает degraded mode и как регулярно упражняется этот редко используемый путь.</li><li><a href="https://sre.google/workbook/canarying-releases/" target="_blank" rel="noopener">Google SRE — Canarying Releases</a> — разделы <strong>What Is Canarying?</strong>, <strong>Requirements of a Canary Process</strong> и пример сравнения canary с control. Используйте их, чтобы уточнить размер пилота, окно наблюдения, критерии продолжения и rollback.</li></ul><h3>Если AI встраивается в корпоративный workspace</h3><ul><li><a href="https://learn.microsoft.com/en-us/microsoft-365/copilot/enterprise-data-protection" target="_blank" rel="noopener">Microsoft 365 Copilot — Enterprise data protection</a> — разделы <strong>Enterprise data protection for prompts and responses</strong> и <strong>Privacy and security of web queries</strong>. Выпишите отдельно: какие права и политики наследуются, что зависит от подписки и где появляются другие условия обработки данных.</li><li><a href="https://knowledge.workspace.google.com/admin/generative-ai/generative-ai-in-google-workspace-privacy-hub" target="_blank" rel="noopener">Google Workspace — Generative AI Privacy Hub</a> — таблицы <strong>Data access</strong>, <strong>Data use</strong>, <strong>Data protection</strong> и <strong>Gemini data retention</strong>. Сравните их с полями <code>data_class</code>, <code>access</code>, <code>retention</code> и <code>owner</code> в своём плане интеграции.</li></ul><h3>Если готовите внедрение шире одного технического пилота</h3><ul><li><a href="https://digitaleconomy.stanford.edu/publication/enterprise-ai-playbook/" target="_blank" rel="noopener">Stanford Digital Economy Lab — The Enterprise AI Playbook</a> — выберите в отчёте один кейс, похожий на ваш процесс, и сопоставьте с ним владельца, изменение рабочего процесса, пилот и критерий ценности. Это ветка про организационные условия внедрения, а не про выбор модели или API.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-code-test-integration-py" open data-test="1"><summary><span class="fname">code/test_integration.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
 
-2. enabled=True,  вход "текст с ошибкой внутри"
-   fn кидает RuntimeError → except → fallback → "первые слова: текст с ошибкой"  (мягкая деградация)
-
-3. enabled=False, вход "любой текст"
-   фича выключена → сразу fallback → "первые слова: любой текст"  (рубильник)</code></pre><p>Все три исхода дали <strong>результат</strong>, ни один не уронил процесс. И в пайплайне <code>[strip, feat.run, upper]</code> на входе <code>"  hi "</code>: <code>strip</code> → <code>"hi"</code>, <code>feat.run</code> → <code>"AI:hi"</code>, <code>upper</code> → <code>"AI:HI"</code> — AI-шаг встроен в цепочку как обычный шаг, и если он деградирует, цепочка всё равно дойдёт до конца. Это и есть «ИИ — заменяемая деталь»: поменяй <code>fn</code> на реальный вызов модели — контракт безопасности не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери безопасную обёртку AI-шага</strong> — фича-флаг + graceful fallback. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/10.1-integration/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>integration.py</code>:</p><ul><li><strong><code>AIFeature(fn, fallback, enabled=True)</code></strong> — класс-обёртка.</li><li><strong><code>run(x)</code></strong> — если <code>not enabled</code> → <code>fallback(x)</code>; иначе <code>try: return fn(x)</code> / <code>except Exception: return fallback(x)</code>.</li><li><strong><code>run_pipeline(steps, x)</code></strong> — прогнать <code>x</code> через список <code>steps</code> (каждый шаг — функция; AI-шаг — один из них) и вернуть результат.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_integration.py</code> зелёные — они проверяют: при <code>enabled</code> используется <code>fn</code>; при выключенной фиче — <code>fallback</code>; при исключении в <code>fn</code> — <code>fallback</code> (прод не падает); <code>run_pipeline</code> встраивает AI-шаг в цепочку.</p><pre><code>pytest code -q           # красное → реализуй AIFeature → зелёное
-python code/integration.py # демо: ИИ работает / упал → fallback / выключен → fallback</code></pre><p><strong>Подсказка.</strong> Лови <strong>широкий</strong> <code>except Exception</code> намеренно: в проде AI-шаг не должен ронять процесс никаким исключением. Порядок в <code>run</code>: сначала проверь флаг, потом try/except.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Встраивание через рабочие пакеты (мульти-провайдер):</p><ul><li><strong>Microsoft 365 Copilot</strong> — ИИ в Word / Excel / Outlook / Teams поверх Microsoft Graph внутри Microsoft 365 service boundary: по доке Microsoft, «Copilot can't access data that the user doesn't have permission to access» — доступ всегда ограничен правами вошедшего пользователя, плюс соблюдаются Conditional Access и MFA, а данные не покидают периметр тенанта.</li><li><strong>Gemini for Google Workspace</strong> — ИИ в Gmail / Docs / Sheets; данные организации не уходят на обучение и не покидают периметр.</li><li><strong>Свой инструмент через API</strong> — AI-шаг за фича-флагом и fallback (как в Build It), с мониторингом (10.2) и телеметрией (10.3).</li></ul><p>Везде принцип один: ИИ <strong>рядом с данными процесса</strong> + контроль доступа (наследует права пользователя) + откат. Встраивают ИИ туда, где он даёт ценность, не ломая существующий контроль доступа.</p><blockquote><strong>Связь с 4.5.</strong> Если AI-шаг выполняет агентный runtime, возьми отчёт переноса из 4.5: mapping skill, памяти и контекста, разрешения и внешние пути данных. OpenClaw и Hermes там показаны только как необязательные цели переноса; мульти-модельная оркестрация и каналы не входят в контракт 4.5. В этом уроке к уже проверенной конфигурации добавляются production-гарантии: фича-флаг, fallback и контроль доступа.</blockquote><h2>SHIP IT</h2><p><strong>Артефакт:</strong> План интеграции для команды → <a href="#f-phases-10-production-and-integration-01-integration-into-workspaces-outputs-integration-plan-md"><code>outputs/integration-plan.md</code></a></p><p>Шаблон: где встроить ИИ, какой fallback, как включать (rollout/флаги), что мониторить. Дальше: деплой и мониторинг (10.2), телеметрия и воспроизводимость (10.3), трейсинг агентов (10.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Встраивать ИИ без fallback.</strong> Модель упадёт по таймауту или лимиту — и весь процесс встанет. Запасной детерминированный путь обязателен: ИИ деградирует, процесс работает.</li><li><strong>Нет фича-флага.</strong> Если выключить ИИ можно только релизом, инцидент тянется часами. Флаг гасит фичу мгновенно — и для аварии, и для постепенной раскатки.</li><li><strong>Ловить только «ожидаемые» ошибки.</strong> В проде AI-шаг падает непредсказуемо (сеть, лимиты, кривой ответ). Лови широкий <code>except</code> вокруг вызова модели — процесс важнее «чистоты» обработки.</li><li><strong>Делать ИИ центром процесса, а не шагом.</strong> Если всё завязано на модель, нет куда деградировать. ИИ — один из шагов пайплайна с запасным путём, а не его ядро.</li><li><strong>Игнорировать контроль доступа при встраивании.</strong> ИИ рядом с данными процесса должен <strong>наследовать</strong> права пользователя, а не обходить их. Встраивание не должно открывать модели больше, чем видит сам пользователь.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="10.1"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://learn.microsoft.com/en-us/copilot/microsoft-365/microsoft-365-copilot-overview" target="_blank" rel="noopener">Microsoft 365 Copilot — Overview</a> — ИИ в рабочих приложениях.</li><li><a href="https://support.google.com/docs/answer/13952129" target="_blank" rel="noopener">Gemini for Google Workspace</a> — ИИ в Gmail/Docs/Sheets.</li><li><a href="https://learn.microsoft.com/en-us/microsoft-365/copilot/microsoft-365-copilot-architecture" target="_blank" rel="noopener">Microsoft 365 Copilot — архитектура</a> — данные, доступ, границы безопасности.</li><li><a href="https://www.anthropic.com/product/enterprise" target="_blank" rel="noopener">Anthropic — Claude for Enterprise</a> — третий провайдер: governance, интеграции (GitHub/Google Workspace), MCP-коннекторы, SSO/audit.</li><li><a href="https://openai.com/index/introducing-chatgpt-enterprise/" target="_blank" rel="noopener">OpenAI — ChatGPT Enterprise</a> — ещё провайдер: seats, admin-консоль, SSO, коннекторы (SharePoint/GitHub/Drive/Box); не тренируют на данных.</li><li><a href="https://knowledge.workspace.google.com/admin/gemini/google-workspace-with-gemini" target="_blank" rel="noopener">Google Workspace — Gemini (admin deploy)</a> — включение и управление Gemini по OU, лицензии, granular-контроль.</li><li><a href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/" target="_blank" rel="noopener">Microsoft — Copilot Studio</a> — low-code сборка/расширение агентов в M365 (MCP, коннекторы) — встраивание под свои процессы.</li><li><a href="https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ai/strategy" target="_blank" rel="noopener">Microsoft — Cloud Adoption Framework: AI strategy</a> — авторитетный фреймворк стратегии и внедрения (для «плана интеграции»).</li><li><a href="https://digitaleconomy.stanford.edu/publication/enterprise-ai-playbook/" target="_blank" rel="noopener">Stanford — The Enterprise AI Playbook (51 внедрений, 2026)</a> — эмпирика: 77% сложностей «невидимые» (change management, данные, процессы), модель часто взаимозаменяема, 61% успешных имели прошлый провал.</li><li><a href="https://www.digitalapplied.com/blog/change-management-ai-adoption-2026-overcoming-resistance-playbook" target="_blank" rel="noopener">Change Management for AI Adoption: 2026 Playbook</a> — человеческая сторона: лидерство, чемпионы, quick wins, метрики результата (а не «числа запросов»).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-code-test-integration-py" open data-test="1"><summary><span class="fname">code/test_integration.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from integration import AIFeature, run_pipeline
+from integration import AIBoundary, IntegrationResult, IntegrationUnavailable
 
 
-def _feat(enabled=True):
-    return AIFeature(
-        fn=lambda t: f"AI:{t}",
-        fallback=lambda t: f"FB:{t}",
-        enabled=enabled,
+def _valid(result):
+    return (
+        isinstance(result, dict)
+        and isinstance(result.get("summary"), str)
+        and bool(result["summary"].strip())
+        and isinstance(result.get("needs_review"), bool)
     )
 
 
-def test_enabled_uses_ai():
-    assert _feat().run("x") == "AI:x"
+def _fallback(_text):
+    return {"summary": "Передано человеку", "needs_review": True}
 
 
-def test_disabled_uses_fallback():
-    assert _feat(enabled=False).run("x") == "FB:x"
+def _boundary(ai_fn=lambda _text: {"summary": "Готово", "needs_review": False}, **changes):
+    events = []
+    options = {
+        "ai_fn": ai_fn,
+        "fallback_fn": _fallback,
+        "validate_fn": _valid,
+        "event_sink": events.append,
+    }
+    options.update(changes)
+    return AIBoundary(**options), events
 
 
-def test_error_falls_back():
-    def boom(_):
-        raise RuntimeError("down")
-    feat = AIFeature(fn=boom, fallback=lambda t: f"FB:{t}")
-    assert feat.run("x") == "FB:x"          # прод не падает
+def _run(boundary, **changes):
+    context = {
+        "request_id": "req-001",
+        "feature": "ticket_summary",
+        "task_class": "support_ticket",
+    }
+    context.update(changes)
+    return boundary.run("текст тикета", **context)
 
 
-def test_pipeline_integrates_ai_step():
-    steps = [str.strip, _feat().run, str.upper]
-    assert run_pipeline(steps, "  hi ") == "AI:HI"
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-code-integration-py"><summary><span class="fname">code/integration.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Интеграция в рабочие пакеты: безопасное встраивание ИИ — Build It для урока 10.1.
+def test_valid_ai_output_uses_ai_route_and_emits_success():
+    boundary, events = _boundary()
 
-Без зависимостей. Встраивая ИИ в существующий процесс, нужны две вещи: фича-флаг
-(можно мгновенно выключить) и fallback (если модель упала или выключена — процесс
-не падает, а деградирует мягко). Так ИИ становится заменяемой деталью пайплайна.
+    result = _run(boundary)
+
+    assert result == IntegrationResult(
+        {"summary": "Готово", "needs_review": False}, "ai", False
+    )
+    assert events == [
+        {
+            "request_id": "req-001",
+            "feature": "ticket_summary",
+            "task_class": "support_ticket",
+            "status": "ok",
+            "route": "ai",
+            "trigger": None,
+            "failure": None,
+            "error_type": None,
+        }
+    ]
+
+
+def test_disabled_feature_skips_ai_and_uses_valid_fallback():
+    calls = []
+    boundary, events = _boundary(ai_fn=lambda text: calls.append(text))
+
+    result = _run(boundary, enabled=False)
+
+    assert calls == []
+    assert result.route == "fallback"
+    assert result.degraded is True
+    assert events[0]["trigger"] == "feature_disabled"
+
+
+def test_declared_recoverable_error_degrades_and_keeps_safe_error_type():
+    def timeout(_text):
+        raise TimeoutError("secret provider response")
+
+    boundary, events = _boundary(ai_fn=timeout)
+
+    result = _run(boundary)
+
+    assert result.value["needs_review"] is True
+    assert events[0]["trigger"] == "recoverable_ai_error"
+    assert events[0]["error_type"] == "TimeoutError"
+    assert "secret provider response" not in repr(events)
+
+
+def test_unexpected_programming_error_is_recorded_and_not_disguised_as_fallback():
+    fallback_calls = []
+
+    def bug(_text):
+        raise KeyError("missing implementation field")
+
+    boundary, events = _boundary(
+        ai_fn=bug,
+        fallback_fn=lambda text: fallback_calls.append(text),
+    )
+
+    with pytest.raises(KeyError):
+        _run(boundary)
+
+    assert fallback_calls == []
+    assert events[0]["failure"] == "unexpected_ai_error"
+    assert events[0]["error_type"] == "KeyError"
+
+
+def test_invalid_ai_output_uses_fallback_even_without_exception():
+    boundary, events = _boundary(
+        ai_fn=lambda _text: {"summary": "", "needs_review": False}
+    )
+
+    result = _run(boundary)
+
+    assert result.route == "fallback"
+    assert events[0]["trigger"] == "invalid_ai_output"
+
+
+def test_invalid_fallback_is_an_explicit_integration_failure():
+    boundary, events = _boundary(
+        fallback_fn=lambda _text: {"summary": "", "needs_review": True}
+    )
+
+    with pytest.raises(IntegrationUnavailable, match="fallback output is invalid"):
+        _run(boundary, enabled=False)
+
+    assert events[0]["status"] == "failed"
+    assert events[0]["failure"] == "invalid_fallback_output"
+
+
+def test_fallback_exception_is_wrapped_as_an_explicit_integration_failure():
+    def broken_fallback(_text):
+        raise RuntimeError("manual queue unavailable")
+
+    boundary, events = _boundary(fallback_fn=broken_fallback)
+
+    with pytest.raises(IntegrationUnavailable, match="fallback execution failed"):
+        _run(boundary, enabled=False)
+
+    assert events[0]["route"] == "none"
+    assert events[0]["failure"] == "fallback_error"
+
+
+def test_validator_contract_error_is_not_misreported_as_bad_model_output():
+    boundary, events = _boundary(validate_fn=lambda _result: "yes")
+
+    with pytest.raises(TypeError, match="validate_fn must return bool"):
+        _run(boundary)
+
+    assert events[0]["failure"] == "ai_validation_error"
+
+
+@pytest.mark.parametrize("field", ["request_id", "feature", "task_class"])
+def test_operational_context_fields_are_required(field):
+    boundary, events = _boundary()
+
+    with pytest.raises(ValueError, match=field):
+        _run(boundary, **{field: " "})
+
+    assert events == []
+
+
+def test_feature_flag_decision_must_be_boolean():
+    boundary, events = _boundary()
+
+    with pytest.raises(ValueError, match="enabled must be boolean"):
+        _run(boundary, enabled="yes")
+
+    assert events == []
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-code-integration-py"><summary><span class="fname">code/integration.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""A safe, observable boundary around one optional AI step.
+
+The example is deliberately offline.  A production caller replaces ``ai_fn`` with a
+provider call and sends emitted events to the monitoring layer introduced in lesson
+10.2.  No prompt, response, or exception message is written to an event.
 """
 
+from dataclasses import dataclass
 
-class AIFeature:
-    """Обёртка над ИИ-шагом: фича-флаг + graceful fallback."""
 
-    def __init__(self, fn, fallback, enabled=True):
-        self.fn = fn                 # вызов модели (в проде)
-        self.fallback = fallback     # детерминированный запасной путь
-        self.enabled = enabled
+class IntegrationUnavailable(RuntimeError):
+    """Neither the AI path nor the declared fallback produced a valid result."""
 
-    def run(self, x):
-        if not self.enabled:
-            return self.fallback(x)          # фича выключена — старый путь
+
+@dataclass(frozen=True)
+class IntegrationResult:
+    """The value returned to the process and the route that produced it."""
+
+    value: object
+    route: str
+    degraded: bool
+
+
+def _non_empty_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+class AIBoundary:
+    """Run one validated AI step behind a per-request flag and safe fallback.
+
+    ``recoverable_errors`` is an explicit policy.  Only those errors may degrade to the
+    fallback.  Unexpected programming or contract errors are recorded and re-raised so
+    that the boundary does not make a broken deployment look healthy.
+    """
+
+    def __init__(
+        self,
+        ai_fn,
+        fallback_fn,
+        validate_fn,
+        event_sink,
+        *,
+        recoverable_errors=(TimeoutError, ConnectionError),
+    ):
+        for value, name in (
+            (ai_fn, "ai_fn"),
+            (fallback_fn, "fallback_fn"),
+            (validate_fn, "validate_fn"),
+            (event_sink, "event_sink"),
+        ):
+            if not callable(value):
+                raise ValueError(f"{name} must be callable")
+        if not isinstance(recoverable_errors, tuple) or not recoverable_errors:
+            raise ValueError("recoverable_errors must be a non-empty tuple")
+        if not all(isinstance(item, type) and issubclass(item, Exception) for item in recoverable_errors):
+            raise ValueError("recoverable_errors must contain exception classes")
+
+        self.ai_fn = ai_fn
+        self.fallback_fn = fallback_fn
+        self.validate_fn = validate_fn
+        self.event_sink = event_sink
+        self.recoverable_errors = recoverable_errors
+
+    def _event(
+        self,
+        context,
+        *,
+        status,
+        route,
+        trigger=None,
+        failure=None,
+        error_type=None,
+    ):
+        event = {
+            **context,
+            "status": status,
+            "route": route,
+            "trigger": trigger,
+            "failure": failure,
+            "error_type": error_type,
+        }
+        self.event_sink(event)
+
+    def _is_valid(self, value):
+        verdict = self.validate_fn(value)
+        if not isinstance(verdict, bool):
+            raise TypeError("validate_fn must return bool")
+        return verdict
+
+    def _fallback(self, value, context, *, trigger, error_type=None):
         try:
-            return self.fn(x)
-        except Exception:                     # noqa: BLE001 — прод не должен падать из-за ИИ
-            return self.fallback(x)
+            fallback_value = self.fallback_fn(value)
+        except Exception as error:
+            self._event(
+                context,
+                status="failed",
+                route="none",
+                trigger=trigger,
+                failure="fallback_error",
+                error_type=type(error).__name__,
+            )
+            raise IntegrationUnavailable("fallback execution failed") from error
 
+        try:
+            fallback_valid = self._is_valid(fallback_value)
+        except Exception as error:
+            self._event(
+                context,
+                status="failed",
+                route="none",
+                trigger=trigger,
+                failure="fallback_validation_error",
+                error_type=type(error).__name__,
+            )
+            raise IntegrationUnavailable("fallback validation failed") from error
 
-def run_pipeline(steps, x):
-    """Прогнать значение через шаги пайплайна (ИИ — один из шагов)."""
-    for step in steps:
-        x = step(x)
-    return x
+        if not fallback_valid:
+            self._event(
+                context,
+                status="failed",
+                route="none",
+                trigger=trigger,
+                failure="invalid_fallback_output",
+            )
+            raise IntegrationUnavailable("fallback output is invalid")
+
+        self._event(
+            context,
+            status="degraded",
+            route="fallback",
+            trigger=trigger,
+            error_type=error_type,
+        )
+        return IntegrationResult(fallback_value, "fallback", True)
+
+    def run(
+        self,
+        value,
+        *,
+        request_id,
+        feature,
+        task_class,
+        enabled=True,
+    ):
+        """Return a validated result or raise an explicit integration failure."""
+
+        if not isinstance(enabled, bool):
+            raise ValueError("enabled must be boolean")
+        context = {
+            "request_id": _non_empty_text(request_id, "request_id"),
+            "feature": _non_empty_text(feature, "feature"),
+            "task_class": _non_empty_text(task_class, "task_class"),
+        }
+
+        if not enabled:
+            return self._fallback(value, context, trigger="feature_disabled")
+
+        try:
+            ai_value = self.ai_fn(value)
+        except Exception as error:
+            if isinstance(error, self.recoverable_errors):
+                return self._fallback(
+                    value,
+                    context,
+                    trigger="recoverable_ai_error",
+                    error_type=type(error).__name__,
+                )
+            self._event(
+                context,
+                status="failed",
+                route="none",
+                failure="unexpected_ai_error",
+                error_type=type(error).__name__,
+            )
+            raise
+
+        try:
+            ai_valid = self._is_valid(ai_value)
+        except Exception as error:
+            self._event(
+                context,
+                status="failed",
+                route="none",
+                failure="ai_validation_error",
+                error_type=type(error).__name__,
+            )
+            raise
+
+        if not ai_valid:
+            return self._fallback(value, context, trigger="invalid_ai_output")
+
+        self._event(context, status="ok", route="ai")
+        return IntegrationResult(ai_value, "ai", False)
 
 
 if __name__ == "__main__":
+    events = []
+
     def ai_summary(text):
-        if "ошибк" in text:                       # стем: ловит «ошибка/ошибкой/...»
-            raise RuntimeError("модель недоступна")
-        return f"AI-саммари: {text[:20]}..."
+        if "таймаут" in text:
+            raise TimeoutError("provider details stay out of the event")
+        if "мусор" in text:
+            return {"summary": "", "needs_review": False}
+        return {"summary": " ".join(text.split()[:5]), "needs_review": False}
 
-    def naive_summary(text):
-        return f"первые слова: {' '.join(text.split()[:3])}"
+    def manual_queue(_text):
+        return {"summary": "Передано человеку", "needs_review": True}
 
-    feat = AIFeature(ai_summary, naive_summary, enabled=True)
-    print(feat.run("длинный текст для краткого пересказа"))     # ИИ
-    print(feat.run("текст с ошибкой внутри"))                   # упал → fallback
-    feat.enabled = False
-    print(feat.run("любой текст"))                              # выключено → fallback
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-outputs-integration-plan-md" open><summary><span class="fname">outputs/integration-plan.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: план интеграции ИИ для команды
+    def valid_summary(result):
+        return (
+            isinstance(result, dict)
+            and isinstance(result.get("summary"), str)
+            and bool(result["summary"].strip())
+            and isinstance(result.get("needs_review"), bool)
+        )
 
-Где и как встроить ИИ в существующий процесс безопасно. Код-обёртка — [`code/integration.py`](../code/integration.py).
+    boundary = AIBoundary(ai_summary, manual_queue, valid_summary, events.append)
+    common = {
+        "feature": "ticket_summary",
+        "task_class": "support_ticket",
+    }
+    print(boundary.run("Обычный длинный тикет клиента", request_id="req-1", **common))
+    print(boundary.run("Провайдер вернул таймаут", request_id="req-2", **common))
+    print(boundary.run("Модель вернула мусор", request_id="req-3", **common))
+    print(boundary.run("ИИ выключен", request_id="req-4", enabled=False, **common))
+    print("events:", events)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-01-integration-into-workspaces-outputs-integration-plan-md" open><summary><span class="fname">outputs/integration-plan.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: план безопасной интеграции AI-шага
 
-## Шаги плана
+Документ фиксирует одно решение о встраивании в существующий процесс. Это не список
+пожеланий «добавить AI», а контракт между владельцем процесса, инженером и будущим
+мониторингом. Исполняемый механизм — [`code/integration.py`](../code/integration.py).
 
-1. **Выбрать точку встраивания** — где ИИ даёт ценность: черновик ответа, классификация тикета, саммари, извлечение.
-2. **Определить fallback** — детерминированный запасной путь (шаблон, правило, ручной режим).
-3. **Фича-флаг** — включение по сегментам/проценту трафика; мгновенный откат.
-4. **Доступ к данным** — ИИ видит только то, что разрешено пользователю (как Copilot/Graph).
-5. **Мониторинг** — error_rate, latency, токены/стоимость (уроки 10.2–10.3).
-6. **Rollout** — пилот → расширение → дефолт; на каждом этапе сверка метрик.
+Ниже показан заполненный учебный пример. Скопируй структуру в личный файл и замени
+пример evidence своего процесса.
 
-## Шаблон встраивания (код)
+## 1. Решение и граница
 
-```python
-from integration import AIFeature
-feature = AIFeature(fn=call_model, fallback=old_logic, enabled=flags.ai_summary)
-result = feature.run(record)        # упадёт ИИ — вернётся old_logic, процесс жив
+| Поле | Учебный пример | Свой процесс |
+|---|---|---|
+| Процесс | обработка support ticket | `&lt;название&gt;` |
+| Владелец процесса | support operations | `&lt;роль / команда&gt;` |
+| Пользователь результата | support agent | `&lt;кто принимает следующий шаг&gt;` |
+| Существующий шаг | человек читает тикет и формирует краткое описание | `&lt;до AI&gt;` |
+| Точка встраивания | AI предлагает саммари до просмотра агентом | `&lt;один ограниченный шаг&gt;` |
+| Следующий потребитель | UI тикета показывает summary и `needs_review` | `&lt;система / человек&gt;` |
+| Почему шаг обратим | AI не отправляет ответ и не меняет тикет; можно вернуть ручную очередь | `&lt;evidence&gt;` |
+| Out of scope | автоответ клиенту, изменение приоритета, закрытие тикета | `&lt;что AI не делает&gt;` |
+
+**Решение:** `&lt;встроить / пилотировать / не встраивать пока&gt;`.
+
+**Основание:** `&lt;ссылка на baseline процесса, eval/release gate, FinOps-review 9.4 и
+ограничения&gt;`.
+
+Если точку нельзя отделить от необратимого side effect, обычная fallback-обёртка
+недостаточна: вернись к authorization и HITL из 6.5/7.3.
+
+## 2. Input/output contract
+
+### Input
+
+```text
+type: support ticket text
+required: non-empty body
+data class: internal
+forbidden: credentials, payment data, unrelated conversation history
 ```
 
-## Чек-лист готовности к интеграции
+Свой input contract:
 
-- [ ] Есть fallback на случай сбоя/выключения ИИ.
-- [ ] Фича за флагом, откат за секунды.
-- [ ] Доступ к данным ограничен правами пользователя.
-- [ ] Логирование и алерты настроены (10.2).
-- [ ] Токены/стоимость считаются на процесс (10.3, FinOps 9.4).
-- [ ] Качество измеряется (eval, урок 2.5).
+```text
+&lt;тип, обязательные поля, допустимый scope, запрещённые данные&gt;
+```
 
-## Платформы
+### Output
 
-- **M365 Copilot** / **Gemini for Workspace** — готовое встраивание в офисные приложения.
-- **Свой инструмент** — через API с обёрткой `AIFeature` + мониторинг.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
-    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/finops-for-ai/"><small>← 9.4</small>FinOps для ИИ</a><a href="../../lessons/deploy-and-monitoring/" style="text-align:right"><small>10.2 →</small>Деплой и мониторинг</a></div>
+```json
+{
+  "summary": "непустая строка",
+  "needs_review": true
+}
+```
+
+| Проверка | Учебное правило | Свой validator |
+|---|---|---|
+| Форма | output — `dict` | `&lt;...&gt;` |
+| Обязательные поля | `summary`, `needs_review` | `&lt;...&gt;` |
+| Типы | `summary: str`, `needs_review: bool` | `&lt;...&gt;` |
+| Минимальный смысловой gate | `summary.strip()` непустой | `&lt;...&gt;` |
+| Более глубокое качество | Eval ID / release gate из 2.5 или 7.5 | `&lt;ссылка&gt;` |
+
+AI и fallback проходят **один** минимальный output contract. Если fallback намеренно
+создаёт другой бизнес-исход, различие должно быть представлено полем вроде
+`needs_review`, а не спрятано в тексте.
+
+## 3. Маршруты и failure policy
+
+| Ситуация | Класс | Разрешённый итог | Event status / поле причины | Действие |
+|---|---|---|---|---|
+| AI вернул valid output | обычный путь | AI result | `ok / —` | продолжить |
+| Flag выключен | planned degradation | ручная очередь | `degraded / trigger=feature_disabled` | продолжить через fallback |
+| Provider timeout | recoverable failure | ручная очередь | `degraded / trigger=recoverable_ai_error` | продолжить, считать degradation |
+| Пустой summary | invalid AI output | ручная очередь | `degraded / trigger=invalid_ai_output` | сохранить case для eval |
+| Неожиданный `KeyError` | deployment defect | результата нет | `failed / failure=unexpected_ai_error` | поднять ошибку, alert owner |
+| Fallback упал или невалиден | полный отказ | результата нет | `failed / failure=fallback_*` | `IntegrationUnavailable`, incident path |
+
+### Явный список recoverable errors
+
+```text
+TimeoutError     — да: запрос безопасно уходит человеку
+ConnectionError  — да: запрос безопасно уходит человеку
+KeyError         — нет: вероятен defect deployment
+TypeError        — нет: вероятен defect contract/integration
+```
+
+Свой список:
+
+```text
+&lt;error class&gt; — &lt;fallback разрешён / нет&gt; — &lt;почему&gt;
+```
+
+### Fallback contract
+
+- **Путь:** `manual_review_queue`.
+- **Возвращает:** `{"summary": "Передано человеку", "needs_review": true}`.
+- **Что теряет пользователь:** готовое саммари не появляется автоматически.
+- **Что сохраняется:** тикет остаётся доступен и явно ждёт человека.
+- **Что делать при отказе fallback:** не подставлять фиктивное саммари; создать failed
+  event и передать `IntegrationUnavailable` incident boundary.
+
+Свой fallback: `&lt;путь, допустимый результат, потеря функции, полный failure path&gt;`.
+
+## 4. Trusted context и данные
+
+| Поле / решение | Источник | Проверка |
+|---|---|---|
+| `request_id` | application runtime | уникален в периоде |
+| `feature` | deployment config | `ticket_summary` |
+| `task_class` | trusted routing policy | `support_ticket` |
+| `enabled` | feature-flag decision для request/segment | строго `bool`, не ответ модели |
+| actor / permissions | authenticated application context | AI не расширяет доступ |
+| input data | текущий тикет | только разрешённые поля |
+| event content | integration boundary | без prompt, response и raw exception message |
+
+Дополнить для своего процесса:
+
+```text
+identity source: &lt;...&gt;
+action/object permissions: &lt;...&gt;
+data classification: &lt;...&gt;
+allowed destination/provider/configuration: &lt;...&gt;
+retention/redaction owner: &lt;...&gt;
+```
+
+Одного обещания «платформа корпоративная» недостаточно. Нужны точная редакция, admin
+configuration и подтверждение владельца данных.
+
+## 5. Rollout и rollback
+
+### Этапы запуска
+
+| Этап | Сегмент | Длительность / sample | Что сравниваем | Решение принимает |
+|---|---|---|---|---|
+| Offline | записанный fixture | 12 behavioral checks + Eval ID | все маршруты и contract | engineer |
+| Pilot | внутренняя support-группа | `&lt;период / N&gt;` | AI vs fallback по одному outcome contract | product + support owner |
+| Expand | `&lt;доля / сегменты&gt;` | `&lt;...&gt;` | quality, degradation, latency, cost | `&lt;owner&gt;` |
+| Default | `&lt;eligible scope&gt;` | постоянный review | те же guards, flag остаётся | `&lt;owner&gt;` |
+
+Rollout не расширяется только потому, что «ошибок мало». Нужны одновременно технический
+и outcome-gate.
+
+### Decision gates
+
+| Сигнал | Pilot gate | Rollback trigger | Источник дальше |
+|---|---:|---:|---|
+| valid AI output rate | `≥ &lt;...&gt;` | `&lt; &lt;...&gt;` | boundary events + 10.2 |
+| degradation rate | `≤ &lt;...&gt;` | `&gt; &lt;...&gt;` | boundary events + 10.2 |
+| failed requests | `0` для protected slice | `&gt; 0` | boundary events + 10.2 |
+| outcome quality | не хуже baseline | critical regression | eval / human review |
+| p95 latency | `≤ &lt;...&gt;` | `&gt; &lt;...&gt;` | 10.2 |
+| actual vs budget | в пределах plan/warning | `over_limit` action | 9.4 + 10.3 |
+
+- **Rollback action:** `&lt;выключить feature для какого scope; куда уйдут новые requests&gt;`.
+- **Rollback owner:** `&lt;роль / on-call&gt;`.
+- **Срок реакции:** `&lt;...&gt;`.
+- **Условие повторного включения:** `&lt;какое evidence должно появиться&gt;`.
+
+## 6. Событие для 10.2
+
+Минимальная схема:
+
+```json
+{
+  "request_id": "req-001",
+  "feature": "ticket_summary",
+  "task_class": "support_ticket",
+  "status": "ok | degraded | failed",
+  "route": "ai | fallback | none",
+  "trigger": "feature_disabled | recoverable_ai_error | invalid_ai_output | null",
+  "failure": "unexpected_ai_error | ai_validation_error | fallback_error | fallback_validation_error | invalid_fallback_output | null",
+  "error_type": "TimeoutError | null"
+}
+```
+
+10.1 определяет **смысл** событий. В 10.2 нужно решить transport/storage, latency,
+агрегацию, SLO и алерты. Не добавляй в event рабочий контент «на всякий случай».
+
+## 7. Handoff FinOps 9.4 → production
+
+| Поле / решение 9.4 | Где сохраняется в интеграции |
+|---|---|
+| `request_id`, `feature`, `task_class` | event + usage/outcome envelope |
+| budget owner | rollout/rollback owner и alert routing |
+| warning / hard limit | decision gates выше |
+| действие при `over_limit` | `&lt;ограничить scope / review / иной согласованный путь&gt;` |
+| actual outcome | `&lt;где появится accepted/unresolved или domain outcome&gt;` |
+
+Нельзя объявлять fallback бесплатным: деградировавший request, ручная работа и
+неуспешные AI-attempts остаются частью actual cost и outcome-профиля.
+
+## 8. Критерии приёмки
+
+- [ ] Выбрана одна ограниченная точка, а не абстрактное «добавить AI в процесс».
+- [ ] Названы следующий потребитель результата и запрещённые side effects.
+- [ ] Input/output contracts проверяемы и одинаково применяются к AI и fallback.
+- [ ] Fallback приводит к допустимому, явно degraded исходу; его отказ не скрывается.
+- [ ] Recoverable errors перечислены, неожиданный defect не маскируется.
+- [ ] `request_id`, feature flag, permissions и attribution приходят из trusted context.
+- [ ] Событие различает `ok`, `degraded`, `failed` и не содержит raw content/errors.
+- [ ] Pilot имеет сегмент, outcome gate, rollback trigger, owner и срок реакции.
+- [ ] FinOps fields и действие при warning/`over_limit` продолжают review 9.4.
+- [ ] Все 12 behavioral checks зелёные, а собственный сценарий прогнан по каждому route.
+
+План готов к передаче, когда инженер может реализовать boundary без догадок, а владелец
+процесса — принять решение о rollout по evidence, не читая исходный код.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 12 behavioral checks зелёные; AI и fallback проходят один output contract; expected degradation, unexpected defect и полный отказ различены; события продолжают request envelope 9.4 и готовы для 10.2; план содержит rollout/rollback decision с owner и evidence. ✅ <strong>Урок готов</strong></p></article>
+    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/finops-for-ai/"><small>← 9.4</small>FinOps: от trace к бюджету и cost per outcome</a><a href="../../lessons/deploy-and-monitoring/" style="text-align:right"><small>10.2 →</small>Деплой и мониторинг</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=4e3a528b2117"></script>
-  <script src="../../progress.js?v=4e3a528b2117"></script>
-  <script src="../../header.js?v=4e3a528b2117"></script>
-  <script src="../../app.js?v=4e3a528b2117"></script>
+  <script src="../../data.js?v=30adab49ce7f"></script>
+  <script src="../../progress.js?v=30adab49ce7f"></script>
+  <script src="../../header.js?v=30adab49ce7f"></script>
+  <script src="../../app.js?v=30adab49ce7f"></script>
 </body>
 </html>

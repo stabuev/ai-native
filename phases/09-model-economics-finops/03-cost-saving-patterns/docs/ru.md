@@ -1,6 +1,6 @@
 # Урок 9.3 · Runtime-каскад и паттерны экономии
 
-**Фаза 9 — Экономика и оркестрация моделей (FinOps)** · **Результат фазы:** спроектировать маршрутизацию моделей и посчитать бюджет «до/после».
+**Фаза 9 — Экономика и оркестрация моделей (FinOps)** · **Результат фазы:** Спроектировать доказательную маршрутизацию моделей, проверить её runtime-экономику на неизменном workload и сверить actual с бюджетом, не скрывая `unresolved` outcomes.
 
 **Результат урока:** после урока студент сможет для неопределённого или пограничного task class построить ограниченный runtime-каскад с откалиброванным post-answer gate, отличить непройденный gate от ошибки измерения, вернуть `accepted` или `unresolved`, посчитать полную стоимость генераций и оценок на неизменном workload и обосновать применимость prompt caching и batch.
 
@@ -8,6 +8,10 @@
 <!-- exercise -->
 
 **Requires:** обязательная практика работает офлайн на Python 3 и `pytest`, без API-ключей и сети. Для переноса в production понадобятся собственные eval, traces и актуальные rate cards выбранного провайдера.
+
+Числа этого mandatory fixture локальны: direct `49.00` и cascade `21.50` не продолжают
+бюджет `$124→46` из упражнения 9.2. Они изолируют экономику одного пограничного task
+class. В личном маршруте каскад получает candidates, gate и workload из handoff 9.2.
 
 > **Главная мысль.** Каскад экономит не потому, что начинает с дешёвой модели, а потому, что умеет надёжно принять удачный дешёвый ответ, ограничить число неудачных попыток и честно оставить непроверенный результат нерешённым.
 
@@ -176,7 +180,9 @@ direct top       = t + s
 
 Код здесь необходим: результат урока включает исполняемое правило остановки, различение failure states и воспроизводимый бюджет.
 
-**Задание:** создай `ai-native/9.3-cost-cascade/code/cost_router.py` и реализуй механизм на стандартной библиотеке.
+**Задание:** в своей личной папке создай `course-work/9.3/cost_router.py` и реализуй
+механизм на стандартной библиотеке. Репозиторий курса клонировать не нужно: тест и
+эталон доступны на странице урока.
 
 ### Контракт `run_cascade`
 
@@ -221,8 +227,8 @@ run_cascade(
 - некорректный score и неправильную лестницу.
 
 ```bash
-pytest code -q
-python code/cost_router.py
+python -m pytest course-work/9.3/test_cost_router.py -q
+python course-work/9.3/cost_router.py
 ```
 
 Демо должно показать `cascade total = 21.50`, `direct total = 49.00` и `savings = 27.50` для учебного workload. Все суммы считаются через `Decimal`, чтобы промежуточное округление не меняло решение.
@@ -263,16 +269,18 @@ Anthropic документирует сочетание prompt caching с Messag
 
 Skill не выбирает «модель подешевле» по названию. Он заставляет сначала подтвердить применимость каскада, записать exact candidates, gate provenance, assessor cost, max attempts и fallback; затем сравнивает один workload и передаёт trace в 9.4.
 
-Для каждой production-попытки сохрани как минимум:
+Для каждого production-request router сохраняет:
 
 ```text
-task_class, gate_id, status, reason,
-attempted models, accepted_by,
-generation_cost, assessment_cost, total_cost,
-cache mode/hit, batch mode
+task_class, gate_id, status, reason, attempts, accepted_by,
+generation_cost, assessment_cost, total_cost
 ```
 
-Это и есть handoff в FinOps: 9.4 сможет посчитать не только расход по модели, но и стоимость accepted outcome, долю `unresolved`, частоту эскалаций и цену assessor.
+Router не знает всех operational tags. Вызывающий процесс добавляет к trace уникальный
+`request_id`, `team`, `feature` и фактически применённые `cache_mode/cache_hit` и
+`batch_mode`. В 9.4 явный adapter соединит обе части. Так FinOps сможет посчитать расход
+по каждой attempted model, стоимость accepted outcome, долю `unresolved`, частоту
+эскалаций и цену assessor, не угадывая атрибуцию задним числом.
 
 ## Частые ошибки
 

@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>9.4 FinOps для ИИ — AI Native</title>
-  <meta name="description" content="Нельзя оптимизировать то, что не измеряешь: тегируй запросы, считай по разрезам, меряй ROI.">
+  <title>9.4 FinOps: от trace к бюджету и cost per outcome — AI Native</title>
+  <meta name="description" content="Сверяй расход с планом по результатам, а не по одному общему счёту.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/finops-for-ai/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="9.4 FinOps для ИИ — AI Native">
-  <meta property="og:description" content="Нельзя оптимизировать то, что не измеряешь: тегируй запросы, считай по разрезам, меряй ROI.">
+  <meta property="og:title" content="9.4 FinOps: от trace к бюджету и cost per outcome — AI Native">
+  <meta property="og:description" content="Сверяй расход с планом по результатам, а не по одному общему счёту.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/finops-for-ai/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=4e3a528b2117">
+  <link rel="stylesheet" href="../../style.css?v=30adab49ce7f">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,172 +31,890 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.4 · FinOps для ИИ</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ / биллинг провайдера. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Это финал Фазы 9 — учёт.</strong> Из 9.2 приходит статическая policy, а из 9.3 — runtime-trace: <code>task_class</code>, попытки, <code>accepted_by</code> или <code>unresolved</code>, стоимость генераций и assessor, cache/batch mode. Но как узнать, <strong>сработала ли</strong> оптимизация и где именно уходят деньги? Без агрегации эти записи остаются отдельными историями. Этот урок собирает их в FinOps-контур: тегирование, разрезы, бюджеты и ROI.</p><blockquote><strong>MOTTO.</strong> Нельзя оптимизировать то, что не измеряешь: тегируй запросы, считай по разрезам, меряй ROI.</blockquote><h2>PROBLEM</h2><p>Ты включил роутер и кэш — счёт вроде упал. Но на сколько? Какая команда жжёт больше всех? Окупилась ли автоматизация процесса вообще? Без учёта это ощущения, а не цифры — и в следующем месяце расход неожиданно вырастет, а ты не поймёшь почему.</p><p>Нужен <strong>FinOps-контур</strong>: каждый запрос логируется с тегами команды и task class, исходом <code>accepted/unresolved</code>, попытками, моделью принятого ответа, cache/batch mode и раздельной стоимостью генераций и оценки. Расходы и outcomes агрегируются по разрезам, на бюджеты ставятся алерты, а у автоматизации считается ROI «до/после». Это превращает «вроде дешевле» в управляемые числа. Соберём такой учёт.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>FinOps для ИИ — это <strong>бухгалтерия с аналитикой по статьям</strong>, а не одна строчка «потрачено $N». Бизнес не спрашивает «сколько всего ушло» — он спрашивает «<strong>кто</strong> потратил, <strong>на что</strong>, и <strong>окупилось</strong> ли». Поэтому каждый расход помечают тегами (как чек с категорией), а потом режут по разрезам: по команде, по модели, по фиче.</p><p>Три функции FinOps: <strong>видимость</strong> (куда уходят деньги), <strong>ответственность</strong> (кому отнести расход) и <strong>оптимизация</strong> (что улучшить). И метрика зрелости — не «cost per inference» (стоимость вызова), а <strong>cost per outcome</strong> (стоимость результата): дешёвый вызов, который не решил задачу, — это не экономия.</p><h3>Как это работает</h3><pre><code>запрос → лог {team, task_class, status, attempted_models,
-             accepted_by, generation_cost, assessment_cost,
-             cache_hit, batch_mode, total_cost}
-              │ агрегация
-   по команде / по модели / cache-hit rate
-              │
-   бюджет + алерт при превышении
-   ROI = (экономия + выгода) / затраты   ← «до/после»</code></pre><ul><li><code>Ledger.record(cost, **tags)</code> — записать расход с произвольными тегами.</li><li><code>by_tag(key)</code> — суммарная стоимость в разрезе значения тега (по команде, по модели…).</li><li><code>cache_hit_rate()</code> — доля запросов с попаданием в кэш (здоровье кэширования).</li><li><code>over_budget(limit)</code> — флаг превышения бюджета (основа алерта).</li><li><code>roi(before, after, value)</code> — окупаемость автоматизации: <code>(сэкономлено + выгода) / затраты</code>.</li></ul><p>Ключ — <strong>теги</strong>: без них есть общая сумма, но нет attribution (кто и на что), а значит, нечего оптимизировать адресно.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Залогируем три запроса и снимем метрики:</p><pre><code>record 0.02,  team=analytics, model=sonnet-4.6, cache_hit=False
-record 0.002, team=analytics, model=haiku-4.5,  cache_hit=True
-record 0.05,  team=support,   model=opus-4.8,   cache_hit=False</code></pre><p>Агрегации:</p><pre><code>total()              → 0.02 + 0.002 + 0.05 = 0.072
-by_tag("team")       → {analytics: 0.022, support: 0.05}   ← кто тратит
-by_tag("model")      → {sonnet: 0.02, haiku: 0.002, opus: 0.05}  ← на чём
-cache_hit_rate()     → 1 из 3 с кэшем = 0.333
-over_budget(0.05)    → 0.072 &gt; 0.05 → True  ← алерт</code></pre><p>И ROI автоматизации: процесс стоил <code>100</code>, после ИИ стал стоить <code>20</code>, плюс выгода <code>50</code>:</p><pre><code>roi(100, 20, 50): сэкономлено 80, выгода 80+50=130, /20 → 6.5</code></pre><p>Видно три функции FinOps разом. <strong>Видимость</strong>: <code>by_tag("model")</code> показывает, что Opus у support — главная статья. <strong>Ответственность</strong>: <code>by_tag("team")</code> относит расход на команду. <strong>Оптимизация</strong>: низкий <code>cache_hit_rate</code> (0.333) — сигнал включить кэш шире, а <code>over_budget</code> — повод для алерта. ROI <code>6.5</code> переводит «дешевле» в «окупается в 6.5 раза». Без тегов всё это схлопнулось бы в одну цифру <code>0.072</code> — и оптимизировать было бы нечего.</p><h2>BUILD IT</h2><p><strong>Задание: собери FinOps-учёт</strong> — журнал с тегами, агрегации, бюджет и ROI. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/9.4-finops/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>finops.py</code>:</p><ul><li><strong><code>Ledger</code></strong> — <code>records = []</code>.</li><li><strong><code>record(cost, **tags)</code></strong> — добавить <code>{"cost", "tags"}</code>.</li><li><strong><code>total()</code></strong> — сумма всех <code>cost</code>.</li><li><strong><code>by_tag(key)</code></strong> — словарь <code>{значение_тега: суммарная_стоимость}</code> (нет тега → ключ <code>"—"</code>).</li><li><strong><code>cache_hit_rate()</code></strong> — доля записей с <code>tags["cache_hit"]</code> истинным (пустой журнал → 0.0).</li><li><strong><code>over_budget(limit)</code></strong> — <code>total() &gt; limit</code>.</li><li><strong><code>roi(before_cost, after_cost, value_gained)</code></strong> — <code>(before − after + value_gained) / after</code> (округли до 2; <code>after == 0</code> → <code>inf</code>).</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_finops.py</code> зелёные — они проверяют: <code>total</code> = 0.072; агрегация по <code>team</code> (analytics 0.022, support 0.05) и по <code>model</code> (opus 0.05); <code>cache_hit_rate</code> = 1/3; <code>over_budget</code> (0.05 → True, 1.0 → False); <code>roi(100,20,50)</code> = 6.5.</p><pre><code>pytest code -q       # красное → реализуй Ledger/roi → зелёное
-python code/finops.py # демо: расходы по разрезам, cache-hit, бюджет, ROI</code></pre><p><strong>Подсказка.</strong> <code>by_tag</code> — накапливай в словаре по <code>r["tags"].get(key, "—")</code>. <code>cache_hit_rate</code> — <code>hits/len</code>. ROI: сэкономлено = <code>before − after</code>, выгода = <code>сэкономлено + value_gained</code>, делишь на <code>after</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Лимиты, алерты, мониторинг токенов в проде (мульти-провайдер):</p><ul><li><strong>Тегируй каждый запрос</strong> — команда / фича / task class / status / attempted models / accepted_by / cache-hit / batch mode. Generation и assessment cost храни отдельно: иначе не видно, когда scorer съел экономию каскада.</li><li><strong>Лимиты и алерты</strong> — потолок бюджета на команду/фичу + уведомление при приближении (как <code>over_budget</code>), чтобы не узнавать о перерасходе из счёта.</li><li><strong>Дашборд</strong> — расходы по разрезам + escalation rate + unresolved rate + cache-hit rate + <strong>cost per accepted outcome</strong>; недельный/месячный форкаст.</li><li><strong>ROI «до/после»</strong> — стоимость процесса до автоматизации vs после плюс полученная выгода (это и есть capstone Фазы 12).</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Бюджет-дашборд + расчёт ROI → <a href="#f-phases-09-model-economics-finops-04-finops-for-ai-outputs-finops-dashboard-md"><code>outputs/finops-dashboard.md</code></a></p><p>Шаблон дашборда (разрезы, метрики, алерты) + формула ROI. Это <strong>завершает Фазу 9</strong>: спроектированная маршрутизация (9.2–9.3) плюс измеренный бюджет «до/после» — теперь экономия не на ощущениях, а в числах.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Логировать без тегов.</strong> Общая сумма есть, attribution нет — нечего оптимизировать адресно. Тегируй командой/моделью/фичей/cache-hit с первого запроса.</li><li><strong>Мерить cost per inference вместо cost per outcome.</strong> Дешёвый вызов, не решивший задачу, — не экономия. Метрика зрелости — стоимость результата, а не вызова.</li><li><strong>Бюджет без алерта.</strong> Потолок, о превышении которого узнаёшь из месячного счёта, бесполезен. Алерт — при приближении, а не постфактум.</li><li><strong>Считать расходы ИИ линейными.</strong> Они растут нелинейно с нагрузкой (длиннее контексты, больше шагов агентов). Форкастируй, а не экстраполируй прошлый месяц.</li><li><strong>Экономить без ROI.</strong> Срезать расход в ущерб результату — ложная экономия. ROI «до/после» показывает, окупается ли автоматизация вообще, а не только «стало дешевле».</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="9.4"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.finops.org/wg/finops-for-ai-overview/" target="_blank" rel="noopener">FinOps Foundation — FinOps for AI</a> — фреймворк управления стоимостью ИИ.</li><li><a href="https://www.cloudzero.com/blog/finops-for-ai/" target="_blank" rel="noopener">CloudZero — FinOps for AI</a> — почему ИИ меняет cost management.</li><li><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Anthropic — Pricing</a> — компоненты стоимости для учёта.</li><li><a href="https://platform.claude.com/docs/en/api/usage-cost-api" target="_blank" rel="noopener">Anthropic — Usage &amp; Cost API</a> — программный учёт токенов с разбивкой по model/workspace/key/tier и uncached/cached/creation (ровно тегирование урока).</li><li><a href="https://platform.openai.com/docs/api-reference/usage" target="_blank" rel="noopener">OpenAI — Usage &amp; Cost API</a> — программный мониторинг расходов для своего дашборда.</li><li><a href="https://docs.helicone.ai/guides/cookbooks/cost-tracking" target="_blank" rel="noopener">Helicone</a> — open-source LLM-обсервабилити: custom properties (тегирование), cost tracking, sessions.</li><li><a href="https://docs.litellm.ai/docs/proxy/tag_budgets" target="_blank" rel="noopener">LiteLLM — Tag Budgets &amp; Spend Tracking</a> — теги + бюджеты с жёсткими лимитами (reject при превышении): лимиты и алерты.</li><li><a href="https://www.cloudzero.com/state-of-ai-costs/" target="_blank" rel="noopener">CloudZero — State of AI Costs 2025</a> — данные: расходы +36%, лишь 22% привязывают AI-spend к бизнес-результату (зачем учёт и теги).</li><li><a href="https://www.finops.org/framework/capabilities/unit-economics/" target="_blank" rel="noopener">FinOps Foundation — Unit Economics</a> — cost per outcome / cost per successful output — метрика для ROI урока.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-code-test-finops-py" open data-test="1"><summary><span class="fname">code/test_finops.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from finops import Ledger, roi
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 9.4 · FinOps: от trace к бюджету и cost per outcome</h1><p><strong>Фаза 9 — Экономика и оркестрация моделей (FinOps)</strong> · <strong>Результат фазы:</strong> Спроектировать доказательную маршрутизацию моделей, проверить её runtime-экономику на неизменном workload и сверить actual с бюджетом, не скрывая <code>unresolved</code> outcomes.</p><p><strong>Requires (только для переноса в production):</strong> доступ к usage/billing-данным выбранного провайдера. Обязательная практика работает офлайн, без ключей и сети.</p><p><strong>Это финал Фазы 9 — сверка плана с фактом.</strong> В 9.1 ты зафиксировал baseline и смету процесса, в 9.2 собрал доказательную routing policy, а в 9.3 решил, каким task classes нужен runtime-каскад. Для них появился trace попыток; доказанные статические маршруты остались одношаговыми. Теперь нужно ответить не «сколько стоил один красивый прогон», а <strong>что произошло с бюджетом и результатами на всём периоде</strong>.</p><p>Учебные <code>49.00 → 21.50 → 25.75</code> ниже продолжают <strong>локальный fixture 9.3</strong>, а не суммы примеров 9.1 и 9.2. В сквозной работе эти три ориентира берутся из одного собственного процесса: baseline 9.1, planned policy/cascade 9.2–9.3 и actual trace периода.</p><p>После урока ты сможешь взять trace фиксированного периода, проверить его целостность, посчитать actual spend и outcome-метрики, сверить их с планом и оформить решение, которое можно передать владельцу бюджета.</p><blockquote><strong>MOTTO.</strong> Сверяй расход с планом по результатам, а не по одному общему счёту.</blockquote><h2>PROBLEM</h2><p>Роутер был рассчитан на <code>21.50</code> за контрольный workload. После запуска журнал показывает <code>25.75</code>. Это уже перерасход или ещё допустимое отклонение? Из одной суммы не видно:</p><ul><li>сколько денег ушло на принятые результаты, а сколько — на <code>unresolved</code>;</li><li>как часто каскад эскалировал и оплачивал несколько моделей;</li><li>не съела ли проверяющая модель часть ожидаемой экономии;</li><li>к каким командам и классам задач относится расход;</li><li>сколько стоит <strong>один принятый результат</strong>, а не один вызов API;</li><li>достигнут ли порог предупреждения или уже превышен лимит.</li></ul><p>Для ответа нужен <strong>FinOps-review</strong>. FinOps здесь — совместная дисциплина инженерии и управления расходами: мы связываем техническое потребление с владельцем, результатом и решением. Код собирает доказательства, но не принимает управленческое решение за человека.</p><h2>CONCEPT: от отдельных trace к решению</h2><h3>Сначала договоримся о словах</h3><table><thead><tr><th>Термин</th><th>Простое значение в этом уроке</th></tr></thead><tbody><tr><td><strong>Trace</strong></td><td>запись пути одного запроса: какие попытки были сделаны, чем они закончились и сколько стоили</td></tr><tr><td><strong>Тег / разрез</strong></td><td>поле, по которому расход можно сгруппировать: <code>team</code>, <code>feature</code>, <code>task_class</code>, <code>status</code></td></tr><tr><td><strong>Baseline</strong></td><td>сопоставимая стоимость исходного маршрута; в сквозной работе — из 9.1, в локальном demo — direct comparator 9.3</td></tr><tr><td><strong>Plan</strong></td><td>ожидаемая стоимость выбранной policy или каскада; в личной работе — из 9.2–9.3, в demo — cascade 9.3</td></tr><tr><td><strong>Actual</strong></td><td>фактическая сумма всех записанных расходов периода</td></tr><tr><td><strong>Variance</strong></td><td>отклонение факта от плана: <code>actual − plan</code></td></tr><tr><td><strong>Outcome</strong></td><td>проверенный исход запроса: <code>accepted</code> либо <code>unresolved</code></td></tr><tr><td><strong>Cost per accepted</strong></td><td>все расходы периода, включая неудачные попытки, делённые на число принятых результатов</td></tr><tr><td><strong>Eligible</strong></td><td>запрос, к которому метрика применима; например, cache-hit нельзя ждать там, где кэш был выключен</td></tr></tbody></table><p><code>assessor</code> из 9.3 — это проверяющая модель или другой runtime-проверяющий механизм. Его стоимость хранится отдельно как <code>assessment_cost</code>; она не исчезает только потому, что не создаёт пользовательский ответ.</p><h3>Единица наблюдения</h3><p>Одна запись соответствует <strong>одному законченному запросу</strong>, а не одному model call. Внутри неё может быть несколько попыток каскада:</p><pre><code>request
+├─ identity: request_id, team, feature, task_class, gate_id
+├─ outcome: status, reason, accepted_by
+├─ attempts[]: model_id, status, generation_cost, assessment_cost
+├─ totals: generation_cost, assessment_cost, total_cost
+└─ modes: cache_mode/cache_hit, batch_mode</code></pre><p>Такой уровень выбран намеренно. Если считать строкой каждую попытку, легко принять три model calls одного эскалировавшего запроса за три успешных результата. Если хранить только итог запроса, пропадёт цена ранних неудачных ступеней. Поэтому отчёт использует оба уровня: request — для outcomes, attempts — для attribution расходов по моделям.</p><h3>Четыре шага FinOps-review</h3><pre><code>trace 9.3 + team/feature/cache/batch metadata
+                    │
+          1. validate and reconcile
+                    │
+          2. aggregate by dimensions
+                    │
+          3. calculate unit economics
+                    │
+          4. compare actual with plan and limit
+                    │
+          evidence → owner → action → review date</code></pre><h4>1. Проверить записи до агрегации</h4><p>Неверная строка портит все последующие цифры. Минимальные инварианты:</p><pre><code>generation_cost + assessment_cost = total_cost
+sum(attempt costs) = request costs
+accepted   → есть ровно одна accepted-попытка и совпадающий accepted_by
+unresolved → нет accepted_by и нет accepted-попытки
+request_id уникален в периоде</code></pre><p>Стоимость должна быть конечным неотрицательным <code>Decimal</code>. Денежные значения нельзя незаметно округлять после каждой строки: несколько маленьких ошибок могут изменить состояние бюджета на границе лимита.</p><h4>2. Агрегировать по тем измерениям, которые меняют решение</h4><ul><li><code>by_team</code> показывает владельца расхода;</li><li><code>by_feature</code> связывает расход с продуктовой функцией;</li><li><code>by_task_class</code> показывает, где routing policy не соответствует workload;</li><li><code>by_status</code> отделяет цену принятых результатов от цены <code>unresolved</code>;</li><li><code>by_attempted_model</code> включает generation cost <strong>каждой</strong> попытки, а не только финальной модели;</li><li>generation и assessment считаются отдельно.</li></ul><p>Стоимость assessor нельзя приписывать проверяемой модели только потому, что она находится в той же attempt-строке: assessor может иметь другой model ID и rate card. Пока handoff 9.3 не хранит <code>assessor_model_id</code>, отчёт показывает assessment отдельной статьёй без ложной model attribution.</p><p>Разрез не нужен только потому, что его можно построить. Например, группировка по случайному <code>request_id</code> не помогает управлять бюджетом: каждая группа всё равно содержит одну строку.</p><h4>3. Считать результат, а не вызов</h4><p>Для периода с <code>N</code> запросами:</p><pre><code>accepted rate   = accepted / N
+unresolved rate = unresolved / N
+escalation rate = requests with more than one attempt / N
+
+cost per accepted = total actual cost / accepted</code></pre><p>В числитель <code>cost per accepted</code> входит <strong>весь</strong> расход: неудачные генерации, проверки и полностью <code>unresolved</code>-запросы. Если выкинуть их из числителя, плохой каскад будет выглядеть дешевле именно потому, что чаще не решает задачу.</p><p>Если <code>accepted = 0</code>, метрика равна <code>None</code>, то есть «нет данных для расчёта», а не нулю. Нулевая стоимость результата означала бы бесплатный достигнутый результат; здесь результатов вообще нет.</p><p>Cache-hit rate тоже требует правильного знаменателя:</p><pre><code>cache hit rate = cache hits / cache-eligible requests</code></pre><p>Запрос с <code>cache_mode="none"</code> не является промахом. Он исключается из знаменателя. Если eligible-запросов нет, результат снова <code>None</code>, а не ложные <code>0%</code>.</p><h4>4. Сверить actual с тремя разными ориентирами</h4><p>Они отвечают на разные вопросы:</p><table><thead><tr><th>Ориентир</th><th>Вопрос</th></tr></thead><tbody><tr><td><code>baseline_cost</code></td><td>насколько actual отличается от исходного маршрута</td></tr><tr><td><code>planned_cost</code></td><td>совпали ли ожидания routing/cascade с фактом</td></tr><tr><td><code>budget_limit</code></td><td>нарушена ли утверждённая граница расхода</td></tr></tbody></table><pre><code>variance_to_plan = actual − planned
+variance_pct = variance_to_plan / planned × 100%</code></pre><p>Отрицательная дельта к baseline ещё не обязательно является доказанной экономией. Называть её savings можно только при сопоставимых workload, gate и outcome-профиле — это условие ты проверял в 9.3. Иначе система могла «сэкономить», оставив больше запросов нерешёнными.</p><p>У бюджета два порога:</p><ul><li><code>warning_threshold = budget_limit × warning_ratio</code> — время проверить тренд до нарушения лимита;</li><li><code>budget_limit</code> — жёсткая граница выбранного периода.</li></ul><p>В учебном отчёте состояния такие:</p><pre><code>actual &lt; warning threshold  → within_budget
+warning threshold ≤ actual ≤ limit → warning
+actual &gt; limit → over_limit</code></pre><h2>РАЗБОР ПО ШАГАМ</h2><p>Возьмём четыре trace. Exact model IDs намеренно учебные: они не притворяются актуальным каталогом провайдера.</p><table><thead><tr><th>Request</th><th>Team / task class</th><th>Outcome</th><th>Attempts</th><th>Generation</th><th>Assessment</th><th>Total</th><th>Cache</th></tr></thead><tbody><tr><td><code>req-001</code></td><td>support / faq</td><td>accepted economy</td><td>1</td><td>1.00</td><td>0.25</td><td>1.25</td><td>miss</td></tr><tr><td><code>req-002</code></td><td>support / faq</td><td>accepted economy</td><td>1</td><td>1.00</td><td>0.25</td><td>1.25</td><td>hit</td></tr><tr><td><code>req-003</code></td><td>legal / policy</td><td>accepted frontier</td><td>3</td><td>17.00</td><td>0.75</td><td>17.75</td><td>not eligible</td></tr><tr><td><code>req-004</code></td><td>legal / policy</td><td>unresolved</td><td>2</td><td>5.00</td><td>0.50</td><td>5.50</td><td>miss</td></tr></tbody></table><p>Перед расчётом попробуй предсказать:</p><ol><li>Можно ли делить расходы только на три <code>accepted</code>-строки и забыть <code>req-004</code>?</li><li>Какой знаменатель у cache-hit rate: четыре, три или два?</li><li>Можно ли назвать разницу с baseline экономией, не зная outcome-профиль baseline?</li></ol><h3>Проверка арифметики</h3><pre><code>generation = 1.00 + 1.00 + 17.00 + 5.00 = 24.00
+assessment = 0.25 + 0.25 + 0.75 + 0.50 = 1.75
+actual     = 24.00 + 1.75 = 25.75
+
+accepted rate   = 3 / 4 = 75%
+unresolved rate = 1 / 4 = 25%
+escalation rate = 2 / 4 = 50%
+cache hit rate  = 1 / 3 eligible ≈ 33.3%
+
+cost per accepted = 25.75 / 3 ≈ 8.58</code></pre><p>Ответы на прогноз:</p><ol><li>Нет: <code>5.50</code> нерешённого запроса — реальный расход периода, поэтому он входит в <code>25.75 / 3</code>.</li><li>Три: <code>req-003</code> не использовал кэш и не мог дать ни hit, ни miss.</li><li>Нет: код покажет дельту, а отчёт потребует доказательство сопоставимости перед словом «экономия».</li></ol><p>Теперь добавим план:</p><table><thead><tr><th>Показатель</th><th>Значение</th></tr></thead><tbody><tr><td>Direct comparator из локального fixture 9.3</td><td>49.00</td></tr><tr><td>Planned cascade cost из локального fixture 9.3</td><td>21.50</td></tr><tr><td>Warning threshold: 80% лимита</td><td>20.00</td></tr><tr><td>Budget limit</td><td>25.00</td></tr><tr><td>Actual</td><td>25.75</td></tr></tbody></table><pre><code>variance to plan = 25.75 − 21.50 = +4.25
+variance pct     = 4.25 / 21.50 ≈ +19.77%
+budget status    = over_limit, потому что 25.75 &gt; 25.00
+variance to baseline = 25.75 − 49.00 = −23.25</code></pre><p>Отчёт показывает сразу три сигнала: расходы выше плана, лимит превышен, четверть запросов не принята. Правильное следующее действие — не «включить кэш везде» и не «поставить более дешёвую модель», а открыть дорогой <code>policy_exception_review</code>, разобрать причину <code>unresolved</code> и проверить распределение workload. Только после диагноза выбирается изменение policy, gate, лестницы, кэша или лимита.</p><h2>BUILD IT: отчёт actual vs plan</h2><p>Код здесь нужен: результат урока включает воспроизводимую проверку денежных и outcome-инвариантов, агрегацию нескольких trace и решение на границе бюджета.</p><p><strong>Задание:</strong> в своей личной папке создай <code>course-work/9.4/finops.py</code> и реализуй <code>make_finops_record(trace, ...)</code> и <code>build_finops_report(records, plan)</code> только на стандартной библиотеке. Репозиторий курса клонировать не нужно: тест и эталон доступны на странице урока.</p><h3>Контракт <code>records</code></h3><p>Каждая запись содержит:</p><pre><code>request_id, team, feature, task_class, gate_id,
+status, reason, attempts, accepted_by,
+generation_cost, assessment_cost, total_cost,
+cache_mode, cache_hit, batch_mode</code></pre><p>Каждая попытка в <code>attempts</code> содержит <code>model_id</code>, <code>status</code>, <code>generation_cost</code>, <code>assessment_cost</code>. Для <code>cache_mode="none"</code> поле <code>cache_hit</code> равно <code>None</code>; при включённом кэше — строго <code>True</code> или <code>False</code>.</p><h3>Явный adapter 9.3 → 9.4</h3><p>Router 9.3 и вызывающий процесс отвечают за разные части записи:</p><table><thead><tr><th>Источник</th><th>Какие поля добавляет</th></tr></thead><tbody><tr><td><code>run_cascade()</code> из 9.3</td><td><code>task_class</code>, <code>gate_id</code>, outcome, attempts и costs</td></tr><tr><td>вызывающий процесс</td><td>уникальный <code>request_id</code>, <code>team</code>, <code>feature</code>, фактические cache/batch modes</td></tr></tbody></table><p>Не заставляй router угадывать команду или фичу: эти данные знает точка интеграции. Не восстанавливай их задним числом по модели или тексту запроса. Функция <code>make_finops_record(trace, ...)</code> оборачивает результат 9.3 в operational envelope, сразу проверяет общий контракт и возвращает готовую запись для отчёта:</p><pre><code>record = make_finops_record(
+    cascade_result,
+    request_id="req-042",
+    team="legal",
+    feature="policy_review",
+    cache_mode="prompt_cache",
+    cache_hit=False,
+    batch_mode="sync",
+)</code></pre><p>Если для task class каскад в 9.3 обоснованно не нужен, не создавай фиктивный cascade trace. Точка интеграции пишет тот же request-level контракт напрямую: одна оплаченная попытка, фактический outcome и ID правила, по которому outcome определён. Пока outcome ещё не наблюдался, запись нельзя молча назвать <code>accepted</code>: дождись evidence или явно оставь review незавершённым.</p><h3>Контракт <code>plan</code></h3><pre><code>period, currency, owner,
+baseline_cost, planned_cost, budget_limit, warning_ratio</code></pre><h3>Что должна вернуть функция</h3><ul><li>scope периода: период, валюта и владелец;</li><li>counts и rates: requests, accepted, unresolved, escalated, cache eligible/hits;</li><li>costs: baseline, planned, actual, generation, assessment, variance и cost per accepted;</li><li>budget status: <code>within_budget</code>, <code>warning</code> или <code>over_limit</code>;</li><li>суммы по team, feature, task class и status, а также generation spend каждой attempted model.</li></ul><p>Не округляй расчёты внутри функции. Возвращай <code>Decimal</code>; форматирование до двух знаков относится к отчёту, а не к учётному слою.</p><h3>Что проверяют тесты</h3><ul><li>точную сверку <code>21.50 planned → 25.75 actual → +4.25 variance</code>;</li><li>handoff trace с точной формой результата 9.3 через <code>make_finops_record</code>;</li><li>раздельные generation <code>24.00</code> и assessment <code>1.75</code>;</li><li>агрегацию по рабочим разрезам и generation spend всех попыток моделей;</li><li>accepted, unresolved, escalation и cost per accepted;</li><li>cache-hit только среди eligible-запросов;</li><li>три состояния бюджета;</li><li>дубликат <code>request_id</code>, несходящиеся суммы и противоречивый outcome;</li><li>отрицательные и нечисловые деньги;</li><li><code>None</code>, когда нет accepted outcomes или применимых cache-запросов.</li></ul><pre><code>python -m pytest course-work/9.4/test_finops.py -q
+python course-work/9.4/finops.py</code></pre><p>Демо должно показать <code>actual=25.75</code>, <code>planned=21.50</code>, <code>over_limit</code>, accepted rate <code>75%</code>, cache-hit rate <code>33.3%</code> и cost per accepted <code>8.58</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны три способа пройти упражнение: собрать самостоятельно, свериться с эталоном или делегировать реализацию ИИ и проверить её теми же тестами.</p><h2>ПЕРЕНОС В РЕАЛЬНЫЙ КОНТУР</h2><p>Обязательная практика уже учит полному решению на сохранённом trace. В production меняется источник данных, но не логика отчёта:</p><ol><li>Сохрани usage из ответа API или billing API вместе с <code>request_id</code>.</li><li>Добавь команду, фичу и task class в момент запроса — задним числом attribution обычно ненадёжен.</li><li>Привяжи exact model/mode и rate card, если провайдер отдаёт usage, но не готовую стоимость.</li><li>Запускай отчёт в одном явно названном периоде и одной валюте.</li><li>Отправляй warning владельцу до лимита; при <code>over_limit</code> используй заранее согласованное действие, а не молчаливое отключение критичного процесса.</li></ol><p>Низкий cache-hit rate сам по себе не говорит, что кэш нужно «включить шире». Сначала проверь eligibility, стабильность exact prefix, TTL, cache writes и фактическое повторное использование. Точно так же высокая assessment share — повод изучить trace, а не автоматически убрать quality gate.</p><h2>SHIP IT: FinOps-review для владельца бюджета</h2><p><strong>Артефакт:</strong> <a href="#f-phases-09-model-economics-finops-04-finops-for-ai-outputs-finops-dashboard-md"><code>outputs/finops-dashboard.md</code></a></p><p>Это не декоративный дашборд, а передаваемая запись решения: scope и источники, reconciliation, outcomes, разрезы, статус бюджета, диагноз, действие, владелец и дата пересмотра.</p><p>После заполнения добавь ссылку на этот review в раздел <code>estimate → actual</code> артефакта 9.1. Не копируй две независимо редактируемые таблицы: FinOps-review 9.4 является источником actual и решения, а смета 9.1 хранит исходные допущения и ссылку на сверку.</p><p>Артефакт завершает Фазу 9:</p><pre><code>9.1 baseline и rate cards
+  → 9.2 доказательная routing policy
+  → 9.3 runtime cascade и trace
+  → 9.4 actual vs plan и решение по бюджету</code></pre><p>В Фазе 10 начнётся автоматизация этого контура: 10.1 сохранит attribution tags и действие при превышении бюджета в плане интеграции, 10.2 добавит мониторинг и реакцию, а 10.3 автоматически соберёт production usage и fingerprint конфигурации. Базовая телеметрия 10.3 закрывает <strong>стоимостную часть</strong> записи; attempts, outcome и cache eligibility по-прежнему добавляет интеграция по контракту 9.4. Полный бизнес-ROI появится в 12.3, когда к actual cost добавятся время, качество, стоимость внедрения и обоснованная выгода.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Складывать непроверенные записи.</strong> Одна несходящаяся строка делает неверными total, variance и status бюджета. Сначала инварианты, потом агрегация.</li><li><strong>Считать вызовы результатами.</strong> Три попытки одного каскада — один request outcome, а не три успешных ответа.</li><li><strong>Выкидывать unresolved из стоимости.</strong> Тогда худший маршрут выглядит дешевле за счёт невыполненной работы.</li><li><strong>Относить весь расход к accepted model.</strong> При эскалации generation spend распределён по ранним моделям; assessment оставляй отдельной статьёй, пока в trace нет точного <code>assessor_model_id</code>.</li><li><strong>Считать отсутствие кэша промахом.</strong> <code>cache_mode="none"</code> исключается из знаменателя cache-hit rate.</li><li><strong>Округлять каждую строку.</strong> Округляй только представление; решения на границе лимита должны использовать точные значения.</li><li><strong>Называть отрицательную дельту экономией без сопоставимости.</strong> Сначала одинаковые workload, gate и outcomes, затем savings claim.</li><li><strong>Ставить алерт без владельца и действия.</strong> Сигнал, после которого никто ничего не делает, не управляет бюджетом.</li><li><strong>Автоматически убирать gate или расширять кэш по одному агрегату.</strong> Агрегат показывает, где искать; причина находится в trace и контракте workload.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на сценарные вопросы — проверка сразу покажет, не перепутаны ли вызов, результат, применимый знаменатель и граница бюджета.</p><div class="quiz-section" data-lesson="9.4"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже <strong>необязательны</strong>: для завершения урока достаточно текста, практики и артефакта. Выбери одну ветку по интересу, а не читай список целиком.</p><h3>Концептуальная модель</h3><ul><li><a href="https://www.finops.org/wg/finops-for-ai-overview/" target="_blank" rel="noopener">FinOps Foundation — FinOps for AI Overview</a> — открыть части про cost allocation, tagging, quotas и связь AI-расходов с business outcomes; это широкий организационный контекст отчёта урока.</li><li><a href="https://www.finops.org/framework/capabilities/unit-economics/" target="_blank" rel="noopener">FinOps Foundation — Unit Economics</a> — перейти от технических unit metrics вроде cost per token к outcome-метрикам вроде cost per case resolved; полезно для выбора знаменателя.</li><li><a href="https://www.cloudzero.com/blog/finops-for-ai/" target="_blank" rel="noopener">CloudZero — FinOps for AI</a> — независимый практический взгляд на attribution и бизнес-ценность; использовать как перспективу, а не как точный API-контракт.</li></ul><h3>Точные данные провайдера</h3><ul><li><a href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Anthropic — Pricing</a> — проверить meters и режимы конкретной модели перед переводом usage в деньги.</li><li><a href="https://platform.claude.com/docs/en/manage-claude/usage-cost-api" target="_blank" rel="noopener">Anthropic — Usage &amp; Cost API</a> — открыть Usage API, Cost API и grouping/filtering: model, workspace, API key, service tier и cache token types.</li><li><a href="https://platform.openai.com/docs/api-reference/usage" target="_blank" rel="noopener">OpenAI — Usage API</a> — ветка для программного получения organization usage по типам API; доступ и набор разрезов зависят от роли администратора и текущего API-контракта.</li></ul><h3>Готовые инструменты и бюджеты</h3><ul><li><a href="https://docs.helicone.ai/guides/cookbooks/cost-tracking" target="_blank" rel="noopener">Helicone — Cost Tracking &amp; Optimization</a> — посмотреть sessions и custom properties для стоимости полного workflow, а не одиночного вызова.</li><li><a href="https://docs.litellm.ai/docs/proxy/tag_budgets" target="_blank" rel="noopener">LiteLLM — Tag Budgets</a> — посмотреть <code>max_budget</code>, <code>soft_budget</code>, <code>budget_duration</code> и наследование тегов через virtual key; практическая реализация warning и hard limit.</li></ul><h3>Более широкий рыночный контекст</h3><ul><li><a href="https://www.cloudzero.com/state-of-ai-costs/" target="_blank" rel="noopener">CloudZero — State of AI Costs 2025</a> — опрос 500 engineering professionals: заявленный средний AI-бюджет на 2025 год выше на 36%, а уверенность в точном измерении ROI заметно расходится с общей самооценкой. Это мотивация для attribution, но не нормативный benchmark для твоей команды.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-code-test-finops-py" open data-test="1"><summary><span class="fname">code/test_finops.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from copy import deepcopy
+from decimal import Decimal
+
+import pytest
+
+from finops import DEMO_PLAN, DEMO_RECORDS, build_finops_report, make_finops_record
 
 
-def _ledger():
-    led = Ledger()
-    led.record(0.02, team="analytics", model="sonnet-4.6", cache_hit=False)
-    led.record(0.002, team="analytics", model="haiku-4.5", cache_hit=True)
-    led.record(0.05, team="support", model="opus-4.8", cache_hit=False)
-    return led
+def _records():
+    return deepcopy(list(DEMO_RECORDS))
 
 
-def test_total():
-    assert _ledger().total() == 0.072
+def _plan(**changes):
+    plan = dict(DEMO_PLAN)
+    plan.update(changes)
+    return plan
 
 
-def test_by_team_aggregation():
-    by_team = _ledger().by_tag("team")
-    assert by_team["analytics"] == 0.022
-    assert by_team["support"] == 0.05
+def test_adapter_wraps_a_9_3_trace_in_the_callers_operational_metadata():
+    source = _records()[0]
+    trace_fields = {
+        "task_class",
+        "gate_id",
+        "status",
+        "reason",
+        "attempts",
+        "accepted_by",
+        "generation_cost",
+        "assessment_cost",
+        "total_cost",
+    }
+    trace = {field: source[field] for field in trace_fields}
+
+    record = make_finops_record(
+        trace,
+        request_id="runtime-001",
+        team="support",
+        feature="reply_draft",
+        cache_mode="prompt_cache",
+        cache_hit=True,
+        batch_mode="sync",
+    )
+
+    assert record["request_id"] == "runtime-001"
+    assert record["attempts"][0]["model_id"] == "fixture/economy-v1"
+    assert record["total_cost"] == Decimal("1.25")
+    assert build_finops_report([record], _plan())["counts"]["accepted"] == 1
 
 
-def test_by_model_aggregation():
-    assert _ledger().by_tag("model")["opus-4.8"] == 0.05
+def test_demo_reconciles_actual_cost_with_plan_without_rounding():
+    report = build_finops_report(_records(), _plan())
+
+    assert report["costs"]["planned"] == Decimal("21.50")
+    assert report["costs"]["actual"] == Decimal("25.75")
+    assert report["costs"]["variance_to_plan"] == Decimal("4.25")
+    assert report["costs"]["variance_pct_to_plan"] == (
+        Decimal("4.25") / Decimal("21.50") * Decimal("100")
+    )
 
 
-def test_cache_hit_rate():
-    assert _ledger().cache_hit_rate() == round(1 / 3, 3)
+def test_generation_and_assessment_costs_stay_separate():
+    costs = build_finops_report(_records(), _plan())["costs"]
+
+    assert costs["generation"] == Decimal("24.00")
+    assert costs["assessment"] == Decimal("1.75")
+    assert costs["generation"] + costs["assessment"] == costs["actual"]
 
 
-def test_over_budget():
-    led = _ledger()
-    assert led.over_budget(0.05) is True
-    assert led.over_budget(1.0) is False
+def test_cost_is_aggregated_by_operational_dimensions():
+    report = build_finops_report(_records(), _plan())
+
+    assert report["by_team"] == {
+        "legal": Decimal("23.25"),
+        "support": Decimal("2.50"),
+    }
+    assert report["by_task_class"] == {
+        "faq_reply": Decimal("2.50"),
+        "policy_exception_review": Decimal("23.25"),
+    }
+    assert report["by_status"] == {
+        "accepted": Decimal("20.25"),
+        "unresolved": Decimal("5.50"),
+    }
 
 
-def test_roi():
-    # было 100, стало 20 (экономия 80) + выгода 50 = 130; / 20 = 6.5
-    assert roi(100, 20, 50) == 6.5
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-code-finops-py"><summary><span class="fname">code/finops.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""FinOps для ИИ: тегирование, учёт, ROI — Build It для урока 9.4.
+def test_generation_cost_is_attributed_to_every_attempted_model():
+    by_model = build_finops_report(_records(), _plan())["by_attempted_model"]
 
-Без зависимостей. Каждый запрос логируется с тегами (команда, модель, cache-hit) и
-стоимостью; затем агрегируем по тегам, считаем ROI автоматизации и проверяем бюджет.
-Нельзя оптимизировать то, что не измеряешь.
+    assert by_model == {
+        "fixture/balanced-v1": Decimal("8.00"),
+        "fixture/economy-v1": Decimal("4.00"),
+        "fixture/frontier-v1": Decimal("12.00"),
+    }
+
+
+def test_outcome_and_escalation_rates_use_request_denominator():
+    report = build_finops_report(_records(), _plan())
+
+    assert report["counts"]["accepted"] == 3
+    assert report["counts"]["unresolved"] == 1
+    assert report["counts"]["escalated"] == 2
+    assert report["rates"]["accepted_rate"] == Decimal("0.75")
+    assert report["rates"]["unresolved_rate"] == Decimal("0.25")
+    assert report["rates"]["escalation_rate"] == Decimal("0.5")
+
+
+def test_cost_per_accepted_includes_unresolved_spend():
+    report = build_finops_report(_records(), _plan())
+
+    assert report["costs"]["cost_per_accepted"] == Decimal("25.75") / 3
+    assert report["costs"]["cost_per_accepted"] != Decimal("20.25") / 3
+
+
+def test_cache_hit_rate_excludes_requests_where_cache_is_not_applicable():
+    report = build_finops_report(_records(), _plan())
+
+    assert report["counts"]["cache_eligible"] == 3
+    assert report["counts"]["cache_hits"] == 1
+    assert report["rates"]["cache_hit_rate"] == Decimal(1) / Decimal(3)
+
+
+def test_no_cache_eligible_requests_returns_no_data_not_zero_percent():
+    records = _records()
+    for record in records:
+        record["cache_mode"] = "none"
+        record["cache_hit"] = None
+
+    report = build_finops_report(records, _plan())
+
+    assert report["counts"]["cache_eligible"] == 0
+    assert report["rates"]["cache_hit_rate"] is None
+
+
+@pytest.mark.parametrize(
+    ("actual_limit", "expected"),
+    [("100.00", "within_budget"), ("30.00", "warning"), ("25.00", "over_limit")],
+)
+def test_budget_status_distinguishes_normal_warning_and_over_limit(
+    actual_limit, expected
+):
+    report = build_finops_report(_records(), _plan(budget_limit=actual_limit))
+
+    assert report["budget"]["status"] == expected
+
+
+def test_duplicate_request_id_is_rejected():
+    records = _records()
+    records[1]["request_id"] = records[0]["request_id"]
+
+    with pytest.raises(ValueError, match="duplicate request_id"):
+        build_finops_report(records, _plan())
+
+
+def test_record_total_must_equal_generation_plus_assessment():
+    records = _records()
+    records[0]["total_cost"] = "1.24"
+
+    with pytest.raises(ValueError, match="total_cost must equal"):
+        build_finops_report(records, _plan())
+
+
+def test_attempt_costs_must_reconcile_with_record_costs():
+    records = _records()
+    records[0]["attempts"][0]["assessment_cost"] = "0.24"
+
+    with pytest.raises(ValueError, match="attempt costs do not reconcile"):
+        build_finops_report(records, _plan())
+
+
+def test_accepted_by_must_match_the_accepted_attempt():
+    records = _records()
+    records[0]["accepted_by"] = "fixture/frontier-v1"
+
+    with pytest.raises(ValueError, match="accepted_by must match"):
+        build_finops_report(records, _plan())
+
+
+def test_unresolved_record_cannot_hide_an_accepted_result():
+    records = _records()
+    records[3]["accepted_by"] = "fixture/balanced-v1"
+
+    with pytest.raises(ValueError, match="unresolved record cannot"):
+        build_finops_report(records, _plan())
+
+
+def test_cache_hit_requires_an_eligible_cache_mode():
+    records = _records()
+    records[0]["cache_mode"] = "none"
+
+    with pytest.raises(ValueError, match="cache_hit must be None"):
+        build_finops_report(records, _plan())
+
+
+@pytest.mark.parametrize("bad_cost", ["-0.01", "NaN", "Infinity", True])
+def test_invalid_money_is_rejected(bad_cost):
+    records = _records()
+    records[0]["total_cost"] = bad_cost
+
+    with pytest.raises(ValueError):
+        build_finops_report(records, _plan())
+
+
+def test_zero_accepted_outcomes_return_no_unit_cost():
+    records = [_records()[3]]
+
+    report = build_finops_report(records, _plan())
+
+    assert report["counts"]["accepted"] == 0
+    assert report["costs"]["cost_per_accepted"] is None
+
+
+def test_zero_planned_cost_returns_no_variance_percentage():
+    report = build_finops_report(_records(), _plan(planned_cost="0"))
+
+    assert report["costs"]["variance_to_plan"] == Decimal("25.75")
+    assert report["costs"]["variance_pct_to_plan"] is None
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-code-finops-py"><summary><span class="fname">code/finops.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Build a FinOps review from validated request records.
+
+The module is deliberately offline.  It includes an explicit adapter for the cascade
+trace from lesson 9.3, reconciles actual spend with the plan, and calculates
+outcome-aware unit economics.  Static routes can provide the same request-level record
+directly.  All monetary values are ``Decimal`` and are rounded only for display.
 """
 
-
-class Ledger:
-    """Журнал запросов с тегами и стоимостью."""
-
-    def __init__(self):
-        self.records = []
-
-    def record(self, cost, **tags):
-        self.records.append({"cost": cost, "tags": tags})
-
-    def total(self):
-        return round(sum(r["cost"] for r in self.records), 6)
-
-    def by_tag(self, key):
-        """Суммарная стоимость в разрезе значения тега key."""
-        out = {}
-        for r in self.records:
-            val = r["tags"].get(key, "—")
-            out[val] = round(out.get(val, 0.0) + r["cost"], 6)
-        return out
-
-    def cache_hit_rate(self):
-        if not self.records:
-            return 0.0
-        hits = sum(1 for r in self.records if r["tags"].get("cache_hit"))
-        return round(hits / len(self.records), 3)
-
-    def over_budget(self, limit):
-        return self.total() &gt; limit
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation
 
 
-def roi(before_cost, after_cost, value_gained):
-    """ROI автоматизации: (выгода − затраты) / затраты. before/after — стоимость процесса."""
-    saved = before_cost - after_cost
-    benefit = saved + value_gained
-    return round(benefit / after_cost, 2) if after_cost else float("inf")
+DEMO_PLAN = {
+    "period": "2026-08",
+    "currency": "USD",
+    "owner": "ai-platform",
+    "baseline_cost": "49.00",
+    "planned_cost": "21.50",
+    "budget_limit": "25.00",
+    "warning_ratio": "0.80",
+}
+
+
+def _attempt(model_id, status, generation_cost, assessment_cost):
+    return {
+        "model_id": model_id,
+        "status": status,
+        "generation_cost": generation_cost,
+        "assessment_cost": assessment_cost,
+    }
+
+
+DEMO_RECORDS = (
+    {
+        "request_id": "req-001",
+        "team": "support",
+        "feature": "reply_draft",
+        "task_class": "faq_reply",
+        "gate_id": "faq-gate-v1",
+        "status": "accepted",
+        "reason": "gate_passed",
+        "attempts": (_attempt("fixture/economy-v1", "accepted", "1.00", "0.25"),),
+        "accepted_by": "fixture/economy-v1",
+        "generation_cost": "1.00",
+        "assessment_cost": "0.25",
+        "total_cost": "1.25",
+        "cache_mode": "prompt_cache",
+        "cache_hit": False,
+        "batch_mode": "sync",
+    },
+    {
+        "request_id": "req-002",
+        "team": "support",
+        "feature": "reply_draft",
+        "task_class": "faq_reply",
+        "gate_id": "faq-gate-v1",
+        "status": "accepted",
+        "reason": "gate_passed",
+        "attempts": (_attempt("fixture/economy-v1", "accepted", "1.00", "0.25"),),
+        "accepted_by": "fixture/economy-v1",
+        "generation_cost": "1.00",
+        "assessment_cost": "0.25",
+        "total_cost": "1.25",
+        "cache_mode": "prompt_cache",
+        "cache_hit": True,
+        "batch_mode": "batch",
+    },
+    {
+        "request_id": "req-003",
+        "team": "legal",
+        "feature": "policy_review",
+        "task_class": "policy_exception_review",
+        "gate_id": "policy-gate-v2",
+        "status": "accepted",
+        "reason": "gate_passed",
+        "attempts": (
+            _attempt("fixture/economy-v1", "gate_failed", "1.00", "0.25"),
+            _attempt("fixture/balanced-v1", "gate_failed", "4.00", "0.25"),
+            _attempt("fixture/frontier-v1", "accepted", "12.00", "0.25"),
+        ),
+        "accepted_by": "fixture/frontier-v1",
+        "generation_cost": "17.00",
+        "assessment_cost": "0.75",
+        "total_cost": "17.75",
+        "cache_mode": "none",
+        "cache_hit": None,
+        "batch_mode": "sync",
+    },
+    {
+        "request_id": "req-004",
+        "team": "legal",
+        "feature": "policy_review",
+        "task_class": "policy_exception_review",
+        "gate_id": "policy-gate-v2",
+        "status": "unresolved",
+        "reason": "attempt_limit_reached",
+        "attempts": (
+            _attempt("fixture/economy-v1", "gate_failed", "1.00", "0.25"),
+            _attempt("fixture/balanced-v1", "gate_failed", "4.00", "0.25"),
+        ),
+        "accepted_by": None,
+        "generation_cost": "5.00",
+        "assessment_cost": "0.50",
+        "total_cost": "5.50",
+        "cache_mode": "prompt_cache",
+        "cache_hit": False,
+        "batch_mode": "sync",
+    },
+)
+
+
+REQUIRED_RECORD_FIELDS = {
+    "request_id",
+    "team",
+    "feature",
+    "task_class",
+    "gate_id",
+    "status",
+    "reason",
+    "attempts",
+    "accepted_by",
+    "generation_cost",
+    "assessment_cost",
+    "total_cost",
+    "cache_mode",
+    "cache_hit",
+    "batch_mode",
+}
+REQUIRED_PLAN_FIELDS = {
+    "period",
+    "currency",
+    "owner",
+    "baseline_cost",
+    "planned_cost",
+    "budget_limit",
+    "warning_ratio",
+}
+ATTEMPT_STATUSES = {
+    "accepted",
+    "gate_failed",
+    "generation_failed",
+    "assessment_failed",
+}
+TRACE_RESULT_FIELDS = {
+    "task_class",
+    "gate_id",
+    "status",
+    "reason",
+    "attempts",
+    "accepted_by",
+    "generation_cost",
+    "assessment_cost",
+    "total_cost",
+}
+
+
+def _text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _decimal(value, field, *, maximum=None, positive=False):
+    if isinstance(value, bool):
+        raise ValueError(f"{field} must be a decimal number")
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} must be a decimal number") from None
+    if not number.is_finite() or number &lt; 0:
+        raise ValueError(f"{field} must be finite and non-negative")
+    if positive and number == 0:
+        raise ValueError(f"{field} must be greater than zero")
+    if maximum is not None and number &gt; maximum:
+        raise ValueError(f"{field} must be no greater than {maximum}")
+    return number
+
+
+def _normalize_attempt(raw, request_id):
+    if not isinstance(raw, dict):
+        raise ValueError(f"{request_id}: each attempt must be a dictionary")
+    required = {"model_id", "status", "generation_cost", "assessment_cost"}
+    missing = required - raw.keys()
+    if missing:
+        raise ValueError(
+            f"{request_id}: attempt is missing fields: {', '.join(sorted(missing))}"
+        )
+    status = _text(raw["status"], "attempt status")
+    if status not in ATTEMPT_STATUSES:
+        raise ValueError(f"{request_id}: unsupported attempt status: {status}")
+    return {
+        "model_id": _text(raw["model_id"], "attempt model_id"),
+        "status": status,
+        "generation_cost": _decimal(
+            raw["generation_cost"], "attempt generation_cost"
+        ),
+        "assessment_cost": _decimal(
+            raw["assessment_cost"], "attempt assessment_cost"
+        ),
+    }
+
+
+def _normalize_record(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("each record must be a dictionary")
+    missing = REQUIRED_RECORD_FIELDS - raw.keys()
+    if missing:
+        raise ValueError(f"record is missing fields: {', '.join(sorted(missing))}")
+
+    request_id = _text(raw["request_id"], "request_id")
+    if isinstance(raw["attempts"], (str, bytes)) or not isinstance(
+        raw["attempts"], (list, tuple)
+    ):
+        raise ValueError(f"{request_id}: attempts must be a list or tuple")
+    if not raw["attempts"]:
+        raise ValueError(f"{request_id}: attempts must not be empty")
+    attempts = [_normalize_attempt(item, request_id) for item in raw["attempts"]]
+
+    status = _text(raw["status"], "status")
+    if status not in {"accepted", "unresolved"}:
+        raise ValueError(f"{request_id}: status must be accepted or unresolved")
+    accepted_attempts = [item for item in attempts if item["status"] == "accepted"]
+    accepted_by = raw["accepted_by"]
+    if status == "accepted":
+        accepted_by = _text(accepted_by, "accepted_by")
+        if len(accepted_attempts) != 1 or accepted_attempts[0]["model_id"] != accepted_by:
+            raise ValueError(
+                f"{request_id}: accepted_by must match the single accepted attempt"
+            )
+    elif accepted_by is not None or accepted_attempts:
+        raise ValueError(
+            f"{request_id}: unresolved record cannot contain accepted_by or accepted attempt"
+        )
+
+    generation_cost = _decimal(raw["generation_cost"], "generation_cost")
+    assessment_cost = _decimal(raw["assessment_cost"], "assessment_cost")
+    total_cost = _decimal(raw["total_cost"], "total_cost")
+    attempt_generation = sum(
+        (item["generation_cost"] for item in attempts), Decimal("0")
+    )
+    attempt_assessment = sum(
+        (item["assessment_cost"] for item in attempts), Decimal("0")
+    )
+    if generation_cost != attempt_generation or assessment_cost != attempt_assessment:
+        raise ValueError(f"{request_id}: attempt costs do not reconcile with record costs")
+    if total_cost != generation_cost + assessment_cost:
+        raise ValueError(
+            f"{request_id}: total_cost must equal generation_cost + assessment_cost"
+        )
+
+    cache_mode = _text(raw["cache_mode"], "cache_mode")
+    cache_hit = raw["cache_hit"]
+    if cache_mode == "none":
+        if cache_hit is not None:
+            raise ValueError(f"{request_id}: cache_hit must be None when cache_mode=none")
+    elif not isinstance(cache_hit, bool):
+        raise ValueError(
+            f"{request_id}: cache_hit must be boolean when caching is enabled"
+        )
+
+    return {
+        "request_id": request_id,
+        "team": _text(raw["team"], "team"),
+        "feature": _text(raw["feature"], "feature"),
+        "task_class": _text(raw["task_class"], "task_class"),
+        "gate_id": _text(raw["gate_id"], "gate_id"),
+        "status": status,
+        "reason": _text(raw["reason"], "reason"),
+        "attempts": attempts,
+        "accepted_by": accepted_by,
+        "generation_cost": generation_cost,
+        "assessment_cost": assessment_cost,
+        "total_cost": total_cost,
+        "cache_mode": cache_mode,
+        "cache_hit": cache_hit,
+        "batch_mode": _text(raw["batch_mode"], "batch_mode"),
+    }
+
+
+def make_finops_record(
+    trace,
+    *,
+    request_id,
+    team,
+    feature,
+    cache_mode="none",
+    cache_hit=None,
+    batch_mode="sync",
+):
+    """Wrap one 9.3 cascade result in the operational envelope required by 9.4.
+
+    The router owns attempts, outcome, and their costs.  The calling application owns
+    request identity, attribution tags, and the cache/batch mode used for the request.
+    Returning a normalized record makes the handoff executable instead of implicit.
+    """
+
+    if not isinstance(trace, dict):
+        raise ValueError("trace must be a dictionary")
+    missing = TRACE_RESULT_FIELDS - trace.keys()
+    if missing:
+        raise ValueError(f"trace is missing fields: {', '.join(sorted(missing))}")
+    record = {
+        "request_id": request_id,
+        "team": team,
+        "feature": feature,
+        "task_class": trace["task_class"],
+        "gate_id": trace["gate_id"],
+        "status": trace["status"],
+        "reason": trace["reason"],
+        "attempts": trace["attempts"],
+        "accepted_by": trace["accepted_by"],
+        "generation_cost": trace["generation_cost"],
+        "assessment_cost": trace["assessment_cost"],
+        "total_cost": trace["total_cost"],
+        "cache_mode": cache_mode,
+        "cache_hit": cache_hit,
+        "batch_mode": batch_mode,
+    }
+    return _normalize_record(record)
+
+
+def _normalize_plan(raw):
+    if not isinstance(raw, dict):
+        raise ValueError("plan must be a dictionary")
+    missing = REQUIRED_PLAN_FIELDS - raw.keys()
+    if missing:
+        raise ValueError(f"plan is missing fields: {', '.join(sorted(missing))}")
+    return {
+        "period": _text(raw["period"], "period"),
+        "currency": _text(raw["currency"], "currency"),
+        "owner": _text(raw["owner"], "owner"),
+        "baseline_cost": _decimal(raw["baseline_cost"], "baseline_cost"),
+        "planned_cost": _decimal(raw["planned_cost"], "planned_cost"),
+        "budget_limit": _decimal(raw["budget_limit"], "budget_limit"),
+        "warning_ratio": _decimal(
+            raw["warning_ratio"],
+            "warning_ratio",
+            maximum=Decimal("1"),
+            positive=True,
+        ),
+    }
+
+
+def _cost_by(records, field):
+    totals = defaultdict(lambda: Decimal("0"))
+    for record in records:
+        totals[record[field]] += record["total_cost"]
+    return dict(sorted(totals.items()))
+
+
+def _rate(numerator, denominator):
+    return Decimal(numerator) / Decimal(denominator) if denominator else None
+
+
+def build_finops_report(records, plan):
+    """Validate traces and return an outcome-aware actual-vs-plan report."""
+
+    if isinstance(records, (str, bytes)) or not isinstance(records, (list, tuple)):
+        raise ValueError("records must be a list or tuple")
+    if not records:
+        raise ValueError("records must not be empty")
+
+    normalized = []
+    seen_request_ids = set()
+    for raw in records:
+        record = _normalize_record(raw)
+        if record["request_id"] in seen_request_ids:
+            raise ValueError(f"duplicate request_id: {record['request_id']}")
+        seen_request_ids.add(record["request_id"])
+        normalized.append(record)
+    normalized_plan = _normalize_plan(plan)
+
+    requests = len(normalized)
+    accepted = sum(1 for item in normalized if item["status"] == "accepted")
+    unresolved = requests - accepted
+    escalated = sum(1 for item in normalized if len(item["attempts"]) &gt; 1)
+    cache_eligible = [item for item in normalized if item["cache_hit"] is not None]
+    cache_hits = sum(1 for item in cache_eligible if item["cache_hit"])
+
+    generation_cost = sum(
+        (item["generation_cost"] for item in normalized), Decimal("0")
+    )
+    assessment_cost = sum(
+        (item["assessment_cost"] for item in normalized), Decimal("0")
+    )
+    actual_cost = generation_cost + assessment_cost
+
+    by_attempted_model = defaultdict(lambda: Decimal("0"))
+    for record in normalized:
+        for attempt in record["attempts"]:
+            by_attempted_model[attempt["model_id"]] += attempt["generation_cost"]
+
+    warning_threshold = (
+        normalized_plan["budget_limit"] * normalized_plan["warning_ratio"]
+    )
+    if actual_cost &gt; normalized_plan["budget_limit"]:
+        budget_status = "over_limit"
+    elif normalized_plan["budget_limit"] &gt; 0 and actual_cost &gt;= warning_threshold:
+        budget_status = "warning"
+    else:
+        budget_status = "within_budget"
+
+    planned_cost = normalized_plan["planned_cost"]
+    variance_to_plan = actual_cost - planned_cost
+    variance_pct_to_plan = (
+        variance_to_plan / planned_cost * Decimal("100")
+        if planned_cost
+        else None
+    )
+
+    return {
+        "scope": {
+            "period": normalized_plan["period"],
+            "currency": normalized_plan["currency"],
+            "owner": normalized_plan["owner"],
+        },
+        "counts": {
+            "requests": requests,
+            "accepted": accepted,
+            "unresolved": unresolved,
+            "escalated": escalated,
+            "cache_eligible": len(cache_eligible),
+            "cache_hits": cache_hits,
+        },
+        "rates": {
+            "accepted_rate": _rate(accepted, requests),
+            "unresolved_rate": _rate(unresolved, requests),
+            "escalation_rate": _rate(escalated, requests),
+            "cache_hit_rate": _rate(cache_hits, len(cache_eligible)),
+        },
+        "costs": {
+            "baseline": normalized_plan["baseline_cost"],
+            "planned": planned_cost,
+            "actual": actual_cost,
+            "generation": generation_cost,
+            "assessment": assessment_cost,
+            "variance_to_plan": variance_to_plan,
+            "variance_pct_to_plan": variance_pct_to_plan,
+            "variance_to_baseline": actual_cost
+            - normalized_plan["baseline_cost"],
+            "cost_per_accepted": actual_cost / accepted if accepted else None,
+        },
+        "budget": {
+            "status": budget_status,
+            "limit": normalized_plan["budget_limit"],
+            "warning_threshold": warning_threshold,
+            "remaining": normalized_plan["budget_limit"] - actual_cost,
+        },
+        "by_team": _cost_by(normalized, "team"),
+        "by_feature": _cost_by(normalized, "feature"),
+        "by_task_class": _cost_by(normalized, "task_class"),
+        "by_status": _cost_by(normalized, "status"),
+        "by_attempted_model": dict(sorted(by_attempted_model.items())),
+    }
+
+
+def _percent(value):
+    return "no data" if value is None else f"{value * Decimal('100'):.1f}%"
 
 
 if __name__ == "__main__":
-    led = Ledger()
-    led.record(0.02, team="analytics", model="sonnet-4.6", cache_hit=False)
-    led.record(0.002, team="analytics", model="haiku-4.5", cache_hit=True)
-    led.record(0.05, team="support", model="opus-4.8", cache_hit=False)
-    print("Итого:", led.total())
-    print("По командам:", led.by_tag("team"))
-    print("По моделям:", led.by_tag("model"))
-    print("Cache hit rate:", led.cache_hit_rate())
-    print("Над бюджетом 0.05?", led.over_budget(0.05))
-    print("ROI (было 100, стало 20, выгода 50):", roi(100, 20, 50))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-outputs-finops-dashboard-md" open><summary><span class="fname">outputs/finops-dashboard.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: бюджет-дашборд + расчёт ROI
+    demo = build_finops_report(DEMO_RECORDS, DEMO_PLAN)
+    print("actual / planned:", demo["costs"]["actual"], "/", demo["costs"]["planned"])
+    print("budget:", demo["budget"])
+    print("outcomes:", demo["counts"])
+    print("accepted rate:", _percent(demo["rates"]["accepted_rate"]))
+    print("cache hit rate among eligible:", _percent(demo["rates"]["cache_hit_rate"]))
+    print("cost per accepted:", f"{demo['costs']['cost_per_accepted']:.2f}")
+    print("by task class:", demo["by_task_class"])
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-09-model-economics-finops-04-finops-for-ai-outputs-finops-dashboard-md" open><summary><span class="fname">outputs/finops-dashboard.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: FinOps-review actual vs plan
 
-Шаблон FinOps-контура для ИИ. Код учёта — [`code/finops.py`](../code/finops.py).
+Передаваемая запись решения по бюджету AI-процесса. Расчёт строится кодом из
+[`code/finops.py`](../code/finops.py), а вывод и действие заполняет владелец процесса.
 
-## Что тегировать в каждом запросе
+Ниже сначала показан заполненный учебный пример. Скопируй структуру в свой файл и замени
+цифры ссылками на собственные budget/trace evidence.
+
+## 1. Scope и происхождение данных
+
+| Поле | Учебный пример | Свой процесс |
+|---|---|---|
+| Период | `2026-08` | `&lt;YYYY-MM / даты&gt;` |
+| Валюта | `USD` | `&lt;...&gt;` |
+| Владелец бюджета | `ai-platform` | `&lt;роль / команда&gt;` |
+| Baseline / comparator | direct comparator локального fixture 9.3 | `&lt;budget 9.1: ссылка / версия&gt;` |
+| Planned | policy/cascade 9.2–9.3 | `&lt;ссылка / версия&gt;` |
+| Actual source | 4 request records: cascade trace 9.3 и/или одношаговый static route | `&lt;таблица / лог / export&gt;` |
+| Rate cards | fixture-rate-card-v1 | `&lt;IDs + checked_at&gt;` |
+| Gate / outcome definition | faq-gate-v1, policy-gate-v2 | `&lt;IDs + evidence&gt;` |
+| Сопоставимость с baseline | **не доказана в примере** | `&lt;да / нет + почему&gt;` |
+
+Один отчёт использует один явно названный период, валюту и определение outcome. Если
+workload или gate изменились, дельту стоимости показывай, но не называй savings.
+
+## 2. Reconciliation бюджета
+
+| Метрика | Значение | Как читать |
+|---|---:|---|
+| Baseline / direct comparator | 49.00 | direct route локального fixture 9.3; не сумма demo 9.1 |
+| Planned routed cost | 21.50 | ожидание policy/cascade |
+| Actual generation | 24.00 | все оплаченные генерации, включая неудачные |
+| Actual assessment | 1.75 | все проверки runtime-gate |
+| **Actual total** | **25.75** | generation + assessment |
+| Variance to plan | +4.25 / +19.77% | факт выше ожидания |
+| Variance to baseline | −23.25 | только дельта, пока не доказана сопоставимость outcomes |
+| Warning threshold | 20.00 | 80% от лимита |
+| Budget limit | 25.00 | утверждённая граница периода |
+| **Budget status** | **over_limit** | превышение на 0.75 |
+
+Проверка: `24.00 + 1.75 = 25.75`; сумма costs всех attempts совпадает с request totals.
+
+## 3. Outcomes и unit economics
+
+| Метрика | Значение | Знаменатель / правило |
+|---|---:|---|
+| Requests | 4 | уникальные `request_id` |
+| Accepted | 3 / 75% | requests |
+| Unresolved | 1 / 25% | requests |
+| Escalated | 2 / 50% | requests с `len(attempts) &gt; 1` |
+| Cache hit | 1 / 3 = 33.3% | только cache-eligible requests |
+| **Cost per accepted** | **25.75 / 3 = 8.58** | весь actual, включая unresolved spend |
+
+Если `accepted = 0`, cost per accepted помечается `нет данных`, а не `0`. Если caching
+ни к одному запросу не применим, cache-hit rate также равен `нет данных`.
+
+## 4. Разрезы, которые объясняют отклонение
+
+### По команде
+
+| Team | Actual | Доля | Наблюдение |
+|---|---:|---:|---|
+| support | 2.50 | 9.7% | оба FAQ приняты на первой ступени |
+| legal | 23.25 | 90.3% | две эскалации, одна завершилась unresolved |
+
+### По task class и outcome
+
+| Task class | Accepted | Unresolved | Actual | Гипотеза для проверки |
+|---|---:|---:|---:|---|
+| faq_reply | 2 | 0 | 2.50 | ранняя ступень подходит этому workload |
+| policy_exception_review | 1 | 1 | 23.25 | сложный класс не соответствует плановой смеси либо ladder/gate требует пересмотра |
+
+### По attempted model
+
+| Model | Generation cost её попыток | Почему это не `accepted_by`-разрез |
+|---|---:|---|
+| fixture/economy-v1 | 4.00 | вызвана во всех четырёх requests |
+| fixture/balanced-v1 | 8.00 | оплачена в двух эскалациях |
+| fixture/frontier-v1 | 12.00 | приняла один результат |
+
+Приписывать `17.75` запроса `req-003` только frontier-модели неверно: `5.00` generation
+spend уже ушло на две ранние попытки, а `0.75` assessment показано отдельной статьёй.
+Без `assessor_model_id` его нельзя честно распределить по моделям assessor.
+
+## 5. Диагноз и действие
+
+### Учебное решение
+
+- **Сигнал:** actual выше plan на `4.25`, budget limit превышен на `0.75`, unresolved rate `25%`.
+- **Где искать:** `legal / policy_exception_review` формирует `23.25` из `25.75`.
+- **Что пока не заключаем:** отрицательная дельта к baseline не названа экономией; низкий cache-hit не доказывает, что кэш надо включить для всех.
+- **Действие:** владелец policy вместе с владельцем gate разбирают `req-003` и `req-004`, проверяют фактическую долю сложных входов и причину unresolved.
+- **Decision gate:** менять ladder, gate или бюджет только после повторного сравнения на одном workload и outcome-контракте.
+- **Owner:** `legal-ai-owner`.
+- **Срок:** `&lt;дата&gt;`.
+- **Следующая проверка:** новый фиксированный период после одного согласованного изменения.
+
+### Шаблон для своего решения
 
 ```text
-team, feature, task_class, gate_id, status, reason,
-attempted_models, accepted_by,
-generation_cost, assessment_cost, total_cost,
-cache_mode, cache_hit, batch_mode, input_tokens, output_tokens
+Сигнал: &lt;какая метрика и насколько отклонилась&gt;
+Локализация: &lt;team / feature / task class / outcome / attempted model&gt;
+Evidence: &lt;trace IDs, budget version, gate ID, rate cards&gt;
+Гипотеза причины: &lt;что именно проверяем, не выдавая гипотезу за факт&gt;
+Действие: &lt;одно изменение или сбор недостающих данных&gt;
+Owner: &lt;роль / команда&gt;
+Due / review date: &lt;дата&gt;
+Success criterion: &lt;какая метрика должна измениться и что обязано не ухудшиться&gt;
+Rollback / escalation: &lt;что делать при нарушении качества или лимита&gt;
 ```
 
-Без тегов нет attribution — невозможно понять, куда уходят деньги.
+## 6. Handoff дальше по курсу
 
-## Разрезы дашборда
+- **Назад в 9.1:** поставить ссылку на этот review в разделе `estimate → actual`, не
+  дублируя независимо редактируемые фактические суммы.
+- **В 10.1:** передать feature/task-class tags, budget owner и действие при превышении в план безопасной интеграции.
+- **В 10.2:** превратить warning/hard limit и outcome-сигналы в мониторинг с владельцем реакции.
+- **В 10.3:** автоматизировать стоимостную часть записи — usage, cost и fingerprint
+  модели/prompt/config; request identity, attempts, outcome и cache eligibility остаются
+  ответственностью точки интеграции.
+- **В 12.3:** использовать проверенный actual cost и cost per outcome вместе со временем, качеством, стоимостью внедрения и обоснованной выгодой для ROI.
 
-| Разрез | Метрика | Зачем |
-|---|---|---|
-| По команде/фиче | сумма $, доля | кому отнести расход |
-| По модели | сумма $, доля вызовов | где гонять дешевле (роутинг 9.2) |
-| По исходу каскада | accepted / unresolved, escalation rate | где gate или лестница не дают надёжного результата (9.3) |
-| По типу стоимости | generation / assessment | не съел ли scorer экономию каскада |
-| Cache-hit rate | % попаданий в кэш | потенциал prompt caching (9.3) |
-| Cost per accepted outcome | $ / принятый результат | unresolved не маскируются дешёвыми вызовами |
-| Тренд/форкаст | $/день, прогноз | расходы ИИ нелинейны — нужен форкаст |
+## Критерии приёмки
 
-## Лимиты и алерты
-
-- Потолок бюджета на команду/фичу → алерт при приближении (`over_budget`).
-- Алерт на скачок (новая фича/модель может удвоить расход за ночь).
-
-## Расчёт ROI «до/после»
-
-```python
-from finops import roi
-# было: процесс стоил 100; стало с ИИ: 20; доп. выгода (скорость/качество): 50
-print(roi(before_cost=100, after_cost=20, value_gained=50))   # 6.5
-```
-
-ROI = (экономия + выгода) / затраты. Это финальная метрика capstone (Фаза 12).
-
-## Правила
-
-- **Измеряй до оптимизации** — иначе не докажешь эффект.
-- **Тегируй на входе**, агрегируй на выходе (`Ledger.by_tag`).
-- **Cost per outcome &gt; cost per inference** — считай стоимость результата, а не вызова.
-- Связывай с маршрутизацией (9.2), каскадом и кэшем (9.3): дашборд показывает, сработали ли они.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
-    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/cost-saving-patterns/"><small>← 9.3</small>Runtime-каскад и паттерны экономии</a><a href="../../lessons/integration-into-workspaces/" style="text-align:right"><small>10.1 →</small>Интеграция в рабочие пакеты</a></div>
+- [ ] Scope содержит период, валюту, владельца и источники baseline/plan/actual.
+- [ ] Все request и attempt costs сходятся; дубликатов `request_id` нет.
+- [ ] Generation и assessment показаны отдельно.
+- [ ] Accepted, unresolved и escalation используют request-level знаменатель.
+- [ ] Cost per accepted включает unresolved spend.
+- [ ] Cache-hit использует только eligible-запросы и допускает `нет данных`.
+- [ ] Есть разрез, который локализует главный cost/outcome driver.
+- [ ] Warning threshold и hard limit различены; статус следует из чисел.
+- [ ] Дельта названа savings только при доказанной сопоставимости workload, gate и outcomes.
+- [ ] Решение содержит evidence, действие, owner, срок и критерий повторной проверки.
+- [ ] Смета 9.1 ссылается на этот review как на единый источник actual.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 24 behavioral checks зелёные; adapter 9.3→9.4 проверен; суммы trace сходятся; unresolved входит в cost per accepted; cache denominator учитывает eligibility; actual сверяется с plan и budget limit; артефакт содержит решение и handoff в Фазу 10. ✅ <strong>Урок готов</strong></p></article>
+    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/cost-saving-patterns/"><small>← 9.3</small>Runtime-каскад и паттерны экономии</a><a href="../../lessons/integration-into-workspaces/" style="text-align:right"><small>10.1 →</small>Безопасное встраивание AI-шага: контракт, fallback и rollout</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=4e3a528b2117"></script>
-  <script src="../../progress.js?v=4e3a528b2117"></script>
-  <script src="../../header.js?v=4e3a528b2117"></script>
-  <script src="../../app.js?v=4e3a528b2117"></script>
+  <script src="../../data.js?v=30adab49ce7f"></script>
+  <script src="../../progress.js?v=30adab49ce7f"></script>
+  <script src="../../header.js?v=30adab49ce7f"></script>
+  <script src="../../app.js?v=30adab49ce7f"></script>
 </body>
 </html>

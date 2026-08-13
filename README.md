@@ -415,7 +415,9 @@ failure mode либо честно оставить решение условн�
 
 **Цель.** Научиться снижать расходы через доказательную маршрутизацию, каскады, кэш и batch, не ослабляя заранее заданные требования качества.
 
-**Результат фазы.** Спроектировать маршрутизацию моделей и посчитать бюджет «до/после».
+**Результат фазы.** Спроектировать доказательную маршрутизацию моделей, проверить её
+runtime-экономику на неизменном workload и сверить actual с бюджетом, не скрывая
+`unresolved` outcomes.
 
 **Объём.** 4 уроков · ~14 часов
 
@@ -424,9 +426,24 @@ failure mode либо честно оставить решение условн�
 | 9.1 | От токенов к бюджету процесса | Калькулятор rate cards и call mix с проверкой входных контрактов | Base/upper смета процесса из handoff 8.4 | Проверяемый бюджетный baseline для 9.2 | `phases/09-model-economics-finops/01-pricing-2026` |
 | 9.2 | Какую модель под какую задачу | Селектор cheapest passing candidate и бюджет policy | Сопоставимый offline eval по task classes | Доказательная routing matrix с бюджетом «до/после» | `phases/09-model-economics-finops/02-model-per-task` |
 | 9.3 | Runtime-каскад и паттерны экономии | Каскад с безопасным `unresolved`, trace, scorer cost и cost per accepted | Решение о применимости prompt caching и batch | Проверяемый cost-aware router skill для handoff в FinOps | `phases/09-model-economics-finops/03-cost-saving-patterns` |
-| 9.4 | FinOps для ИИ | Тегирование запросов (команда/модель/cache-hit) | Лимиты, алерты, мониторинг токенов | Бюджет-дашборд + расчёт ROI | `phases/09-model-economics-finops/04-finops-for-ai` |
+| 9.4 | FinOps: от trace к бюджету и cost per outcome | Проверка trace, actual vs plan и outcome-aware unit economics | Provider usage/billing по тому же контракту | FinOps-review с бюджетным решением и handoff в production | `phases/09-model-economics-finops/04-finops-for-ai` |
 
-**Домашнее задание.** Спроектировать схему оркестрации под свой процесс и посчитать бюджет «до/после».
+**Как связаны учебные числа.** Mandatory fixtures локальны для механизма каждого урока:
+`$423–657` в 9.1, `$124→46` в 9.2 и `$49→21.50→25.75` в 9.3–9.4 не являются одной
+финансовой историей. Сквозной линией служит собственный процесс студента: каждый новый
+артефакт продолжает его предыдущий workload, rate cards, gates и evidence.
+
+**Домашнее задание.** Собрать в `course-work/phase-9-review.md` доказательное досье одного
+процесса, не переделывая артефакты уроков. Дай ссылки на baseline и rate cards 9.1,
+routing matrix 9.2 и FinOps-review 9.4. Зафиксируй, каким task classes достаточно
+статической policy, а где runtime-каскад 9.3 действительно нужен. Если каскад не нужен ни
+одному классу, сохрани это решение с evidence вместо искусственного trace; иначе приложи
+trace 9.3 с полной стоимостью попыток и `accepted/unresolved`.
+
+Досье принято, если сравнения используют один workload, период, валюту и outcome-contract;
+actual сверяется с plan; unresolved spend входит в cost per accepted; дельта называется
+savings только при сопоставимых outcomes; итоговое действие имеет evidence, владельца,
+срок и критерий повторной проверки.
 
 **Ресурсы.** LLM API Pricing 2026 (CloudZero); Cutting LLM costs: caching/batching/routing (GMI Cloud)
 
@@ -442,7 +459,7 @@ failure mode либо честно оставить решение условн�
 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
-| 10.1 | Интеграция в рабочие пакеты | Сценарии встраивания в существующие процессы | Copilot в M365, Gemini в Workspace | План интеграции для команды | `phases/10-production-and-integration/01-integration-into-workspaces` |
+| 10.1 | Безопасное встраивание AI-шага: контракт, fallback и rollout | Валидируемая integration boundary с request-level flag, fallback и событием | Перенос в свой процесс или одобренный рабочий пакет | План rollout/rollback с failure policy и handoff в мониторинг | `phases/10-production-and-integration/01-integration-into-workspaces` |
 | 10.2 | Деплой и мониторинг | Логирование prompt/response и ошибок | Запуск процесса в проде | Мониторинг-конфиг | `phases/10-production-and-integration/02-deploy-and-monitoring` |
 | 10.3 | Телеметрия и воспроизводимость | Учёт токенов/стоимости на процесс | Дашборд расходов и качества | Встроенный в рабочий процесс ассистент | `phases/10-production-and-integration/03-telemetry-and-reproducibility` |
 | 10.4 | Observability и трейсинг агентов | Трейсер шагов агента (spans) с нуля | LangSmith / Langfuse / Arize | observability/tracing skill | `phases/10-production-and-integration/04-observability-tracing` |
