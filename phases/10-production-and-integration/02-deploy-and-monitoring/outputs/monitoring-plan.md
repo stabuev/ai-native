@@ -128,7 +128,7 @@ Alert считается рабочим только после тестовой
 - последние безопасные `request_id` для деградаций и отказов;
 - текущий rollout scope и действующая policy/version.
 
-В 10.3 рядом появятся usage/cost и fingerprint конфигурации. В 10.4 отдельный request
+В 10.3 рядом появятся usage/cost, rate-card ID и полный run manifest с fingerprint. В 10.4 отдельный request
 получит trace со spans. Не подменяй эти будущие слои raw prompt/response в текущем логе.
 
 ## 7. Проверочный прогон

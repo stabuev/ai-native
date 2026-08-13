@@ -60,11 +60,11 @@
       "options": [
         "Добавить raw prompt в monitoring event и оценивать стоимость по длине строки",
         "Заменить health-monitor бухгалтерским отчётом и удалить rollout policy",
-        "Передать тот же request envelope в 10.3, где появятся usage/cost и fingerprint; health decision 10.2 сохранить отдельно",
+        "Передать тот же request envelope в 10.3, где появятся usage/cost, rate-card ID и run manifest; health decision 10.2 сохранить отдельно",
         "Ждать 10.4 и выводить стоимость из длительности spans"
       ],
       "correct": 2,
-      "explanation": "10.2 отвечает «здоров ли rollout». 10.3 добавляет экономику и воспроизводимость к тому же сквозному request, не подменяя показатели здоровья и их decision policy."
+      "explanation": "10.2 отвечает «здоров ли rollout». 10.3 добавляет usage, цену и условия запуска к тому же сквозному request, не подменяя показатели здоровья и их decision policy."
     }
   ]
 }

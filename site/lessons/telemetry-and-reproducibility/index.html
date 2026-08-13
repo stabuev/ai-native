@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>10.3 Телеметрия и воспроизводимость — AI Native</title>
-  <meta name="description" content="Считай токены и стоимость на процесс и фиксируй конфиг прогона — чтобы повторить и сравнить.">
+  <title>10.3 Usage-телеметрия и сравнимость прогонов — AI Native</title>
+  <meta name="description" content="Не записал источник usage, тариф и условия запуска — не знаешь ни сколько">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/telemetry-and-reproducibility/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="10.3 Телеметрия и воспроизводимость — AI Native">
-  <meta property="og:description" content="Считай токены и стоимость на процесс и фиксируй конфиг прогона — чтобы повторить и сравнить.">
+  <meta property="og:title" content="10.3 Usage-телеметрия и сравнимость прогонов — AI Native">
+  <meta property="og:description" content="Не записал источник usage, тариф и условия запуска — не знаешь ни сколько">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/telemetry-and-reproducibility/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=9844b1152d58">
+  <link rel="stylesheet" href="../../style.css?v=7b6b50d3a3d8">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,195 +31,913 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.3 · Телеметрия и воспроизводимость</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.</p><p><strong>Requires (только для USE IT):</strong> observability/биллинг провайдера. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>Мониторинг (10.2) отвечает «здорово ли». Телеметрия отвечает «сколько стоит и можно ли повторить».</strong> Это два разных вопроса: первый про здоровье, второй про экономику и воспроизводимость. Без второго нельзя ни понять, что дорого, ни честно сравнить «до/после».</p><blockquote><strong>MOTTO.</strong> Считай токены и стоимость на процесс и фиксируй конфиг прогона — чтобы повторить и сравнить.</blockquote><h2>PROBLEM</h2><p>В 9.4 ты уже научился строить FinOps-review по сохранённому trace: проверять суммы, считать cost per outcome и сверять actual с планом. Первая дыра production — <strong>откуда системно берётся стоимостная часть таких записей</strong>. Если usage вручную копируют из консоли раз в месяц, отчёт опаздывает, теряет <code>process</code> и не позволяет связать скачок стоимости с конкретным запуском. Телеметрия должна записывать токены и стоимость вместе с процессом в момент выполнения. Базовый механизм этого урока ещё не создаёт весь envelope 9.4: <code>request_id</code>, attempts, outcome и cache eligibility добавляет точка интеграции по контракту 9.4.</p><p>Вторая — <strong>воспроизводимость</strong>. Ты улучшил промпт, и качество выросло. Но ты заодно сменил температуру и модель — что из трёх дало эффект? Если конфиг прогона (модель, параметры, версия промпта, seed) не зафиксирован, результат <strong>нельзя повторить и нельзя честно сравнить</strong>. Соберём учёт расходов по процессам + отпечаток конфига.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Две вещи, как у учёного в лаборатории. <strong>Телеметрия</strong> — это <strong>счёт по статьям</strong>: не «потрачено $N», а «суммаризация — столько, классификация — столько», чтобы видеть, где дорого. <strong>Воспроизводимость</strong> — это <strong>подпись эксперимента</strong>: учёный записывает все условия опыта, чтобы повторить его и чтобы сравнение двух опытов было честным (изменили одно — видим эффект одного).</p><p>Отпечаток конфига (<code>fingerprint</code>) — и есть такая подпись: одинаковые условия → одинаковый хэш; сменил хоть один параметр → хэш другой, и сразу видно, что прогоны несравнимы «как есть».</p><h3>Как это работает</h3><pre><code>телеметрия:        record(process, tokens_in, tokens_out, cost) → by_process()
-воспроизводимость: RunConfig{model, temperature, prompt_version, seed}
-                       └─ fingerprint() : одинаковый конфиг → одинаковый хэш</code></pre><ul><li><code>record(process, tokens_in, tokens_out, cost)</code> — записать расход с привязкой к процессу.</li><li><code>by_process()</code> — агрегировать токены и стоимость по процессам (где деньги).</li><li><code>RunConfig.fingerprint()</code> — стабильный хэш конфига: одинаковый конфиг → одинаковый отпечаток; любой изменённый параметр → другой.</li></ul><p>Зачем хэш, а не просто хранить конфиг: отпечаток — это <strong>компактный ключ сравнимости</strong>. Два прогона с одинаковым fingerprint сравнимы напрямую; разные fingerprint честно говорят «вы поменяли условия, прежде чем делать вывод — учтите это». Это мост к FinOps (9.4, «до/после») и к eval промптов (2.5, сравнение версий).</p><blockquote><strong>Важная оговорка: конфиг ≠ бит-в-бит одинаковый вывод.</strong> Fingerprint фиксирует <strong>условия</strong> прогона, но LLM <strong>недетерминирован даже при <code>temperature=0</code> и фиксированном <code>seed</code></strong>: одинаковый запрос может дать чуть разный текст из-за батчинга запросов на сервере, неассоциативности float-арифметики на GPU и роутинга в MoE-моделях. Поэтому <code>seed</code>/<code>system_fingerprint</code> у провайдеров — это <strong>best-effort</strong>, а не гарантия. Что даёт fingerprint конфига: прогоны становятся <strong>сравнимыми и атрибутируемыми</strong> (поменял одно — знаешь, что именно), а воспроизводимость поведения проверяют не по одному ответу, а <strong>статистически на eval-наборе</strong> (2.5/7.5) — прогнал тот же конфиг по набору, сравнил метрику.</blockquote><h2>РАЗБОР ПО ШАГАМ</h2><p><strong>Телеметрия по процессам.</strong> Запишем три события:</p><pre><code>record("summarize", 1000, 200, 0.005)
-record("summarize",  800, 150, 0.004)
-record("classify",   300,  10, 0.0003)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.3 · Usage-телеметрия и сравнимость прогонов</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> встроить ИИ в рабочий инструмент с проверяемыми health-, usage- и cost-сигналами.</p><p><strong>Результат урока:</strong> связать безопасное событие одного request с usage провайдера, точным rate card и условиями запуска; затем отличить контролируемое сравнение от сравнения, в котором одновременно изменилось несколько факторов.</p><p><strong>Опоры:</strong> safe event и <code>request_id</code> из 10.1, health-monitoring из 10.2, rate card из 9.1, FinOps-record из 9.4 и контролируемое сравнение из 2.5/7.5. Обязательная практика работает офлайн на Python 3 и <code>pytest</code>, без ключей и сети. Для переноса понадобится provider usage или billing API и одобренное хранилище телеметрии.</p><p>Монитор 10.2 уже отвечает: <strong>здоров ли rollout и нужно ли его продолжить, удержать или откатить?</strong> Теперь к тому же <code>request_id</code> нужно добавить другой слой доказательств: сколько ресурсов потребил запрос, по какому тарифу рассчитана стоимость и в каких условиях он выполнялся.</p><blockquote><strong>MOTTO.</strong> Не записал источник usage, тариф и условия запуска — не знаешь ни сколько стоил request, ни что именно сравниваешь.</blockquote><h2>Проблема: ноль, неизвестность и другой эксперимент выглядят одинаково</h2><p>Представьте три request одной feature:</p><ol><li><code>req-001</code> успешно вызвал модель; провайдер вернул 1200 входных и 180 выходных токенов.</li><li><code>req-002</code> завершился таймаутом и ушёл в fallback; адаптер не получил usage, хотя провайдер мог успеть выполнить часть работы.</li><li><code>req-003</code> сразу ушёл в fallback, потому что feature flag был выключен; модель вообще не вызывалась.</li></ol><p>Если записать только известные токены, вторую и третью ситуации легко принять за один и тот же нулевой расход. Но выводы разные:</p><ul><li>для <code>req-003</code> ноль подтверждён: оплачиваемого вызова не было;</li><li>для <code>req-002</code> стоимость <strong>неизвестна</strong>, а не равна нулю;</li><li>для <code>req-001</code> токены ещё нужно умножить на конкретный тариф в конкретной валюте.</li></ul><p>Теперь предположим, что после изменения промпта качество выросло. В старой записи есть только короткий hash конфига. По нему нельзя увидеть, что одновременно обновился grader или набор случаев. Значит, hash помогает найти manifest, но не заменяет сами условия и не доказывает честность вывода «новый prompt лучше».</p><p>В этом уроке мы строим один связный переход:</p><pre><code>safe event 10.1 ─┐
+provider usage ──┼─ по request_id → usage record → summary → FinOps 9.4
+rate card ───────┤
+run manifest ────┘                         │
+                                            └→ trace одного request в 10.4</code></pre><h2>Сначала договоримся о словах</h2><p><strong>Телеметрия</strong> — автоматически записанные факты о работе системы. Health-события 10.2 тоже являются телеметрией. В 10.3 мы намеренно сужаем предмет до <strong>usage-телеметрии</strong>: потреблённые единицы, рассчитанная стоимость и условия запуска.</p><p><strong>Usage</strong> — измеренное провайдером потребление запроса: например, входные и выходные токены. Это не цена. Одинаковые 1000 токенов могут стоить по-разному для разных моделей, категорий токенов и дат тарифа.</p><p><strong>Attribution</strong>, или привязка расхода, отвечает на вопрос «к какому request, feature и типу задачи относится эта стоимость?». Общий счёт без такой привязки годится для оплаты, но плохо помогает найти причину перерасхода.</p><p><strong>Rate card</strong> — версионированный набор ставок: provider, точный model ID, валюта, цена единицы и идентификатор версии тарифа. Сохранить только итоговую сумму недостаточно: без rate card её нельзя перепроверить после изменения цен.</p><p><strong>Run manifest</strong> — запись известных условий запуска: provider, model ID, версия prompt, параметры генерации, версия кода, workload и grader. В manifest входят идентификаторы и версии, но не raw prompt, response, пользовательский текст или секреты.</p><p><strong>Fingerprint</strong> — короткий стабильный hash канонически сериализованного manifest. Он удобен для группировки и поиска, но не шифрует manifest и не заменяет его. Поэтому в usage record сохраняются и fingerprint, и сами разрешённые поля manifest.</p><p><strong>Контролируемый контекст сравнения</strong> означает, что изменились ровно заранее названные условия, а остальные записанные условия совпали. Это необходимое evidence для сравнения, но ещё не доказательство улучшения: результаты нужно измерить одним валидным grader на сопоставимых случаях.</p><h2>Одна запись связывает четыре источника</h2><h3>1. Safe event сообщает, что произошло с request</h3><p>Из 10.1 приходит metadata-only событие:</p><pre><code>{
+    "request_id": "req-001",
+    "feature": "ticket_summary",
+    "task_class": "support_ticket",
+    "status": "ok",             # ok | degraded | failed
+    "route": "ai",              # ai | fallback | none
+    "trigger": None,
+    "failure": None,
+    "error_type": None,
+}</code></pre><p>10.3 не изобретает второй статусный контракт. Та же запись должна оставаться пригодной для health-monitor 10.2: <code>ok</code> обслужен AI, <code>degraded</code> — валидным fallback, <code>failed</code> — не обслужен. Сырой текст исключения по-прежнему запрещён; для агрегации достаточно безопасного класса вроде <code>TimeoutError</code>.</p><h3>2. Usage имеет три состояния, а не два</h3><p>Статус результата и статус измерения usage отвечают на разные вопросы. Поэтому <code>usage_status</code> задаётся явно:</p><table><thead><tr><th><code>usage_status</code></th><th>Что известно</th><th>Токены</th><th>Стоимость</th></tr></thead><tbody><tr><td><code>reported</code></td><td>провайдер вернул billable usage</td><td>целые числа ≥ 0</td><td>вычисляется по rate card</td></tr><tr><td><code>not_billed</code></td><td>адаптер знает, что оплачиваемого вызова не было</td><td><code>None</code></td><td>точный <code>0</code></td></tr><tr><td><code>unavailable</code></td><td>вызов мог потребить ресурсы, но evidence не получена</td><td><code>None</code></td><td><code>None</code>, а не ноль</td></tr></tbody></table><p>Не выводите <code>usage_status</code> только из <code>status</code>. Например, <code>degraded</code> после невалидного ответа модели может иметь <code>reported</code> usage: токены потрачены, хотя пользователю вернулся fallback. А таймаут может оставить usage неизвестным.</p><h3>3. Стоимость вычисляется, а не копируется готовым float</h3><p>Для минимального двухкомпонентного тарифа:</p><pre><code>cost = input_tokens  × input_per_million  / 1 000 000
+     + output_tokens × output_per_million / 1 000 000</code></pre><p>При ставках <code>$3 / 1M input</code> и <code>$15 / 1M output</code> request <code>1200 + 180</code> стоит:</p><pre><code>(1200 × 3 + 180 × 15) / 1 000 000
+= 6300 / 1 000 000
+= 0.0063 USD</code></pre><p>В коде деньги представлены <code>Decimal</code>. Внутреннее вычисление не округляется: формат экрана <code>$0.01</code> не должен уничтожать маленькие request-level расходы, которые затем складываются тысячами. Валюты также не суммируются между собой — summary возвращает <code>cost_by_currency</code>.</p><p>Учебный <code>RateCard</code> содержит только input/output. Реальные провайдеры могут отдельно тарифицировать cache read/write, audio, reasoning, batch или инструменты. Adapter должен добавить подтверждённые billing dimensions, а не прятать их в «примерную цену токена».</p><h3>4. Manifest делает изменения видимыми</h3><p>Минимальный manifest урока:</p><pre><code>provider, model_id, prompt_version,
+temperature, max_output_tokens, seed,
+code_version, workload_version, grader_version</code></pre><p>Здесь <code>workload_version</code> — версия набора или контракта входов, а <code>grader_version</code> — версия правила оценки. Они важны даже если главный объект эксперимента — prompt: смена случаев или линейки оценки способна изменить score без улучшения самой системы.</p><p>Fingerprint вычисляется из канонического JSON: ключи отсортированы, разделители заданы, <code>NaN</code> запрещён. Его смысл узкий:</p><pre><code>одинаковый fingerprint
+→ совпали все поля manifest, которые мы решили записывать
+→ НЕ следует одинаковый output, одинаковый input или полная идентичность среды</code></pre><p>И обратная ситуация:</p><pre><code>baseline prompt_version=v3
+candidate prompt_version=v4
+intended_changes={prompt_version}
 
-by_process() → {
-  summarize: {tokens_in: 1800, tokens_out: 350, cost: 0.009},   ← две записи слиты
-  classify:  {tokens_in: 300,  tokens_out: 10,  cost: 0.0003},
-}
-total_cost() → 0.005 + 0.004 + 0.0003 = 0.0093</code></pre><p>Сразу видно: <code>summarize</code> — главная статья (0.009 против 0.0003), оптимизировать надо его.</p><p><strong>Воспроизводимость.</strong> Сравним отпечатки конфигов:</p><pre><code>RunConfig("sonnet-4.6")                     → fingerprint b5ee2bf5632e
-RunConfig("sonnet-4.6")  (тот же)           → b5ee2bf5632e   (совпал → прогоны сравнимы)
-RunConfig("sonnet-4.6", temperature=0.7)    → c8205805c99e   (другой → НЕ сравнимы как есть)
-RunConfig("sonnet-4.6", prompt_version="v2")→ другой         (сменил промпт → другой отпечаток)</code></pre><p>Одинаковый конфиг дал одинаковый хэш — два таких прогона можно сравнивать. Сменил температуру или версию промпта — хэш изменился, и это сигнал: разница в результате могла быть из-за этого, а не из-за того, что ты тестировал. Так fingerprint защищает от ложного «до/после».</p><h2>BUILD IT</h2><p><strong>Задание: собери телеметрию по процессам и отпечаток конфига.</strong> Только стандартная библиотека (<code>hashlib</code>, <code>json</code>, <code>dataclasses</code>), без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/10.3-telemetry/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>telemetry.py</code>:</p><ul><li><strong><code>Telemetry</code></strong> — <code>events = []</code>.</li><li><strong><code>record(process, tokens_in, tokens_out, cost)</code></strong> — добавить событие.</li><li><strong><code>by_process()</code></strong> — словарь <code>{process: {tokens_in, tokens_out, cost}}</code> (суммы по процессу).</li><li><strong><code>total_cost()</code></strong> — сумма всех <code>cost</code>.</li><li><strong><code>RunConfig(model, temperature=0.0, prompt_version="v1", seed=0)</code></strong> — dataclass.</li><li><strong><code>fingerprint()</code></strong> — стабильный хэш: <code>json.dumps(asdict(self), sort_keys=True)</code> → <code>sha256</code> → первые 12 hex-символов.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_telemetry.py</code> зелёные — они проверяют: агрегация по процессу (summarize tokens_in 1800, cost 0.009); <code>total_cost</code> = 0.0093; <code>fingerprint</code> детерминирован (одинаковый конфиг → одинаковый хэш); смена <code>temperature</code> или <code>prompt_version</code> меняет отпечаток.</p><pre><code>pytest code -q         # красное → реализуй Telemetry/RunConfig → зелёное
-python code/telemetry.py # демо: расходы по процессам + отпечатки конфигов</code></pre><p><strong>Подсказка.</strong> <code>by_process</code> — копи в словаре через <code>setdefault</code>. <code>fingerprint</code>: <code>sort_keys=True</code> обязателен (иначе порядок ключей даст разный хэш для одного конфига); <code>asdict</code> сериализует dataclass.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Дашборд расходов и качества (мульти-провайдер):</p><ul><li><strong>Токены/стоимость на процесс</strong> — из <code>usage</code> в ответе API (<code>input_tokens</code> / <code>output_tokens</code>) × карта цен (9.1); агрегируй по процессу/фиче, как <code>by_process</code>.</li><li><strong>Качество рядом со стоимостью</strong> — LLM-as-judge / eval-наборы (2.5) на том же дашборде: видно не только «дорого ли», но и «окупается ли качеством» (cost per outcome из 9.4).</li><li><strong>Воспроизводимость</strong> — логируй <code>RunConfig</code> (модель, temperature, версия промпта, seed) с каждым прогоном; OpenTelemetry GenAI стандартизует поля токенов (<code>gen_ai.*</code>), чтобы дашборд читал любой бэкенд.</li></ul><p>Принцип: расход — в разрезе процессов, качество — рядом, конфиг — зафиксирован. Тогда «стало лучше/дешевле» подтверждается числами и воспроизводимо.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Встроенный в рабочий процесс ассистент → <a href="#f-phases-10-production-and-integration-03-telemetry-and-reproducibility-outputs-embedded-assistant-py"><code>outputs/embedded_assistant.py</code></a></p><p>Сквозной ассистент: фича-флаг + fallback (10.1) + health-monitoring rollout (10.2) + телеметрия токенов/стоимости и fingerprint конфига (10.3). Дальше — последний кирпич фазы: трейсинг шагов агента (10.4), чтобы видеть не только «сколько стоило», но и «где именно ушло время/токены внутри».</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать только общий счёт.</strong> Без разреза по процессам непонятно, что оптимизировать. Привязывай токены/стоимость к процессу (<code>by_process</code>), а не складывай в одну сумму.</li><li><strong>Сравнивать «до/после» без фиксации конфига.</strong> Поменял промпт И температуру — не знаешь, что дало эффект. Фиксируй <code>RunConfig</code> и сравнивай прогоны с одинаковым fingerprint.</li><li><strong>Менять несколько параметров разом.</strong> Тогда вывод о причине невозможен. Меняй по одному (модель ИЛИ промпт ИЛИ температуру) — отпечаток покажет, что именно отличается.</li><li><strong>Нестабильный хэш конфига.</strong> Без <code>sort_keys=True</code> один и тот же конфиг даст разный хэш из-за порядка ключей. Сериализуй детерминированно.</li><li><strong>Телеметрия без качества.</strong> Дешевле — не значит лучше. Клади метрику качества (2.5) рядом со стоимостью, иначе «сэкономили» может скрывать просадку результата.</li><li><strong>Ждать бит-в-бит одинаковый вывод при <code>temperature=0</code>.</strong> LLM недетерминирован даже с seed (батчинг, float, MoE). Fingerprint фиксирует конфиг, не ответ; воспроизводимость поведения меряют статистически на eval-наборе, а не сравнением одного ответа.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="10.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://langfuse.com/docs/observability/get-started" target="_blank" rel="noopener">Langfuse — Get started with tracing</a> — токены, сессии, трейсы.</li><li><a href="https://opentelemetry.io/blog/2026/genai-observability/" target="_blank" rel="noopener">OpenTelemetry — GenAI observability</a> — стандартные поля токенов/латентности.</li><li><a href="https://platform.claude.com/docs/en/docs/build-with-claude/define-success" target="_blank" rel="noopener">Anthropic — Create strong empirical evaluations</a> — измеримость и воспроизводимость качества.</li><li><a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/" target="_blank" rel="noopener">Thinking Machines — Defeating Nondeterminism in LLM Inference</a> — почему вывод недетерминирован даже при temp=0 (батч-зависимость reduction-ядер) и как чинят (batch-invariant kernels → bit-identical).</li><li><a href="https://github.com/openai/openai-cookbook/blob/main/examples/Reproducible_outputs_with_the_seed_parameter.ipynb" target="_blank" rel="noopener">OpenAI — Reproducible outputs (seed + system_fingerprint)</a> — <code>seed</code> + <code>system_fingerprint</code>: fingerprint фиксирует конфиг (best-effort, не гарантия бит-в-бит).</li><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency" target="_blank" rel="noopener">Anthropic — Increase output consistency</a> — у Claude нет seed: формат, prefill, примеры, retrieval для консистентности формы.</li><li><a href="https://docs.wandb.ai/models/track" target="_blank" rel="noopener">Weights &amp; Biases — Experiment tracking</a> — логировать config/seed/версии/артефакты для воспроизводимости и дашборда «до-после».</li><li><a href="https://arxiv.org/abs/2003.12206" target="_blank" rel="noopener">Pineau et al., 2021 — Improving Reproducibility in ML (NeurIPS program)</a> — классический фреймворк воспроизводимости и ML Reproducibility Checklist.</li><li><a href="https://cobusgreyling.medium.com/openai-seeding-model-fingerprints-log-probabilities-cedf094e8b02" target="_blank" rel="noopener">Cobus Greyling — OpenAI Seeding, Model Fingerprints &amp; Log Probabilities (Medium)</a> — практический разбор seed/fingerprint/logprobs.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-code-test-telemetry-py" open data-test="1"><summary><span class="fname">code/test_telemetry.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from telemetry import Telemetry, RunConfig
+fingerprints различаются, но контекст контролируемый:
+изменился ровно заявленный фактор</code></pre><p>Если одновременно стал другим <code>grader_version</code>, функция вернёт <code>confounded_context</code>: observed delta нельзя приписать только новому prompt. Это не запрещает сравнить две системы целиком, но запрещает более узкое причинное утверждение.</p><h2>Разбор трёх requests</h2><p>До чтения результата попробуйте предсказать две колонки: <code>usage_status</code> и <code>cost</code>.</p><table><thead><tr><th>Request</th><th>Что произошло</th><th>Правильная запись</th></tr></thead><tbody><tr><td><code>req-001</code></td><td>AI вернул результат и usage <code>1200/180</code></td><td><code>reported</code>, <code>0.0063 USD</code></td></tr><tr><td><code>req-002</code></td><td>timeout → fallback, usage не получен</td><td><code>unavailable</code>, <code>cost=None</code></td></tr><tr><td><code>req-003</code></td><td>feature flag выключен до вызова</td><td><code>not_billed</code>, <code>cost=0</code></td></tr></tbody></table><p>После трёх записей summary должен показать одновременно:</p><pre><code>{
+    "requests": 3,
+    "reported_usage_requests": 1,
+    "not_billed_requests": 1,
+    "unavailable_usage_requests": 1,
+    "input_tokens": 1200,
+    "output_tokens": 180,
+    "cost_by_currency": {"USD": Decimal("0.0063")},
+}</code></pre><p>Число <code>0.0063</code> здесь — <strong>подтверждённая видимая стоимость</strong>, а не полный фактический расход трёх requests: у одного request usage неизвестен. Dashboard, который показывает только сумму и скрывает <code>unavailable_usage_requests</code>, создаёт ложную точность.</p><h2>BUILD IT: usage ledger и проверка контекста сравнения</h2><p>Код здесь нужен: студент должен самостоятельно реализовать точное денежное вычисление, различить ноль и отсутствие evidence, сохранить сквозную связь по <code>request_id</code> и диагностировать незаявленное изменение условий.</p><p>Работайте в собственной папке <code>course-work/10.3/</code>; репозиторий курса клонировать не нужно. Со страницы урока скопируйте только <code>code/test_telemetry.py</code>. Первый запуск закончится ошибкой импорта — это ожидаемая красная точка. Затем создайте рядом <code>telemetry.py</code>.</p><h3>1. <code>TokenUsage</code></h3><p>Dataclass с <code>input_tokens</code> и <code>output_tokens</code>. Оба значения — целые числа не меньше нуля; <code>bool</code>, дроби и отрицательные значения отклоняются.</p><h3>2. <code>RateCard</code></h3><p>Хранит <code>rate_card_id</code>, provider, model ID, currency и две ставки типа <code>Decimal</code>. Метод <code>cost(usage)</code> возвращает точный <code>Decimal</code> по формуле выше и не округляет его.</p><h3>3. <code>RunManifest</code></h3><p>Хранит девять условий из основной части. <code>payload()</code> возвращает словарь разрешённых полей, <code>fingerprint()</code> — первые 16 hex-символов SHA-256 канонического JSON. Fingerprint идентифицирует manifest, но метод не обещает детерминизм модели.</p><h3>4. <code>compare_manifests(baseline, candidate, intended_changes=())</code></h3><p>Функция возвращает:</p><ul><li>фактические <code>changes</code> со значениями baseline/candidate;</li><li><code>unexpected_changes</code> — изменились, хотя не были заявлены;</li><li><code>missing_intended_changes</code> — заявлены, но фактически совпали;</li><li>решение <code>controlled_context</code> только когда оба списка пусты, иначе <code>confounded_context</code>;</li><li>fingerprints обоих manifest.</li></ul><p>Не вычисляйте здесь score и не объявляйте candidate лучше: эта функция проверяет только условия, а оценка результата остаётся eval-harness 2.5/7.5.</p><h3>5. <code>UsageLedger.record(...)</code></h3><p>Принимает safe event 10.1, <code>usage_status</code>, usage или <code>None</code>, manifest и rate card. Функция должна:</p><ul><li>проверить статусный контракт и запретить raw content/exception fields;</li><li>отклонить повторный <code>request_id</code> до двойного счёта;</li><li>проверить соответствие provider/model в manifest и rate card;</li><li>различить <code>reported</code>, <code>not_billed</code> и <code>unavailable</code>;</li><li>сохранить request attribution, токены, точный cost, currency, <code>rate_card_id</code>, fingerprint и разрешённый manifest.</li></ul><h3>6. <code>summary(feature=None)</code> и <code>by_feature()</code></h3><p>Summary считает requests каждого usage-status, известные токены и cost отдельно по валютам. <code>by_feature()</code> не позволяет общему счёту скрыть, какая feature создала расход.</p><p><strong>Готово, когда</strong> 18 behavioral checks зелёные. Они проверяют точную стоимость и агрегацию, attribution по feature, неизвестный и подтверждённо нулевой usage, дубликат <code>request_id</code>, raw content, статусный контракт 10.1, типы токенов и ставок, соответствие rate card, стабильность fingerprint и оба решения comparison check.</p><pre><code>python -m pytest course-work/10.3/test_telemetry.py -q
+python course-work/10.3/telemetry.py</code></pre><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тесты и эталон. При любом из трёх путей — самостоятельная реализация, сверка с решением или делегирование ИИ — объясните, почему <code>unavailable</code> не равен нулю и почему разные fingerprints могут образовать контролируемое сравнение.</p><h2>Перенос в production-контур</h2><p>Учебный ledger не вызывает модель. В рабочей интеграции provider adapter и boundary делят ответственность:</p><table><thead><tr><th>Источник</th><th>Что он добавляет</th></tr></thead><tbody><tr><td>integration boundary 10.1</td><td><code>request_id</code>, feature, task class, status, route и безопасную причину</td></tr><tr><td>provider adapter</td><td>нормализованный usage или явный статус его отсутствия</td></tr><tr><td>pricing registry</td><td>версионированный rate card и валюту</td></tr><tr><td>release/eval pipeline</td><td>manifest и заранее названное intended change</td></tr></tbody></table><p>Один safe event можно отправить в два потребителя: <code>HealthMonitor.record(...)</code> из 10.2 добавит окно и latency, а <code>UsageLedger.record(...)</code> этого урока — usage/cost и manifest. Связь сохраняется через <code>request_id</code>; не нужно смешивать все поля в один неуправляемый лог.</p><p>Для собственного процесса выполните перенос:</p><ol><li>Возьмите одну feature и task class из integration plan 10.1.</li><li>Найдите авторитетный источник usage и зафиксируйте mapping каждого billing dimension.</li><li>Опишите, когда adapter ставит <code>reported</code>, <code>not_billed</code> и <code>unavailable</code>.</li><li>Зафиксируйте rate-card ID, валюту, единицу ставок и правило смены версии.</li><li>Назовите manifest fields и источник каждой версии; не включайте рабочий контент.</li><li>Проведите один повтор без изменений и одно контролируемое изменение.</li><li>Сверьте usage totals с provider billing за тот же scope и период.</li><li>Передайте request-level records в FinOps-review 9.4, не выдавая видимую сумму за полную, пока есть <code>unavailable</code>.</li></ol><h2>SHIP IT: telemetry plan</h2><p><strong>Артефакт:</strong> <a href="#f-phases-10-production-and-integration-03-telemetry-and-reproducibility-outputs-telemetry-plan-md"><code>outputs/telemetry-plan.md</code></a></p><p>Это не второй ассистент и не универсальный dashboard. Ассистент уже встроен через boundary 10.1, а rollout управляется планом 10.2. Новый артефакт фиксирует, как именно существующий процесс получает auditable usage records и по каким evidence разрешено сравнивать два прогона.</p><p>План принят, когда другой человек может без чтения учебного кода:</p><ul><li>проследить одну запись от <code>request_id</code> до provider usage и тарифа;</li><li>отличить подтверждённый ноль от неизвестного расхода;</li><li>пересчитать cost и понять, почему валюты не сложены;</li><li>открыть manifest по fingerprint и увидеть все изменения;</li><li>воспроизвести один controlled и один confounded comparison;</li><li>найти owner и действие для missing usage, расхождения с billing и смены rate card.</li></ul><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может написать adapter или запрос агрегации; владелец процесса определяет источники истины, допустимые поля, тариф и причинное утверждение сравнения.</li><li><strong>Description:</strong> передайте точные схемы safe event, provider usage, rate card и manifest, а также три состояния missingness и ожидаемые инварианты.</li><li><strong>Discernment:</strong> проверьте, не превращены ли unknown costs в нули, не потеряны ли cache/batch dimensions и не изменился ли незаявленный workload или grader.</li><li><strong>Diligence:</strong> сверьте sample requests с billing, воспроизведите duplicate/raw-content rejection и сохраните comparison report вместе с метриками результата.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Записать <code>cost=0</code>, когда usage не пришёл.</strong> Ноль означает доказанное отсутствие billable call; неизвестность должна остаться <code>None</code> и отдельным счётчиком.</li><li><strong>Передавать готовую стоимость float-числом.</strong> Без ставок, валюты и версии rate card сумму нельзя проверить, а преждевременное округление накапливает ошибку.</li><li><strong>Считать только общий счёт.</strong> Без <code>request_id</code>, feature и task class невозможно связать перерасход с рабочим процессом и outcome.</li><li><strong>Смешать валюты или billing dimensions.</strong> USD и EUR нельзя складывать без отдельного правила конвертации; cached и uncached tokens нельзя оценивать одной выдуманной ставкой.</li><li><strong>Хранить только fingerprint.</strong> Hash показывает совпадение записанного payload, но не объясняет различия; сохраняйте и разрешённый manifest.</li><li><strong>Считать разные fingerprints запретом на сравнение.</strong> В контролируемом эксперименте fingerprint обязан измениться вместе с заявленным фактором. Опасны незаявленные изменения, а не сам факт различия.</li><li><strong>Считать одинаковый fingerprint гарантией одинакового ответа.</strong> Модель и внешняя среда могут оставаться недетерминированными; manifest также не содержит raw input.</li><li><strong>Поменять prompt и grader одновременно.</strong> Рост score нельзя приписать prompt, если линейка измерения тоже стала другой.</li><li><strong>Положить prompt, response или текст exception в usage record.</strong> Для attribution нужны metadata и IDs; рабочий контент требует отдельного решения о доступе и retention.</li><li><strong>Заменить ledger dashboard-скриншотом.</strong> График — представление. Источником проверки остаются request-level records, версии ставок и manifest.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют решения о missing usage, денежном evidence и сравнимости, а не запоминание имён методов.</p><div class="quiz-section" data-lesson="10.3"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже необязательны. Выберите одну ветку под свою задачу; читать весь список не нужно.</p><h3>Если стандартизируете поля usage</h3><ul><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-metrics.md" target="_blank" rel="noopener">OpenTelemetry — Generative AI Metrics</a> — прочитайте <strong>Metric: <code>gen_ai.client.token.usage</code></strong> и сопоставьте <code>gen_ai.provider.name</code>, <code>gen_ai.request.model</code> и <code>gen_ai.token.type</code> со своим адаптером. Обратите внимание: спецификация пока имеет статус <strong>Development</strong>, поэтому зафиксируйте её версию; если провайдер не вернул счётчики, стандарт не предлагает подставлять выдуманный ноль.</li></ul><h3>Если сверяете ledger с биллингом провайдера</h3><p>Выберите документацию только того провайдера, которого используете. Цель — не запомнить API, а развести телеметрию отдельного запроса и агрегаты для финансовой сверки.</p><ul><li><a href="https://platform.claude.com/docs/en/manage-claude/usage-cost-api" target="_blank" rel="noopener">Anthropic — Usage and Cost API</a> — сравните разделы <strong>Usage API</strong> и <strong>Cost API</strong>: какие виды входных, кэшированных и выходных токенов попадут в ваш ledger, а какие денежные категории останутся отдельным источником истины для reconciliation.</li><li><a href="https://developers.openai.com/api/reference/resources/admin/subresources/organization/subresources/usage" target="_blank" rel="noopener">OpenAI — Organization Usage</a> — откройте <strong>Completions</strong> и <strong>Costs</strong> и проверьте, как request-level запись урока соотносится с агрегатами по проектам и line items. Не превращайте расчёт по rate card в замену счёту провайдера.</li></ul><h3>Если переносите manifest в трекер экспериментов</h3><ul><li><a href="https://mlflow.org/docs/latest/ml/tracking/" target="_blank" rel="noopener">MLflow — Tracking</a> — прочитайте <strong>Concepts → Runs</strong>, <strong>Tracking Runs</strong> и <strong>Tracking Datasets</strong>. Разложите поля <code>RunManifest</code> по parameters, tags, artifacts и dataset metadata, а затем проверьте, что трекер сохраняет сам manifest и diff, а не только короткий fingerprint.</li><li><a href="https://arxiv.org/abs/2003.12206" target="_blank" rel="noopener">Pineau et al. — Improving Reproducibility in Machine Learning Research</a> — прочитайте abstract и checklist в приложении. Сопоставьте исследовательские требования к коду, данным и результатам с operational manifest урока и отметьте, какие доказательства ваша система пока не сохраняет.</li></ul><h3>Если хотите глубже понять границу детерминизма</h3><ul><li><a href="https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/" target="_blank" rel="noopener">Thinking Machines — Defeating Nondeterminism in LLM Inference</a> — прочитайте <strong>How do we make kernels batch-invariant?</strong> и <strong>Experiments → How nondeterministic are completions?</strong> Материал объясняет, как нагрузка сервера, размер batch и численные reduction-операции могут менять вывод даже при одинаковом manifest — и почему «контекст совпал» не означает «ответ повторится бит-в-бит».</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-code-test-telemetry-py" open data-test="1"><summary><span class="fname">code/test_telemetry.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
+from telemetry import (
+    RateCard,
+    RunManifest,
+    TokenUsage,
+    UsageLedger,
+    compare_manifests,
+)
 
 
-def _tel():
-    t = Telemetry()
-    t.record("summarize", 1000, 200, 0.005)
-    t.record("summarize", 800, 150, 0.004)
-    t.record("classify", 300, 10, 0.0003)
-    return t
+def _event(request_id="req-001", *, status="ok", trigger=None, failure=None):
+    route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
+    if status == "failed" and failure is None:
+        failure = "unexpected_ai_error"
+    return {
+        "request_id": request_id,
+        "feature": "ticket_summary",
+        "task_class": "support_ticket",
+        "status": status,
+        "route": route,
+        "trigger": trigger,
+        "failure": failure,
+        "error_type": "TimeoutError" if trigger == "recoverable_ai_error" else None,
+    }
 
 
-def test_aggregation_by_process():
-    by = _tel().by_process()
-    assert by["summarize"]["tokens_in"] == 1800
-    assert by["summarize"]["cost"] == 0.009
-    assert by["classify"]["tokens_out"] == 10
+def _manifest():
+    return RunManifest(
+        provider="example-provider",
+        model_id="model-stable",
+        prompt_version="summary-v3",
+        temperature=0.0,
+        max_output_tokens=300,
+        code_version="release-42",
+        workload_version="support-eval-v2",
+        grader_version="summary-rubric-v1",
+    )
 
 
-def test_total_cost():
-    assert _tel().total_cost() == 0.0093
+def _card(**changes):
+    values = {
+        "rate_card_id": "example-usd-2026-08",
+        "provider": "example-provider",
+        "model_id": "model-stable",
+        "currency": "USD",
+        "input_per_million": Decimal("3"),
+        "output_per_million": Decimal("15"),
+    }
+    values.update(changes)
+    return RateCard(**values)
 
 
-def test_fingerprint_is_deterministic():
-    assert RunConfig("sonnet-4.6").fingerprint() == RunConfig("sonnet-4.6").fingerprint()
+def _record(ledger, event=None, **changes):
+    values = {
+        "event": event or _event(),
+        "usage_status": "reported",
+        "usage": TokenUsage(1200, 180),
+        "manifest": _manifest(),
+        "rate_card": _card(),
+    }
+    values.update(changes)
+    return ledger.record(**values)
 
 
-def test_fingerprint_changes_with_params():
-    a = RunConfig("sonnet-4.6", temperature=0.0)
-    b = RunConfig("sonnet-4.6", temperature=0.7)
-    assert a.fingerprint() != b.fingerprint()
-    # другая версия промпта тоже меняет отпечаток
-    assert a.fingerprint() != RunConfig("sonnet-4.6", prompt_version="v2").fingerprint()
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-code-telemetry-py"><summary><span class="fname">code/telemetry.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Телеметрия и воспроизводимость — Build It для урока 10.3.
+def test_reported_usage_is_joined_to_safe_request_and_evidence():
+    record = _record(UsageLedger())
 
-Без зависимостей. Считаем токены и стоимость в разрезе процессов (телеметрия) и
-фиксируем конфигурацию запуска (модель, параметры, версия промпта) так, чтобы
-прогон можно было воспроизвести — одинаковый конфиг даёт одинаковый «отпечаток».
+    assert record["request_id"] == "req-001"
+    assert record["manifest_fingerprint"] == _manifest().fingerprint()
+    assert record["rate_card_id"] == "example-usd-2026-08"
+    assert record["cost"] == Decimal("0.0063")
+
+
+def test_summary_aggregates_usage_by_feature_without_rounding_money():
+    ledger = UsageLedger()
+    _record(ledger)
+    _record(
+        ledger,
+        event={**_event("req-002"), "feature": "ticket_summary"},
+        usage=TokenUsage(1, 1),
+    )
+
+    summary = ledger.summary(feature="ticket_summary")
+    assert summary["requests"] == 2
+    assert summary["input_tokens"] == 1201
+    assert summary["output_tokens"] == 181
+    assert summary["cost_by_currency"] == {"USD": Decimal("0.006318")}
+
+
+def test_by_feature_keeps_attribution_instead_of_only_a_grand_total():
+    ledger = UsageLedger()
+    _record(ledger)
+    _record(
+        ledger,
+        event={**_event("req-002"), "feature": "reply_draft"},
+        usage=TokenUsage(100, 20),
+    )
+
+    assert ledger.by_feature()["ticket_summary"]["requests"] == 1
+    assert ledger.by_feature()["reply_draft"]["output_tokens"] == 20
+
+
+def test_unavailable_usage_is_counted_as_unknown_not_zero_cost():
+    ledger = UsageLedger()
+    record = _record(
+        ledger,
+        event=_event(
+            status="degraded",
+            trigger="recoverable_ai_error",
+        ),
+        usage_status="unavailable",
+        usage=None,
+    )
+
+    assert record["cost"] is None
+    assert ledger.summary()["unavailable_usage_requests"] == 1
+    assert ledger.summary()["cost_by_currency"] == {}
+
+
+def test_not_billed_request_has_explicit_zero_and_no_tokens():
+    ledger = UsageLedger()
+    record = _record(
+        ledger,
+        event=_event(status="degraded", trigger="feature_disabled"),
+        usage_status="not_billed",
+        usage=None,
+    )
+
+    assert record["input_tokens"] is None
+    assert record["cost"] == Decimal("0")
+    assert ledger.summary()["not_billed_requests"] == 1
+
+
+def test_duplicate_request_id_is_rejected_before_double_counting():
+    ledger = UsageLedger()
+    _record(ledger)
+
+    with pytest.raises(ValueError, match="unique"):
+        _record(ledger)
+
+
+def test_raw_content_and_exception_messages_are_rejected():
+    for forbidden in ("prompt", "response", "error_message"):
+        with pytest.raises(ValueError, match="forbidden"):
+            _record(UsageLedger(), event={**_event(), forbidden: "secret text"})
+
+
+def test_boundary_status_route_and_failure_contract_is_preserved():
+    bad_route = {**_event(), "route": "fallback"}
+    bad_failure = _event(status="failed", failure="unexpected_ai_error")
+    bad_failure["failure"] = None
+
+    with pytest.raises(ValueError, match="route"):
+        _record(UsageLedger(), event=bad_route)
+    with pytest.raises(ValueError, match="require failure"):
+        _record(UsageLedger(), event=bad_failure)
+
+
+def test_reported_missing_or_unreported_present_usage_is_rejected():
+    with pytest.raises(ValueError, match="requires TokenUsage"):
+        _record(UsageLedger(), usage=None)
+    with pytest.raises(ValueError, match="must not include"):
+        _record(UsageLedger(), usage_status="unavailable")
+
+
+def test_token_usage_rejects_negative_non_integer_and_boolean_counts():
+    for value in (-1, 1.5, True):
+        with pytest.raises(ValueError, match="non-negative integer"):
+            TokenUsage(value, 0)
+
+
+def test_rate_card_requires_exact_non_negative_decimal_rates():
+    with pytest.raises(ValueError, match="Decimal"):
+        _card(input_per_million=3.0)
+    with pytest.raises(ValueError, match="Decimal"):
+        _card(output_per_million=Decimal("-1"))
+
+
+def test_rate_card_must_match_manifest_provider_and_model():
+    with pytest.raises(ValueError, match="must match"):
+        _record(UsageLedger(), rate_card=_card(model_id="another-model"))
+
+
+def test_fingerprint_is_canonical_but_not_a_determinism_claim():
+    first = _manifest()
+    second = RunManifest(**first.payload())
+    equivalent_number = replace(first, temperature=0)
+
+    assert first.fingerprint() == second.fingerprint()
+    assert first.fingerprint() == equivalent_number.fingerprint()
+    assert len(first.fingerprint()) == 16
+
+
+def test_each_recorded_manifest_change_changes_its_fingerprint():
+    baseline = _manifest()
+    candidates = (
+        replace(baseline, model_id="model-next"),
+        replace(baseline, prompt_version="summary-v4"),
+        replace(baseline, temperature=0.7),
+        replace(baseline, workload_version="support-eval-v3"),
+        replace(baseline, grader_version="summary-rubric-v2"),
+    )
+
+    assert all(item.fingerprint() != baseline.fingerprint() for item in candidates)
+
+
+def test_one_declared_change_forms_a_controlled_comparison_context():
+    baseline = _manifest()
+    candidate = replace(baseline, prompt_version="summary-v4")
+
+    report = compare_manifests(
+        baseline,
+        candidate,
+        intended_changes={"prompt_version"},
+    )
+
+    assert report["decision"] == "controlled_context"
+    assert set(report["changes"]) == {"prompt_version"}
+    assert report["baseline_fingerprint"] != report["candidate_fingerprint"]
+
+
+def test_unexpected_change_makes_the_comparison_context_confounded():
+    baseline = _manifest()
+    candidate = replace(
+        baseline,
+        prompt_version="summary-v4",
+        grader_version="summary-rubric-v2",
+    )
+
+    report = compare_manifests(
+        baseline,
+        candidate,
+        intended_changes={"prompt_version"},
+    )
+
+    assert report["decision"] == "confounded_context"
+    assert report["unexpected_changes"] == ["grader_version"]
+
+
+def test_declared_but_absent_change_is_not_silently_accepted():
+    report = compare_manifests(
+        _manifest(),
+        _manifest(),
+        intended_changes={"prompt_version"},
+    )
+
+    assert report["decision"] == "confounded_context"
+    assert report["missing_intended_changes"] == ["prompt_version"]
+
+
+def test_unknown_intended_change_name_is_rejected():
+    with pytest.raises(ValueError, match="unknown intended"):
+        compare_manifests(
+            _manifest(),
+            _manifest(),
+            intended_changes={"magic_parameter"},
+        )
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-code-telemetry-py"><summary><span class="fname">code/telemetry.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Usage telemetry and controlled-comparison evidence for lesson 10.3.
+
+The ledger joins a safe integration event from lesson 10.1 with provider-reported
+token usage, an explicit rate card, and a versioned run manifest.  Raw prompts,
+responses, and exception messages are deliberately rejected.
 """
+
+from dataclasses import asdict, dataclass
+from decimal import Decimal
 import hashlib
 import json
-from dataclasses import dataclass, asdict, field
+from math import isfinite
 
 
-class Telemetry:
-    """Учёт токенов и стоимости по процессам."""
+ALLOWED_STATUSES = {"ok", "degraded", "failed"}
+EXPECTED_ROUTE_BY_STATUS = {"ok": "ai", "degraded": "fallback", "failed": "none"}
+REQUIRED_EVENT_FIELDS = {
+    "request_id",
+    "feature",
+    "task_class",
+    "status",
+    "route",
+    "trigger",
+    "failure",
+    "error_type",
+}
+FORBIDDEN_CONTENT_FIELDS = {
+    "prompt",
+    "response",
+    "input",
+    "output",
+    "content",
+    "error",
+    "error_message",
+    "exception",
+    "exception_message",
+}
+USAGE_STATUSES = {"reported", "not_billed", "unavailable"}
+
+
+def _non_empty_text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{field} must be a non-empty string")
+    return value.strip()
+
+
+def _finite_number(value, field, *, minimum=0):
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or not isfinite(value)
+        or value &lt; minimum
+    ):
+        raise ValueError(f"{field} must be a finite number &gt;= {minimum}")
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    """Provider-reported billable token counts for one request."""
+
+    input_tokens: int
+    output_tokens: int
+
+    def __post_init__(self):
+        for value, field in (
+            (self.input_tokens, "input_tokens"),
+            (self.output_tokens, "output_tokens"),
+        ):
+            if not isinstance(value, int) or isinstance(value, bool) or value &lt; 0:
+                raise ValueError(f"{field} must be a non-negative integer")
+
+
+@dataclass(frozen=True)
+class RateCard:
+    """Versioned prices used to turn reported usage into an auditable cost."""
+
+    rate_card_id: str
+    provider: str
+    model_id: str
+    currency: str
+    input_per_million: Decimal
+    output_per_million: Decimal
+
+    def __post_init__(self):
+        for value, field in (
+            (self.rate_card_id, "rate_card_id"),
+            (self.provider, "provider"),
+            (self.model_id, "model_id"),
+            (self.currency, "currency"),
+        ):
+            normalized = _non_empty_text(value, field)
+            if field == "currency":
+                normalized = normalized.upper()
+            object.__setattr__(self, field, normalized)
+        for value, field in (
+            (self.input_per_million, "input_per_million"),
+            (self.output_per_million, "output_per_million"),
+        ):
+            if not isinstance(value, Decimal) or not value.is_finite() or value &lt; 0:
+                raise ValueError(f"{field} must be a non-negative finite Decimal")
+
+    def cost(self, usage):
+        if not isinstance(usage, TokenUsage):
+            raise ValueError("usage must be TokenUsage")
+        million = Decimal("1000000")
+        return (
+            Decimal(usage.input_tokens) * self.input_per_million
+            + Decimal(usage.output_tokens) * self.output_per_million
+        ) / million
+
+
+@dataclass(frozen=True)
+class RunManifest:
+    """Named conditions that must be visible before two runs are compared."""
+
+    provider: str
+    model_id: str
+    prompt_version: str
+    temperature: float
+    max_output_tokens: int
+    code_version: str
+    workload_version: str
+    grader_version: str
+    seed: int | None = None
+
+    def __post_init__(self):
+        for value, field in (
+            (self.provider, "provider"),
+            (self.model_id, "model_id"),
+            (self.prompt_version, "prompt_version"),
+            (self.code_version, "code_version"),
+            (self.workload_version, "workload_version"),
+            (self.grader_version, "grader_version"),
+        ):
+            object.__setattr__(self, field, _non_empty_text(value, field))
+        _finite_number(self.temperature, "temperature")
+        object.__setattr__(self, "temperature", float(self.temperature))
+        if (
+            not isinstance(self.max_output_tokens, int)
+            or isinstance(self.max_output_tokens, bool)
+            or self.max_output_tokens &lt;= 0
+        ):
+            raise ValueError("max_output_tokens must be a positive integer")
+        if self.seed is not None and (
+            not isinstance(self.seed, int) or isinstance(self.seed, bool)
+        ):
+            raise ValueError("seed must be an integer or None")
+
+    def payload(self):
+        return asdict(self)
+
+    def fingerprint(self):
+        """Stable ID for the recorded manifest, not a determinism guarantee."""
+        canonical = json.dumps(
+            self.payload(),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+        return hashlib.sha256(canonical).hexdigest()[:16]
+
+
+def compare_manifests(baseline, candidate, *, intended_changes=()):
+    """Check whether all manifest changes are explicit and intentional.
+
+    A ``controlled_context`` means the recorded conditions support a controlled
+    comparison.  It does not prove identical model output or a quality improvement.
+    """
+    if not isinstance(baseline, RunManifest) or not isinstance(candidate, RunManifest):
+        raise ValueError("baseline and candidate must be RunManifest")
+
+    known_fields = set(baseline.payload())
+    intended = set(intended_changes)
+    unknown = intended - known_fields
+    if unknown:
+        raise ValueError(f"unknown intended changes: {sorted(unknown)}")
+
+    changes = {
+        field: {"baseline": baseline.payload()[field], "candidate": candidate.payload()[field]}
+        for field in sorted(known_fields)
+        if baseline.payload()[field] != candidate.payload()[field]
+    }
+    changed_fields = set(changes)
+    unexpected = sorted(changed_fields - intended)
+    missing = sorted(intended - changed_fields)
+    controlled = not unexpected and not missing
+    return {
+        "decision": "controlled_context" if controlled else "confounded_context",
+        "changes": changes,
+        "unexpected_changes": unexpected,
+        "missing_intended_changes": missing,
+        "baseline_fingerprint": baseline.fingerprint(),
+        "candidate_fingerprint": candidate.fingerprint(),
+    }
+
+
+def _validate_safe_event(event):
+    if not isinstance(event, dict):
+        raise ValueError("event must be a dict")
+    missing = REQUIRED_EVENT_FIELDS - event.keys()
+    if missing:
+        raise ValueError(f"event is missing required fields: {sorted(missing)}")
+    forbidden = FORBIDDEN_CONTENT_FIELDS &amp; {str(key).lower() for key in event}
+    if forbidden:
+        raise ValueError(f"raw content fields are forbidden: {sorted(forbidden)}")
+
+    if event["status"] not in ALLOWED_STATUSES:
+        raise ValueError("status must be ok, degraded, or failed")
+    if event["route"] != EXPECTED_ROUTE_BY_STATUS[event["status"]]:
+        raise ValueError("route does not match status")
+    if event["status"] == "ok" and (
+        event["trigger"] is not None or event["failure"] is not None
+    ):
+        raise ValueError("ok events cannot have trigger or failure")
+    if event["status"] == "degraded" and (
+        event["trigger"] is None or event["failure"] is not None
+    ):
+        raise ValueError("degraded events require trigger and no failure")
+    if event["status"] == "failed" and event["failure"] is None:
+        raise ValueError("failed events require failure")
+    for field in ("request_id", "feature", "task_class"):
+        _non_empty_text(event[field], field)
+
+
+class UsageLedger:
+    """Join one safe request with usage, price evidence, and run conditions."""
 
     def __init__(self):
-        self.events = []
+        self.records = []
+        self._request_ids = set()
 
-    def record(self, process, tokens_in, tokens_out, cost):
-        self.events.append({"process": process, "tokens_in": tokens_in,
-                            "tokens_out": tokens_out, "cost": cost})
+    def record(
+        self,
+        event,
+        *,
+        usage_status,
+        usage,
+        manifest,
+        rate_card,
+    ):
+        _validate_safe_event(event)
+        if event["request_id"] in self._request_ids:
+            raise ValueError("request_id must be unique")
+        if usage_status not in USAGE_STATUSES:
+            raise ValueError("usage_status must be reported, not_billed, or unavailable")
+        if not isinstance(manifest, RunManifest):
+            raise ValueError("manifest must be RunManifest")
+        if not isinstance(rate_card, RateCard):
+            raise ValueError("rate_card must be RateCard")
+        if (rate_card.provider, rate_card.model_id) != (
+            manifest.provider,
+            manifest.model_id,
+        ):
+            raise ValueError("rate card provider/model must match the run manifest")
 
-    def by_process(self):
-        out = {}
-        for e in self.events:
-            agg = out.setdefault(e["process"], {"tokens_in": 0, "tokens_out": 0, "cost": 0.0})
-            agg["tokens_in"] += e["tokens_in"]
-            agg["tokens_out"] += e["tokens_out"]
-            agg["cost"] = round(agg["cost"] + e["cost"], 6)
-        return out
+        if usage_status == "reported":
+            if not isinstance(usage, TokenUsage):
+                raise ValueError("reported usage requires TokenUsage")
+            input_tokens = usage.input_tokens
+            output_tokens = usage.output_tokens
+            cost = rate_card.cost(usage)
+        else:
+            if usage is not None:
+                raise ValueError(f"{usage_status} usage must not include token counts")
+            input_tokens = None
+            output_tokens = None
+            cost = Decimal("0") if usage_status == "not_billed" else None
 
-    def total_cost(self):
-        return round(sum(e["cost"] for e in self.events), 6)
+        record = {
+            **{field: event[field] for field in sorted(REQUIRED_EVENT_FIELDS)},
+            "usage_status": usage_status,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cost": cost,
+            "currency": rate_card.currency,
+            "rate_card_id": rate_card.rate_card_id,
+            "manifest_fingerprint": manifest.fingerprint(),
+            "manifest": manifest.payload(),
+        }
+        self.records.append(record)
+        self._request_ids.add(event["request_id"])
+        return record
+
+    @staticmethod
+    def _summary(records):
+        cost_by_currency = {}
+        for record in records:
+            if record["cost"] is not None:
+                currency = record["currency"]
+                cost_by_currency[currency] = (
+                    cost_by_currency.get(currency, Decimal("0")) + record["cost"]
+                )
+        return {
+            "requests": len(records),
+            "reported_usage_requests": sum(
+                record["usage_status"] == "reported" for record in records
+            ),
+            "not_billed_requests": sum(
+                record["usage_status"] == "not_billed" for record in records
+            ),
+            "unavailable_usage_requests": sum(
+                record["usage_status"] == "unavailable" for record in records
+            ),
+            "input_tokens": sum(
+                record["input_tokens"] or 0 for record in records
+            ),
+            "output_tokens": sum(
+                record["output_tokens"] or 0 for record in records
+            ),
+            "cost_by_currency": cost_by_currency,
+        }
+
+    def summary(self, *, feature=None):
+        if feature is not None:
+            _non_empty_text(feature, "feature")
+        records = [
+            record
+            for record in self.records
+            if feature is None or record["feature"] == feature
+        ]
+        return self._summary(records)
+
+    def by_feature(self):
+        features = sorted({record["feature"] for record in self.records})
+        return {feature: self.summary(feature=feature) for feature in features}
 
 
-@dataclass
-class RunConfig:
-    """Конфиг прогона для воспроизводимости."""
-    model: str
-    temperature: float = 0.0
-    prompt_version: str = "v1"
-    seed: int = 0
-
-    def fingerprint(self):
-        """Стабильный отпечаток конфига: одинаковый конфиг → одинаковый хэш."""
-        blob = json.dumps(asdict(self), sort_keys=True).encode("utf-8")
-        return hashlib.sha256(blob).hexdigest()[:12]
+def _event(request_id, *, status="ok", trigger=None, failure=None):
+    route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
+    if status == "failed" and failure is None:
+        failure = "unexpected_ai_error"
+    return {
+        "request_id": request_id,
+        "feature": "ticket_summary",
+        "task_class": "support_ticket",
+        "status": status,
+        "route": route,
+        "trigger": trigger,
+        "failure": failure,
+        "error_type": "TimeoutError" if trigger == "recoverable_ai_error" else None,
+    }
 
 
 if __name__ == "__main__":
-    tel = Telemetry()
-    tel.record("summarize", 1000, 200, 0.005)
-    tel.record("summarize", 800, 150, 0.004)
-    tel.record("classify", 300, 10, 0.0003)
-    print("по процессам:", tel.by_process())
-    print("итого $:", tel.total_cost())
+    manifest = RunManifest(
+        provider="example-provider",
+        model_id="model-stable",
+        prompt_version="summary-v3",
+        temperature=0.0,
+        max_output_tokens=300,
+        code_version="release-42",
+        workload_version="support-eval-v2",
+        grader_version="summary-rubric-v1",
+    )
+    card = RateCard(
+        rate_card_id="example-usd-2026-08",
+        provider="example-provider",
+        model_id="model-stable",
+        currency="USD",
+        input_per_million=Decimal("3"),
+        output_per_million=Decimal("15"),
+    )
 
-    a = RunConfig("sonnet-4.6", temperature=0.0, prompt_version="v1")
-    b = RunConfig("sonnet-4.6", temperature=0.7, prompt_version="v1")
-    print("fp(a):", a.fingerprint(), "| fp(a2):", RunConfig("sonnet-4.6").fingerprint())
-    print("fp(b) отличается:", a.fingerprint() != b.fingerprint())
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-outputs-embedded-assistant-py" open><summary><span class="fname">outputs/embedded_assistant.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""embedded_assistant.py — артефакт урока 10.3: ИИ, встроенный в рабочий процесс.
+    ledger = UsageLedger()
+    ledger.record(
+        _event("req-001"),
+        usage_status="reported",
+        usage=TokenUsage(1200, 180),
+        manifest=manifest,
+        rate_card=card,
+    )
+    ledger.record(
+        _event("req-002", status="degraded", trigger="recoverable_ai_error"),
+        usage_status="unavailable",
+        usage=None,
+        manifest=manifest,
+        rate_card=card,
+    )
+    print("records:", ledger.records)
+    print("summary:", ledger.summary(feature="ticket_summary"))
 
-Самодостаточно, без зависимостей. Объединяет Фазу 10: фича-флаг + fallback (10.1),
-health-monitoring rollout (10.2), телеметрия токенов/стоимости и fingerprint конфига (10.3).
-В проде `_call_model` заменяется реальным вызовом API.
+    candidate = RunManifest(
+        **{**manifest.payload(), "prompt_version": "summary-v4"}
+    )
+    print(
+        "comparison:",
+        compare_manifests(
+            manifest,
+            candidate,
+            intended_changes={"prompt_version"},
+        ),
+    )
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-03-telemetry-and-reproducibility-outputs-telemetry-plan-md" open><summary><span class="fname">outputs/telemetry-plan.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: telemetry plan одной production-feature
 
-Запуск:  python embedded_assistant.py
-"""
-import hashlib
-import json
-from dataclasses import dataclass, asdict
+План связывает safe event урока 10.1 с provider usage, точным rate card и run manifest.
+Заполняйте его для **одной feature и одного task class**. Это не новый dashboard и не
+копия integration plan: здесь фиксируются источники денежного evidence, политика
+неизвестного usage и условия контролируемого сравнения.
 
-PRICES = {"sonnet-4.6": (3.0, 15.0), "haiku-4.5": (1.0, 5.0)}      # $/1M (вход, выход)
+Код учебного ledger: [`code/telemetry.py`](../code/telemetry.py).
 
+## 1. Scope и владельцы
 
-@dataclass
-class RunConfig:
-    model: str = "sonnet-4.6"
-    temperature: float = 0.0
-    prompt_version: str = "v1"
+| Поле | Решение |
+|---|---|
+| Feature | `&lt;точное имя feature из 10.1&gt;` |
+| Task class | `&lt;тип задачи&gt;` |
+| Production owner | `&lt;роль или команда&gt;` |
+| Billing / FinOps owner | `&lt;роль или команда&gt;` |
+| Источник safe event | `&lt;event sink integration boundary 10.1&gt;` |
+| Хранилище usage records | `&lt;одобренная система и dataset&gt;` |
+| Период сверки | `&lt;например, сутки и календарный месяц&gt;` |
 
-    def fingerprint(self):
-        blob = json.dumps(asdict(self), sort_keys=True).encode()
-        return hashlib.sha256(blob).hexdigest()[:12]
+**Какой operational decision поддерживает telemetry:** `&lt;что будет изменено при
+перерасходе, missing usage или несопоставимом результате&gt;`.
 
+## 2. Сквозная единица наблюдения
 
-class EmbeddedAssistant:
-    """ИИ-шаг процесса: флаг + fallback + лог + телеметрия."""
+**Один request — это:** `&lt;то же завершённое действие, что определено в 10.1–10.2&gt;`.
 
-    def __init__(self, config: RunConfig, enabled=True):
-        self.config = config
-        self.enabled = enabled
-        self.log = []           # вызовы (мониторинг)
-        self.telemetry = []     # токены/стоимость (FinOps)
+**Join key:** `request_id` создаётся `&lt;точка создания&gt;` до вызова модели и передаётся
+без восстановления задним числом в safe event, provider adapter, usage ledger и будущий
+trace 10.4.
 
-    def _cost(self, n_in, n_out):
-        p_in, p_out = PRICES[self.config.model]
-        return round((n_in * p_in + n_out * p_out) / 1e6, 6)
+| Источник | Обязательные поля | Проверка происхождения |
+|---|---|---|
+| Safe event 10.1 | `request_id`, feature, task class, status, route, trigger, failure, error type | `&lt;валидатор / тест&gt;` |
+| Provider usage | `&lt;точные provider fields&gt;` | `&lt;response object / billing API&gt;` |
+| Pricing registry | rate-card ID, model ID, currency, rates | `&lt;авторитетный источник и дата&gt;` |
+| Release/eval pipeline | run manifest и intended changes | `&lt;manifest / CI artifact&gt;` |
 
-    def _call_model(self, text):
-        if "ошибк" in text.lower():
-            raise RuntimeError("модель недоступна")
-        n_in, n_out = len(text.split()) * 2, 30
-        return f"саммари: {text[:30]}...", n_in, n_out
+Raw prompt, response, пользовательский input, текст exception и secrets в usage record
+не записываются. Если контент нужен отдельному диагностическому контуру, укажите его
+цель, access policy, redaction и retention вне этого плана.
 
-    def _fallback(self, text):
-        return "первые слова: " + " ".join(text.split()[:3])
+## 3. Provider usage adapter
 
-    def run(self, text, process="summarize"):
-        if not self.enabled:
-            return self._fallback(text)
-        try:
-            answer, n_in, n_out = self._call_model(text)
-            cost = self._cost(n_in, n_out)
-            self.log.append({"process": process, "status": "ok", "config": self.config.fingerprint()})
-            self.telemetry.append({"process": process, "tokens_in": n_in,
-                                   "tokens_out": n_out, "cost": cost})
-            return answer
-        except Exception as e:                                  # noqa: BLE001
-            self.log.append({"process": process, "status": "error", "error": str(e)})
-            return self._fallback(text)
+| Billing dimension провайдера | Нормализованное поле | Единица | Обязательность |
+|---|---|---|---|
+| `&lt;input field&gt;` | `input_tokens` | tokens | `&lt;когда reported&gt;` |
+| `&lt;output field&gt;` | `output_tokens` | tokens | `&lt;когда reported&gt;` |
+| `&lt;cache read/write, если тарифицируется&gt;` | `&lt;отдельное поле&gt;` | `&lt;unit&gt;` | `&lt;policy&gt;` |
+| `&lt;audio/reasoning/tool, если тарифицируется&gt;` | `&lt;отдельное поле&gt;` | `&lt;unit&gt;` | `&lt;policy&gt;` |
 
-    def total_cost(self):
-        return round(sum(t["cost"] for t in self.telemetry), 6)
+Не сворачивайте разные ставки в приблизительный total tokens. Если dimension неприменим,
+зафиксируйте это; если применим, но ещё не поддержан ledger, request нельзя объявлять
+полностью учтённым.
 
+### Политика `usage_status`
 
-if __name__ == "__main__":
-    asst = EmbeddedAssistant(RunConfig(model="sonnet-4.6", prompt_version="v3"))
-    print(asst.run("длинный отчёт для краткого пересказа команды"))
-    print(asst.run("текст с ошибкой"))            # упал → fallback, залогировано
-    print("config fp:", asst.config.fingerprint())
-    print("total cost:", asst.total_cost())
-    print("log:", asst.log)
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| Статус | Точное условие | `cost` | Действие |
+|---|---|---:|---|
+| `reported` | `&lt;какое evidence подтверждает полноту usage&gt;` | вычисляется | `&lt;обычный ingest&gt;` |
+| `not_billed` | `&lt;как доказано отсутствие billable call&gt;` | `0` | `&lt;обычный ingest&gt;` |
+| `unavailable` | `&lt;timeout / adapter gap / missing billing link&gt;` | `None` | `&lt;owner, очередь сверки, срок&gt;` |
+
+**Почему `unavailable` не заменяется нулём:** `&lt;объяснение риска для своего процесса&gt;`.
+
+## 4. Rate card и денежный контракт
+
+| Поле | Значение |
+|---|---|
+| Rate-card ID | `&lt;стабильный ID версии&gt;` |
+| Provider / exact model ID | `&lt;...&gt;` |
+| Валюта | `&lt;ISO currency&gt;` |
+| Единица ставок | `&lt;за 1M tokens / другую единицу&gt;` |
+| Input rate | `&lt;Decimal&gt;` |
+| Output rate | `&lt;Decimal&gt;` |
+| Дополнительные rates | `&lt;cache/audio/reasoning/batch или N/A&gt;` |
+| Effective from / source | `&lt;дата и авторитетная ссылка/registry&gt;` |
+| Правило смены версии | `&lt;кто и когда создаёт новый rate-card ID&gt;` |
+
+Вычисления хранятся без округления. Правило отображения суммы и правило конвертации
+валют, если оно вообще допустимо, задаются отдельно от request-level ledger.
+
+### Проверочная арифметика
+
+- Sample request: `&lt;request_id&gt;`.
+- Raw usage: `&lt;...&gt;`.
+- Расчёт по компонентам: `&lt;формула&gt;`.
+- Ledger cost: `&lt;...&gt;`.
+- Результат независимого пересчёта: `&lt;match / mismatch&gt;`.
+
+## 5. Run manifest
+
+| Поле | Значение и источник версии |
+|---|---|
+| `provider` | `&lt;...&gt;` |
+| `model_id` | `&lt;точный ID, не маркетинговое семейство&gt;` |
+| `prompt_version` | `&lt;immutable version/hash разрешённого артефакта&gt;` |
+| `temperature` | `&lt;...&gt;` |
+| `max_output_tokens` | `&lt;...&gt;` |
+| `seed` | `&lt;integer / None; не обещание детерминизма&gt;` |
+| `code_version` | `&lt;release / commit / image digest&gt;` |
+| `workload_version` | `&lt;eval set или контракт production cohort&gt;` |
+| `grader_version` | `&lt;rubric/code version&gt;` |
+
+**Где хранится полный разрешённый manifest:** `&lt;путь / artifact store&gt;`.
+
+**Как fingerprint связан с manifest:** `&lt;алгоритм, длина и lookup procedure&gt;`.
+
+Fingerprint не заменяет manifest, не шифрует его и не доказывает одинаковый output.
+
+## 6. Схема request-level record
+
+```text
+request_id, feature, task_class,
+status, route, trigger, failure, error_type,
+usage_status, input_tokens, output_tokens,
+cost, currency, rate_card_id,
+manifest_fingerprint, manifest
+```
+
+Если реальный provider требует дополнительные billing dimensions, перечислите их здесь
+явно и добавьте reconciliation tests до production ingest.
+
+## 7. Aggregation и reconciliation
+
+Минимальный summary для feature показывает рядом:
+
+- total requests;
+- reported / not-billed / unavailable request counts и rates;
+- input/output usage по поддержанным dimensions;
+- cost отдельно по валютам и rate-card versions;
+- breakdown по task class, status и manifest fingerprint;
+- долю records, которые удалось связать с billing source.
+
+| Проверка | Scope | Допуск | Owner | Действие при расхождении |
+|---|---|---:|---|---|
+| Ledger request count vs boundary events | `&lt;период/feature&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Ledger usage vs provider billing | `&lt;период/model&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Unknown usage rate | `&lt;период/route&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Rate-card/model mismatch | каждый record | `0` | `&lt;...&gt;` | reject/quarantine |
+| Duplicate `request_id` | каждый record | `0` | `&lt;...&gt;` | reject/investigate |
+
+Не называйте видимую сумму полным actual cost, пока unknown usage превышает принятый
+порог или не выполнена сверка с provider billing.
+
+## 8. Два comparison trace
+
+### A. Controlled context
+
+- Baseline manifest fingerprint: `&lt;...&gt;`.
+- Candidate manifest fingerprint: `&lt;...&gt;`.
+- Intended changes: `&lt;ровно одно или явно названный набор&gt;`.
+- Actual manifest diff: `&lt;...&gt;`.
+- `unexpected_changes`: `[]`.
+- `missing_intended_changes`: `[]`.
+- Workload pairing / outcomes / grader report: `&lt;ссылка на eval evidence 2.5/7.5&gt;`.
+- Допустимый вывод: `&lt;что именно можно утверждать&gt;`.
+
+### B. Confounded context
+
+- Baseline / candidate fingerprints: `&lt;...&gt;`.
+- Intended changes: `&lt;...&gt;`.
+- Неожиданное или отсутствующее изменение: `&lt;...&gt;`.
+- Почему причинный вывод пока недопустим: `&lt;...&gt;`.
+- Какой повторный прогон исправит сравнение: `&lt;...&gt;`.
+
+`controlled_context` подтверждает только условия. Улучшение выпускается по метрикам,
+protected slices и release gate, а не по fingerprint.
+
+## 9. Handoff
+
+| Потребитель | Что получает | Что остаётся его ответственностью |
+|---|---|---|
+| Health-monitor 10.2 | тот же safe event и `request_id` | окно, rates, latency и rollout decision |
+| FinOps-review 9.4 | request attribution, usage, cost, currency, rate-card ID | actual vs plan, cost per outcome и budget action |
+| Tracing 10.4 | `request_id`, manifest fingerprint и trace correlation | spans, parent/child и локализация узкого места |
+
+## 10. Приёмочный прогон
+
+| Сценарий | Ожидаемый результат | Evidence | Итог |
+|---|---|---|---|
+| Reported usage | точный Decimal cost и полный join | `&lt;test/record&gt;` | `&lt;pass/fail&gt;` |
+| Feature disabled before call | `not_billed`, `cost=0` | `&lt;test/record&gt;` | `&lt;pass/fail&gt;` |
+| Timeout without usage | `unavailable`, `cost=None` | `&lt;test/record&gt;` | `&lt;pass/fail&gt;` |
+| Duplicate request | rejected before aggregation | `&lt;test&gt;` | `&lt;pass/fail&gt;` |
+| Raw content field | rejected before storage | `&lt;test&gt;` | `&lt;pass/fail&gt;` |
+| Wrong model rate card | rejected | `&lt;test&gt;` | `&lt;pass/fail&gt;` |
+| One intended manifest change | `controlled_context` | `&lt;report&gt;` | `&lt;pass/fail&gt;` |
+| Hidden grader/workload change | `confounded_context` | `&lt;report&gt;` | `&lt;pass/fail&gt;` |
+| Period reconciliation | within declared tolerance | `&lt;report&gt;` | `&lt;pass/fail&gt;` |
+
+## Критерии готовности
+
+- [ ] Scope совпадает с одной feature/task class из 10.1–10.2.
+- [ ] `request_id` проходит через event, usage и будущий trace без ретроспективной догадки.
+- [ ] Provider fields сопоставлены всем реально тарифицируемым dimensions.
+- [ ] `reported`, `not_billed` и `unavailable` имеют разные доказательства и действия.
+- [ ] Rate card версионирован, использует точный model ID, currency и Decimal rates.
+- [ ] Полный разрешённый manifest хранится вместе с fingerprint или доступен по нему.
+- [ ] Raw content, exception messages и secrets исключены из usage record.
+- [ ] Summary показывает missingness и не складывает валюты молча.
+- [ ] Ledger сверяется с safe events и provider billing за один scope/period.
+- [ ] Controlled и confounded comparisons воспроизведены на реальных manifest diffs.
+- [ ] Каждый разрыв имеет owner, срок и конкретное действие.
+
+План готов к передаче, когда инженер может воспроизвести расчёт, аналитик — объяснить
+границы actual cost, а владелец эксперимента — доказать, какие условия изменились, не
+читая исходный prompt и не доверяя одному короткому hash.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 18 behavioral checks зелёные; ledger связывает safe event, три состояния usage, точный rate card и полный manifest; comparison report отличает заявленное изменение от confounded context; telemetry plan содержит источники, сверки, owners и действия. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/deploy-and-monitoring/"><small>← 10.2</small>Мониторинг rollout: события, сигналы и rollback</a><a href="../../lessons/observability-tracing/" style="text-align:right"><small>10.4 →</small>Observability и трейсинг агентов</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=9844b1152d58"></script>
-  <script src="../../progress.js?v=9844b1152d58"></script>
-  <script src="../../header.js?v=9844b1152d58"></script>
-  <script src="../../app.js?v=9844b1152d58"></script>
+  <script src="../../data.js?v=7b6b50d3a3d8"></script>
+  <script src="../../progress.js?v=7b6b50d3a3d8"></script>
+  <script src="../../header.js?v=7b6b50d3a3d8"></script>
+  <script src="../../app.js?v=7b6b50d3a3d8"></script>
 </body>
 </html>

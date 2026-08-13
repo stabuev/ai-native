@@ -30,4 +30,4 @@ with tr.span("agent_run"):
 
 ## Когда применять
 
-Когда агент выдал странный результат или тормозит — трейс покажет, на каком шаге. В проде переноси на OpenTelemetry GenAI + Phoenix/LangSmith/Langfuse (те же spans, дашборды и evals). Связь: мониторинг (10.2), телеметрия (10.3), evals (7.5).
+Когда агент выдал странный результат или тормозит — трейс покажет, на каком шаге. В проде переноси на OpenTelemetry GenAI + Phoenix/LangSmith/Langfuse (те же spans, дашборды и evals). Связь: rollout-monitoring (10.2), usage ledger и run manifest (10.3), evals (7.5).
