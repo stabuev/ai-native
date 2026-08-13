@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>10.2 Деплой и мониторинг — AI Native</title>
-  <meta name="description" content="Задеплоил — значит измеряешь: без логов prompt/response и метрик здоровья прод вслепую.">
+  <title>10.2 Мониторинг rollout: события, сигналы и rollback — AI Native</title>
+  <meta name="description" content="Событие говорит, что случилось; мониторинг решает, можно ли продолжать rollout.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/deploy-and-monitoring/">
   <meta property="og:type" content="article">
-  <meta property="og:title" content="10.2 Деплой и мониторинг — AI Native">
-  <meta property="og:description" content="Задеплоил — значит измеряешь: без логов prompt/response и метрик здоровья прод вслепую.">
+  <meta property="og:title" content="10.2 Мониторинг rollout: события, сигналы и rollback — AI Native">
+  <meta property="og:description" content="Событие говорит, что случилось; мониторинг решает, можно ли продолжать rollout.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/deploy-and-monitoring/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=30adab49ce7f">
+  <link rel="stylesheet" href="../../style.css?v=9844b1152d58">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,134 +31,611 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.2 · Деплой и мониторинг</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.</p><p><strong>Requires (только для USE IT):</strong> прод-окружение / observability-бэкенд. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В 10.1 мы встроили ИИ безопасно. Теперь — увидеть, как он живёт в проде.</strong> Выложить мало: без логов и метрик «у пользователя не работает» превращается в гадание. А ИИ ещё и недетерминирован, так что наблюдаемость тут критична вдвойне.</p><blockquote><strong>MOTTO.</strong> Задеплоил — значит измеряешь: без логов prompt/response и метрик здоровья прод вслепую.</blockquote><h2>PROBLEM</h2><p>Процесс выложен, вроде работает. Но: не растёт ли доля ошибок после вчерашнего релиза? Не деградировала ли латентность? Что именно сломалось у того клиента, который жалуется? Без структурного лога каждого вызова и метрик здоровья ответов нет — есть догадки.</p><p>И есть ловушка: <strong>среднее лжёт</strong>. Средняя латентность может выглядеть отлично, пока каждый двадцатый запрос висит 5 секунд — и именно эти пользователи уходят. Нужны метрики, которые ловят <strong>хвост</strong> (перцентили), а не сглаживают его. Соберём логгер вызовов и метрики мониторинга.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Мониторинг — это <strong>приборная панель самолёта</strong>, а не «вроде летим». Пилот не смотрит на «среднюю высоту за полёт» — он видит текущие показатели и <strong>тревожные пики</strong>: давление, температуру, отказ датчика. Так и прод: на панели — доля ошибок, латентность по перцентилям, последние сбои. Среднее скрывает аварию (один отказавший двигатель на фоне трёх рабочих усредняется), перцентиль — показывает.</p><p>Каждый вызов модели — это запись в бортовой журнал; метрики поверх журнала — приборы; пороги на приборах — алерты.</p><h3>Как это работает</h3><pre><code>каждый вызов → лог {model, latency, status, error}
-                     │
-   метрики:  error_rate · p50/p95 latency · recent_errors
-                     │
-              алерты при превышении порогов</code></pre><ul><li><code>log(model, latency_ms, ok, error)</code> — структурная запись вызова (не «строка в файл», а поля для агрегации).</li><li><code>error_rate()</code> — доля неуспешных вызовов (здоровье №1).</li><li><code>latency_percentile(p)</code> — латентность на перцентиле <code>p</code>: p95 = «95% запросов быстрее этого», то есть граница худших 5%.</li><li><code>recent_errors(n)</code> — последние сбои для разбора.</li></ul><p>Почему <strong>p95, а не среднее</strong>: среднее сглаживает редкие, но болезненные зависания, а p95/p99 их показывают — именно по хвосту латентности уходят пользователи. Логируют то, что позволит и отладить, и оценить здоровье: модель, латентность, статус, ошибку (а контент — только с согласия и с редактированием PII).</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Залогируем 5 вызовов (латентность в мс, последний — таймаут) и снимем метрики:</p><pre><code>вызовы: 120✓  300✓  90✓  1500✗(timeout)  200✓
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.2 · Мониторинг rollout: события, сигналы и rollback</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.</p><p><strong>Requires:</strong> обязательная практика работает офлайн, без ключей и сети. Для переноса в рабочий процесс понадобится существующая система хранения и просмотра логов или метрик (observability-бэкенд); конкретный продукт не является частью результата урока.</p><p>В 10.1 ты поместил один AI-шаг за безопасной границей: одинаково проверил AI и fallback, разделил <code>ok</code>, <code>degraded</code> и <code>failed</code>, добавил <code>request_id</code> и задал rollout/rollback gates. Теперь эти события должны стать <strong>решением</strong>. Недостаточно сложить записи в файл или нарисовать график: нужно определить, какой свежий срез трафика оценивается, какие числа означают здоровье и когда пилот продолжать, остановить для сбора данных или откатить.</p><p><strong>Результат урока:</strong> ты сможешь принять безопасные события 10.1, дополнить их временем и латентностью, построить показатели здоровья по окну и сегменту и получить объяснимое решение <code>continue</code>, <code>hold</code> или <code>rollback</code>. Переносимый результат — мониторинг-план с владельцем, доказательствами и действием для каждого порога.</p><blockquote><strong>MOTTO.</strong> Событие говорит, что случилось; мониторинг решает, можно ли продолжать rollout.</blockquote><h2>Новая проблема: события есть, решения ещё нет</h2><p>Представь пилот AI-суммаризации обращений. За последний час команда видит тысячу строк в логе. Среди них есть успешные AI-ответы, допустимые fallback и несколько полных отказов. Возникают четыре вопроса:</p><ol><li>Ошибки относятся к сегодняшнему релизу или растворены в истории за месяц?</li><li>Ломается весь процесс или только одна feature/группа пилота?</li><li>Пользователь получил fallback или вообще не получил допустимый результат?</li><li>Какое действие следует из числа на графике и кто его выполняет?</li></ol><p>Плоский лог на них не отвечает. Один глобальный <code>error_rate</code> тоже не отвечает: он может смешать старый и новый релизы, разные features и два принципиально разных исхода — безопасную деградацию и полный отказ.</p><h2>Центральная модель: событие → окно → сигнал → решение</h2><p>Мониторинг этого урока состоит из пяти последовательных элементов.</p><pre><code>safe event 10.1
+    + observed_at, latency_ms
+            │
+            ▼
+окно и сегмент: последние 5 минут, feature=ticket_summary
+            │
+            ▼
+сигналы: ok/degraded/failed rates, served p95, причины
+            │
+            ▼
+policy: минимальная выборка + допустимые границы
+            │
+            ▼
+continue | hold | rollback  + evidence</code></pre><h3>1. Событие — один проверяемый факт о завершённом запросе</h3><p>Единица наблюдения здесь — <strong>одна попытка выполнить AI-шаг для одного request</strong>. Смысл основных полей уже задан в 10.1:</p><table><thead><tr><th>Поле</th><th>На какой вопрос отвечает</th></tr></thead><tbody><tr><td><code>request_id</code></td><td>какой конкретный запрос нужно найти при разборе</td></tr><tr><td><code>feature</code>, <code>task_class</code></td><td>к какому процессу и сегменту относится событие</td></tr><tr><td><code>status</code></td><td>получил ли процесс обычный, деградировавший или недопустимый исход</td></tr><tr><td><code>route</code></td><td>результат пришёл от AI, fallback или не был получен</td></tr><tr><td><code>trigger</code></td><td>почему включился fallback</td></tr><tr><td><code>failure</code></td><td>на каком участке boundary произошёл полный отказ</td></tr><tr><td><code>error_type</code></td><td>какой безопасный класс ошибки наблюдался без текста исключения</td></tr></tbody></table><p>Слой мониторинга добавляет два операционных поля:</p><ul><li><code>observed_at</code> — когда событие принято мониторингом;</li><li><code>latency_ms</code> — сколько занял весь контролируемый AI-шаг, включая проверку и fallback.</li></ul><p>Приложение, а не модель, создаёт эти поля. Иначе модель могла бы придумать <code>request_id</code>, скрыть долгую задержку или назвать собственный ответ успешным.</p><h3>2. Три статуса нельзя сворачивать в один boolean</h3><table><thead><tr><th>Статус</th><th>Что произошло</th><th>Что увидел следующий шаг</th><th>Как учитывать</th></tr></thead><tbody><tr><td><code>ok</code></td><td>AI вернул валидный результат</td><td>обычный результат</td><td>нормальный трафик</td></tr><tr><td><code>degraded</code></td><td>AI-маршрут не использован или не прошёл, но fallback валиден</td><td>допустимый результат с потерей возможностей</td><td>отдельная доля деградаций</td></tr><tr><td><code>failed</code></td><td>ни AI, ни разрешённый fallback не дали допустимый результат</td><td>процесс остановлен или передан человеку</td><td>отдельная доля отказов</td></tr></tbody></table><p>Если заменить это на <code>ok=True/False</code>, безопасный fallback либо ошибочно станет успехом, либо смешается с полным отказом. В первом случае команда не заметит, что AI почти не работает; во втором — откатит полезный пилот из-за штатной деградации.</p><h3>3. Окно отвечает «за какой свежий период», сегмент — «для кого»</h3><p><strong>Окно</strong> — недавний интервал, например последние 5 минут. Оно не даёт свежей поломке раствориться в месяцах здорового трафика. В учебной реализации граница окна определена точно: событие входит, если</p><pre><code>now - window_seconds &lt; observed_at &lt;= now</code></pre><p><strong>Сегмент</strong> — ограниченная часть трафика, которую можно сравнить и отдельно остановить: feature, команда, тип задачи или pilot cohort — группа участников пилота. В Build It мы фильтруем по <code>feature</code>. Другие разрезы добавляй только тогда, когда по ним действительно принимается решение.</p><h3>4. Сигнал — число с явным смыслом и знаменателем</h3><p>Операционный показатель часто называют <strong>SLI</strong> — service level indicator. Обычным языком это число, которое описывает наблюдаемое поведение сервиса. <strong>SLO</strong> — service level objective — заранее согласованная целевая граница такого поведения. В уроке нужны четыре SLI:</p><pre><code>ok_rate       = ok requests / all requests in the window
+degraded_rate = degraded requests / all requests in the window
+failed_rate   = failed requests / all requests in the window
+served p95    = p95 latency только у ok + degraded requests</code></pre><p>Почему latency считается отдельно для <strong>обслуженных</strong> запросов? Быстрый отказ за 5 мс не делает пользовательский опыт быстрым. Если смешать его с валидными ответами, серия мгновенных ошибок способна искусственно улучшить общую latency. Отказы видны через <code>failed_rate</code>, а скорость полученных результатов — через <code>served_p95_latency_ms</code>.</p><p>Среднее и p95 отвечают на разные вопросы. Среднее показывает общий уровень, а p95 — границу, быстрее которой завершились 95% обслуженных запросов. p95 не «истиннее» среднего и не заменяет его во всех задачах; он нужен здесь, чтобы хвост медленных запросов не растворился в среднем.</p><p>Для точного <strong>nearest-rank</strong> перцентиля:</p><pre><code>rank = ceil(p / 100 × n)
+percentile = элемент с номером rank в отсортированном списке</code></pre><p>Например, для <code>[1, 2, 3, 4, 5]</code> p50 имеет ранг <code>ceil(0.5 × 5) = 3</code>, значит p50 равен <code>3</code>. Использовать обычный <code>round</code> нельзя: Python округлит <code>2.5</code> до <code>2</code>, и медиана сместится. На маленькой выборке высокий перцентиль часто становится просто максимумом, поэтому одно число p95 без размера выборки нельзя считать надёжным rollout-evidence.</p><h3>5. Policy превращает сигнал в заранее согласованное действие</h3><p>Порог сам по себе ещё не мониторинг. Нужны:</p><ul><li><strong>минимальная выборка</strong> — сколько запросов достаточно для решения;</li><li><strong>границы</strong> degraded rate, failed rate и served p95;</li><li><strong>окно и сегмент</strong>, для которых действуют границы;</li><li><strong>владелец</strong>, который получает сигнал;</li><li><strong>действие</strong>, которое он может выполнить;</li><li><strong>evidence</strong>, объясняющее происхождение порога: baseline — здоровый исходный уровень, пользовательское ожидание, SLO процесса или результат предыдущего пилота.</li></ul><p>Универсального «правильного p95 = 3000 ms» не существует. Для интерактивной подсказки и ночной пакетной обработки допустимая задержка разная. Поэтому код получает <code>MonitoringPolicy</code> извне, а мониторинг-план требует записать источник каждого порога.</p><p>В учебной policy три решения:</p><table><thead><tr><th>Решение</th><th>Условие</th><th>Что делать</th></tr></thead><tbody><tr><td><code>continue</code></td><td>выборки достаточно, границы не нарушены</td><td>продолжить текущий rollout</td></tr><tr><td><code>hold</code></td><td>запросов пока меньше <code>min_requests</code></td><td>не расширять rollout и продолжить наблюдение</td></tr><tr><td><code>rollback</code></td><td>хотя бы одна граница нарушена</td><td>выполнить заранее записанное rollback action</td></tr></tbody></table><p><code>hold</code> — не ошибка и не разрешение продолжать раскатку. Это честное «данных пока недостаточно». <code>rollback</code> возвращает список причин, чтобы решение можно было проверить.</p><h2>Разбор двух окон</h2><p>Сначала попробуй предсказать решение самостоятельно.</p><p>Policy пилота:</p><table><thead><tr><th>Поле</th><th>Значение</th></tr></thead><tbody><tr><td>окно</td><td>5 минут</td></tr><tr><td><code>min_requests</code></td><td>50</td></tr><tr><td><code>max_degraded_rate</code></td><td>8%</td></tr><tr><td><code>max_failed_rate</code></td><td>2%</td></tr><tr><td><code>max_served_p95_latency_ms</code></td><td>1500</td></tr></tbody></table><h3>Окно A: всё зелёное, но запросов мало</h3><p>В окне 12 запросов, все <code>ok</code>, served p95 = 600 ms. Ни один quality threshold не нарушен. Можно ли расширять пилот?</p><p>Нет. <code>12 &lt; 50</code>, поэтому решение — <code>hold</code> с причиной <code>insufficient_sample</code>. Иначе один удачный короткий период будет ошибочно принят за доказательство надёжности.</p><h3>Окно B: выборки достаточно, один сигнал нарушен</h3><p>В окне 100 запросов:</p><pre><code>94 ok + 4 degraded + 2 failed
+degraded_rate = 4 / 100 = 4%
+failed_rate   = 2 / 100 = 2%
+served p95    = 1800 ms</code></pre><p>Policy использует строгое превышение <code>&gt;</code>: 4% не превышают 8%, а 2% равны допустимой границе и тоже не превышают её. Но <code>1800 &gt; 1500</code>, поэтому итог — <code>rollback</code> с причиной <code>served_p95_latency_ms</code>. В реальном плане рядом должна стоять команда или процедура, которая выключает feature для этого сегмента.</p><p>Этот пример показывает важную границу: мониторинг не доказывает причину поломки. Он обнаруживает нарушение и сохраняет <code>request_id</code>, <code>trigger</code> и <code>failure</code> для диагностики. Стоимость и конфигурацию прогона добавит 10.3; внутренний путь одного агентного request по spans разберёт 10.4.</p><h2>BUILD IT: монитор окна и rollout-policy</h2><p>Код здесь нужен: вычисление окна, перцентиля и решения входит в результат урока, а поведенческие тесты способны поймать ошибки, которые не видны по красивому конфигу.</p><p>Работай в личной папке <code>course-work/10.2/</code>; репозиторий курса клонировать не нужно. Скопируй со страницы урока <code>monitoring.py</code> и <code>test_monitoring.py</code> либо реализуй контракт самостоятельно.</p><h3>Контракт реализации</h3><ol><li><code>nearest_rank(values, percentile)</code> возвращает <code>None</code> для пустого списка, принимает <code>0 &lt; percentile &lt;= 100</code> и использует <code>ceil</code>, а не <code>round</code>.</li><li><code>MonitoringPolicy(...)</code> хранит минимальную выборку и три допустимые границы, отклоняя отрицательные и невозможные значения.</li><li><code>HealthMonitor.record(event, observed_at=..., latency_ms=...)</code> принимает безопасную схему 10.1, проверяет согласованность status/route, отклоняет raw content и проверяет операционные значения.</li><li><code>snapshot(now=..., window_seconds=..., feature=...)</code> выбирает нужное окно и feature, считает три доли, served p95, причины и последние проблемные <code>request_id</code>; для пустого окна осмысленно возвращает нули и <code>None</code>.</li><li><code>evaluate(policy, ...)</code> возвращает <code>hold</code> при недостаточной выборке, <code>rollback</code> со списком нарушенных сигналов при превышении и <code>continue</code> для здорового окна; тот же snapshot прикладывается как evidence.</li></ol><p>Перед запуском предскажи результат демо: среди 20 запросов один <code>degraded</code>, один <code>failed</code>, а policy допускает не более 2% отказов. Затем проверь себя:</p><pre><code>python -m pytest course-work/10.2/test_monitoring.py -q
+python course-work/10.2/monitoring.py</code></pre><p><strong>Готово, когда</strong> 14 behavioral checks зелёные. Они проверяют корректный p50, отдельные статусы, latency только обслуженных запросов, окно, сегмент, малую выборку, здоровое продолжение, каждый rollout gate, rollback с evidence, запрет raw content и валидацию операционных значений и policy.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны три пути: реализовать механизм самостоятельно, свериться с эталоном или делегировать черновик ИИ. При любом пути критерием остаются тесты и объяснение собственного monitoring decision.</p><h2>Перенос в свой процесс</h2><p>Возьми <code>outputs/integration-plan.md</code>, заполненный в 10.1, и работай только с одной feature пилота.</p><ol><li>Возьми безопасную схему события из раздела «Событие для 10.2».</li><li>В event sink добавь измеренные приложением <code>observed_at</code> и <code>latency_ms</code>.</li><li>Выбери окно и сегмент, в которых реально можно остановить rollout.</li><li>Для каждого сигнала запиши знаменатель и источник порога.</li><li>Назови <code>min_requests</code>: без него «зелёное» окно может оказаться случайностью.</li><li>Привяжи <code>continue</code>, <code>hold</code> и <code>rollback</code> к конкретному owner и действию.</li><li>Прогони синтетически хотя бы четыре ситуации: healthy, insufficient sample, excessive degradation и full failure.</li><li>Сохрани полученный snapshot и решение как evidence для rollout review.</li></ol><p>При подключении реального backend меняется способ доставки событий, а не смысл контракта: вместо списка в памяти события уходят в одобренное хранилище метрик или логов, но статусы, окно, знаменатели и decision policy должны остаться проверяемыми. Не отправляй raw prompt/response «для будущей отладки». Если контент действительно нужен, это отдельное решение с целью, доступом, сроком хранения и редактированием чувствительных данных.</p><h2>SHIP IT: мониторинг-план</h2><p><strong>Артефакт:</strong> <a href="#f-phases-10-production-and-integration-02-deploy-and-monitoring-outputs-monitoring-plan-md"><code>outputs/monitoring-plan.md</code></a></p><p>Это не универсальный готовый конфиг и не список модных инструментов. План должен позволить владельцу пилота и дежурному инженеру (<code>on-call</code>) одинаково ответить:</p><ul><li>какую feature, cohort и версию они наблюдают;</li><li>какое событие считается одним request и откуда приходят его поля;</li><li>как определены три статуса и знаменатели сигналов;</li><li>какие окно, минимальная выборка и пороги используются и почему;</li><li>куда приходит alert, кто принимает решение и как выполняется rollback;</li><li>какие данные намеренно не попадают в observability;</li><li>какое evidence нужно для повторного включения или расширения пилота.</li></ul><p>План принят по содержанию решения, а не по наличию заголовков.</p><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может предложить запросы к логам или черновик dashboard; scope, пороги и rollback action утверждает владелец процесса.</li><li><strong>Description:</strong> передай точную схему события, окно, знаменатель каждого сигнала, знак сравнения и минимальную выборку.</li><li><strong>Discernment:</strong> проверь, не смешаны ли degraded с failed, старый трафик с новым и обслуженная latency с быстрыми отказами.</li><li><strong>Diligence:</strong> воспроизведи каждый decision route, проверь alert routing и убедись, что событие не содержит raw content или текста исключения.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Свести <code>ok</code>, <code>degraded</code>, <code>failed</code> к boolean.</strong> Тогда штатный fallback и полный отказ становятся неразличимы.</li><li><strong>Считать метрику за всё время.</strong> Старый здоровый трафик маскирует свежую регрессию.</li><li><strong>Не указывать знаменатель.</strong> «Ошибок 2%» ничего не говорит без определения request, окна и сегмента.</li><li><strong>Принимать решение на трёх запросах.</strong> Хорошие проценты на маленькой выборке требуют <code>hold</code>, а не расширения rollout.</li><li><strong>Объявлять p95 заменой средней.</strong> Они отвечают на разные вопросы; высокий перцентиль особенно нестабилен на малой выборке.</li><li><strong>Смешивать latency результата и latency отказа.</strong> Быстрые failures могут сделать общий p95 искусственно лучше.</li><li><strong>Копировать чужой порог без evidence.</strong> Число должно следовать из baseline, SLO или допустимого пользовательского ожидания конкретного процесса.</li><li><strong>Послать alert без owner и действия.</strong> Уведомление, после которого никто не знает, что делать, не образует rollback gate.</li><li><strong>Логировать prompt/response по умолчанию.</strong> Для диагностики маршрута сначала нужны <code>request_id</code>, статусы, причины и latency; рабочий контент создаёт отдельный риск.</li><li><strong>Пытаться диагностировать внутренние шаги агента по агрегатам.</strong> Это задача traces и spans из 10.4, а не расширение мониторинга 10.2 до второго урока.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии ниже проверяют rollout-решения, границы сигналов и безопасную диагностику, а не запоминание названий методов.</p><div class="quiz-section" data-lesson="10.2"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже необязательны. Выберите одну ветку под свою рабочую задачу — читать список целиком для завершения урока не нужно.</p><h3>Если хотите точнее определить сигналы</h3><ul><li><a href="https://sre.google/sre-book/monitoring-distributed-systems/" target="_blank" rel="noopener">Google SRE — Monitoring Distributed Systems</a> — прочитайте <strong>The Four Golden Signals</strong> и <strong>Tying These Principles Together</strong>. Сопоставьте traffic, errors, latency и saturation со своим rollout snapshot: какие сигналы уже есть, а какие пока не нужны для решения <code>continue</code> / <code>hold</code> / <code>rollback</code>?</li><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-metrics.md" target="_blank" rel="noopener">OpenTelemetry — Semantic conventions for generative AI metrics</a> — найдите <code>gen_ai.client.operation.duration</code>, <code>error.type</code> и их атрибуты. Сопоставьте их с <code>latency_ms</code> и классификацией ошибок из урока. Спецификация пока имеет статус <strong>Development</strong>, поэтому при внедрении зафиксируйте используемую версию схемы.</li></ul><h3>Если проектируете алерты и runbook</h3><ul><li><a href="https://sre.google/workbook/alerting-on-slos/" target="_blank" rel="noopener">Google SRE Workbook — Alerting on SLOs</a> — прочитайте <strong>Alert on Burn Rate</strong> и <strong>Multiwindow, Multi-Burn-Rate Alerts</strong>. Это следующий уровень после простого окна урока: материал поможет понять, когда одного порога и одного окна уже недостаточно.</li><li><a href="https://prometheus.io/docs/practices/alerting/" target="_blank" rel="noopener">Prometheus — Alerting practices</a> — прочитайте <strong>What to alert on</strong>, <strong>Online serving systems</strong> и <strong>Metamonitoring</strong>. Проверьте каждый свой alert: отражает ли он пользовательскую проблему, ведёт ли к понятному действию и контролируется ли сам канал оповещения?</li></ul><h3>Если определяете безопасный состав события</h3><ul><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-events.md" target="_blank" rel="noopener">OpenTelemetry — Semantic conventions for generative AI events</a> — сравните уровни требований к полям с metadata-only контрактом урока. Обратите внимание: содержимое input/output помечено как opt-in и может включать чувствительные данные.</li><li><a href="https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html" target="_blank" rel="noopener">OWASP — Logging Cheat Sheet</a> — прочитайте <strong>Event data sources</strong>, <strong>Event attributes</strong> и <strong>Data to exclude</strong>. Затем проверьте происхождение данных, обязательные поля и список того, что нужно удалить, замаскировать или не собирать вовсе.</li></ul><h3>Если пилот вызывает Claude API</h3><ul><li><a href="https://platform.claude.com/docs/en/api/errors" target="_blank" rel="noopener">Anthropic — Errors</a> — прочитайте <strong>HTTP errors</strong>, <strong>Error response shape</strong> и <strong>Request ID</strong>. Решите, какие ответы провайдера становятся безопасным <code>error_type</code>, какие допускают retry, а какие должны остановить rollout.</li><li><a href="https://platform.claude.com/docs/en/api/rate-limits" target="_blank" rel="noopener">Anthropic — Rate limits</a> — прочитайте <strong>About rate limits</strong> и <strong>Response headers</strong>. Определите, нужно ли вынести 429, <code>retry-after</code> и исчерпание лимита в отдельный сигнал, чтобы не смешивать saturation с ошибкой качества агента.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-code-test-monitoring-py" open data-test="1"><summary><span class="fname">code/test_monitoring.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
 
-error_rate:  1 ошибка / 5 = 0.2
-p95 latency: сортируем [90,120,200,300,1500]; ранг 95% → последний → 1500
-recent_errors: [{latency:1500, error:"timeout"}]</code></pre><p>А теперь сравни p95 со <strong>средним</strong>: <code>(120+300+90+1500+200)/5 = 442ms</code>. Среднее говорит «всё ок, ~0.4с», а p95 = <code>1500ms</code> кричит, что у худших 5% запросов — полуторасекундные зависания. Это и есть смысл перцентилей: один таймаут утонул в среднем, но всплыл в p95 — и именно он станет алертом. <code>error_rate 0.2</code> — второй сигнал: каждый пятый вызов упал, повод бить тревогу. Метрики превращают «вроде работает» в числа, по которым видно, что чинить.</p><h2>BUILD IT</h2><p><strong>Задание: собери логгер вызовов и метрики здоровья</strong> — error_rate, перцентиль латентности, последние ошибки. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/10.2-monitoring/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>monitoring.py</code> с классом <code>CallLogger</code>:</p><ul><li><strong><code>log(model, latency_ms, ok=True, error=None)</code></strong> — добавить запись вызова в <code>self.calls</code>.</li><li><strong><code>error_rate()</code></strong> — доля записей с <code>ok=False</code> (пустой лог → 0.0; округли до 3).</li><li><strong><code>latency_percentile(p=95)</code></strong> — nearest-rank перцентиль: отсортировать латентности, индекс <code>k = round(p/100 * n) - 1</code> (с защитой границ <code>0..n-1</code>); вернуть значение (пустой лог → 0.0).</li><li><strong><code>recent_errors(n=5)</code></strong> — последние <code>n</code> записей с <code>ok=False</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_monitoring.py</code> зелёные — они проверяют: <code>error_rate</code> = 0.2 (1 из 5); <code>latency_percentile(95)</code> = 1500 (ловит хвост); <code>recent_errors</code> собирает таймаут; пустой логгер безопасен (0.0).</p><pre><code>pytest code -q          # красное → реализуй CallLogger → зелёное
-python code/monitoring.py # демо: error_rate 0.2, p95 1500, последние ошибки</code></pre><p><strong>Подсказка.</strong> Перцентиль: <code>values = sorted(...)</code>, <code>k = max(0, min(len(values)-1, round(p/100*len(values)) - 1))</code>. Это nearest-rank — простой и достаточный для мониторинга; точные перцентили считают t-digest, но для алертов хватает.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Запуск процесса в проде с observability (мульти-провайдер):</p><ul><li><strong>OpenTelemetry GenAI</strong> — семантические конвенции <code>gen_ai.*</code> (модель, токены, латентность, tool-calls): единый формат вместо самописных логов, читаемый любым observability-бэкендом без привязки к вендору. Это <strong>развивающийся</strong> стандарт (конвенции в статусе development и активно меняются — сверяйся с актуальной спекой), но даже сырой он лучше самописных полей: меньше лок-ина.</li><li><strong>Langfuse / аналоги</strong> — трейсинг вызовов, ошибок и токенов; LLM-as-judge для оценки качества прямо на трафике (online-evals из 7.5).</li><li><strong>Алерты</strong> — на <code>error_rate</code>, p95 latency и всплеск стоимости (FinOps из 9.4); редактируй PII <strong>до</strong> логирования контента.</li></ul><p>Принцип: логируй в стандартном формате (<code>gen_ai.*</code>), меряй по перцентилям, алертай по порогам — тогда прод виден, а не угадывается.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Мониторинг-конфиг → <a href="#f-phases-10-production-and-integration-02-deploy-and-monitoring-outputs-monitoring-config-md"><code>outputs/monitoring-config.md</code></a></p><p>Конфиг: что логировать, какие метрики, пороги алертов, политика по PII. Дальше: телеметрия токенов/стоимости и воспроизводимость (10.3), трейсинг шагов агента (10.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Смотреть на среднюю латентность.</strong> Среднее прячет хвост: при average 0.4с каждый двадцатый запрос может висеть секунды. Меряй p95/p99 — по хвосту уходят пользователи.</li><li><strong>Логировать неструктурно.</strong> «Строка в файл» не агрегируется. Пиши поля (модель, латентность, статус, ошибка), чтобы считать метрики и резать по разрезам.</li><li><strong>Логировать контент без редактирования PII.</strong> Промпт/ответ могут содержать персданные. Контент — только с согласия и после маскирования PII (приватность, Фаза 11).</li><li><strong>Пороги без алертов.</strong> Метрика, на которую никто не смотрит, бесполезна. Ставь алерты на error_rate, p95, всплеск стоимости — узнавать о проблеме до жалобы пользователя.</li><li><strong>Самописный формат вместо стандарта.</strong> Свои поля привязывают к одному бэкенду. <code>gen_ai.*</code> (OpenTelemetry) читается любым инструментом — меньше лок-ина.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="10.2"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://opentelemetry.io/blog/2026/genai-observability/" target="_blank" rel="noopener">OpenTelemetry — GenAI observability</a> — трейсинг вызовов LLM.</li><li><a href="https://opentelemetry.io/blog/2024/otel-generative-ai/" target="_blank" rel="noopener">OpenTelemetry — for Generative AI</a> — семантические конвенции <code>gen_ai.*</code>.</li><li><a href="https://langfuse.com/docs/observability/overview" target="_blank" rel="noopener">Langfuse — Observability</a> — трейсинг, ошибки, токены, оценка.</li><li><a href="https://sre.google/sre-book/monitoring-distributed-systems/" target="_blank" rel="noopener">Google SRE — Monitoring Distributed Systems (Four Golden Signals)</a> — latency / traffic / errors / saturation; латентность успешных vs ошибочных (мост к p95 из урока).</li><li><a href="https://sre.google/workbook/alerting-on-slos/" target="_blank" rel="noopener">Google SRE Workbook — Alerting on SLOs</a> — burn-rate алертинг: превратить SLO в осмысленные алерты без шума (для «мониторинг-конфига»).</li><li><a href="https://github.com/traceloop/openllmetry" target="_blank" rel="noopener">OpenLLMetry (Traceloop)</a> — OTel-инструментация LLM: логирует prompt/completion в spans (с privacy-тумблером), провайдеры + vector-DB.</li><li><a href="https://docs.datadoghq.com/llm_observability/" target="_blank" rel="noopener">Datadog — LLM Observability</a> — прод-мониторинг: end-to-end трейсы, latency/tokens, quality/safety-оценки, авто-инструментация OpenAI/Anthropic/LangChain.</li><li><a href="https://platform.openai.com/docs/guides/production-best-practices" target="_blank" rel="noopener">OpenAI — Production best practices</a> — вывод в прод: security, изоляция окружений, лимиты, латентность.</li><li><a href="https://platform.claude.com/docs/en/api/errors" target="_blank" rel="noopener">Anthropic — Errors</a> — коды 429/500/504/529, <code>request-id</code>, типизированные исключения — что логировать в проде.</li><li><a href="https://platform.claude.com/docs/en/api/rate-limits" target="_blank" rel="noopener">Anthropic — Rate limits</a> — token bucket, <code>retry-after</code>, backoff, <code>anthropic-ratelimit-*</code> headers (сатурация).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-code-test-monitoring-py" open data-test="1"><summary><span class="fname">code/test_monitoring.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from monitoring import CallLogger
-
-
-def _log():
-    log = CallLogger()
-    for ms, ok in [(120, True), (300, True), (90, True), (1500, False), (200, True)]:
-        log.log("sonnet-4.6", ms, ok=ok, error=None if ok else "timeout")
-    return log
-
-
-def test_error_rate():
-    assert _log().error_rate() == 0.2          # 1 из 5
-
-
-def test_latency_percentile_returns_high_value():
-    p95 = _log().latency_percentile(95)
-    assert p95 == 1500                          # худшая латентность в хвосте
+from monitoring import HealthMonitor, MonitoringPolicy, nearest_rank
 
 
-def test_recent_errors_captured():
-    errs = _log().recent_errors()
-    assert len(errs) == 1
-    assert errs[0]["error"] == "timeout"
+def event(request_id, status="ok", *, feature="ticket_summary", trigger=None, failure=None):
+    route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
+    if status == "failed" and failure is None:
+        failure = "invalid_fallback_output"
+    return {
+        "request_id": request_id,
+        "feature": feature,
+        "task_class": "support_ticket",
+        "status": status,
+        "route": route,
+        "trigger": trigger,
+        "failure": failure,
+        "error_type": "TimeoutError" if trigger == "recoverable_ai_error" else None,
+    }
 
 
-def test_empty_logger_safe():
-    log = CallLogger()
-    assert log.error_rate() == 0.0
-    assert log.latency_percentile() == 0.0
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-code-monitoring-py"><summary><span class="fname">code/monitoring.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Деплой и мониторинг: логирование вызовов — Build It для урока 10.2.
+def policy(**overrides):
+    values = {
+        "min_requests": 5,
+        "max_degraded_rate": 0.20,
+        "max_failed_rate": 0.10,
+        "max_p95_latency_ms": 1000,
+    }
+    values.update(overrides)
+    return MonitoringPolicy(**values)
 
-Без зависимостей. В проде каждый вызов модели логируется структурно (модель,
-латентность, статус, ошибка), а поверх лога считаются метрики здоровья: доля
-ошибок и перцентили латентности. Без этого «работает/не работает» — вслепую.
+
+def populated_monitor():
+    monitor = HealthMonitor()
+    rows = [
+        ("ok", None, 100),
+        ("ok", None, 200),
+        ("ok", None, 300),
+        ("degraded", "recoverable_ai_error", 400),
+        ("failed", "invalid_ai_output", 5000),
+    ]
+    for index, (status, trigger, latency) in enumerate(rows, start=1):
+        monitor.record(
+            event(f"req-{index}", status, trigger=trigger),
+            observed_at=100 + index,
+            latency_ms=latency,
+        )
+    return monitor
+
+
+def test_nearest_rank_uses_ceil_not_python_round():
+    assert nearest_rank([1, 2, 3, 4, 5], 50) == 3
+
+
+def test_snapshot_preserves_ok_degraded_and_failed_states():
+    snapshot = populated_monitor().snapshot(now=110, window_seconds=20)
+    assert snapshot["total"] == 5
+    assert snapshot["ok_rate"] == 0.6
+    assert snapshot["degraded_rate"] == 0.2
+    assert snapshot["failed_rate"] == 0.2
+    assert snapshot["trigger_counts"] == {
+        "recoverable_ai_error": 1,
+        "invalid_ai_output": 1,
+    }
+
+
+def test_failed_latency_does_not_make_served_latency_look_slow():
+    snapshot = populated_monitor().snapshot(now=110, window_seconds=20)
+    assert snapshot["served_p95_latency_ms"] == 400
+
+
+def test_snapshot_uses_time_window_and_feature_segment():
+    monitor = populated_monitor()
+    monitor.record(event("other", feature="other_feature"), observed_at=109, latency_ms=999)
+    monitor.record(event("old"), observed_at=80, latency_ms=999)
+    snapshot = monitor.snapshot(now=110, window_seconds=20, feature="ticket_summary")
+    assert snapshot["total"] == 5
+
+
+def test_low_sample_holds_rollout_even_when_all_requests_are_ok():
+    monitor = HealthMonitor()
+    for index in range(4):
+        monitor.record(event(f"req-{index}"), observed_at=index + 1, latency_ms=100)
+    result = monitor.evaluate(policy(min_requests=5), now=10, window_seconds=20)
+    assert result["decision"] == "hold"
+    assert result["reasons"] == ["insufficient_sample"]
+
+
+def test_failed_rate_breach_rolls_back_with_evidence():
+    result = populated_monitor().evaluate(policy(), now=110, window_seconds=20)
+    assert result["decision"] == "rollback"
+    assert "failed_rate" in result["reasons"]
+    assert result["snapshot"]["recent_problems"][-1]["request_id"] == "req-5"
+
+
+def test_degraded_rate_breach_rolls_back():
+    result = populated_monitor().evaluate(
+        policy(max_degraded_rate=0.10, max_failed_rate=0.25),
+        now=110,
+        window_seconds=20,
+    )
+    assert result["decision"] == "rollback"
+    assert result["reasons"] == ["degraded_rate"]
+
+
+def test_served_latency_breach_rolls_back():
+    result = populated_monitor().evaluate(
+        policy(max_failed_rate=0.25, max_p95_latency_ms=399),
+        now=110,
+        window_seconds=20,
+    )
+    assert result["decision"] == "rollback"
+    assert result["reasons"] == ["served_p95_latency_ms"]
+
+
+def test_healthy_window_continues_rollout():
+    monitor = HealthMonitor()
+    for index in range(5):
+        monitor.record(event(f"req-{index}"), observed_at=index + 1, latency_ms=100 + index)
+    result = monitor.evaluate(policy(), now=10, window_seconds=20)
+    assert result["decision"] == "continue"
+    assert result["reasons"] == []
+
+
+@pytest.mark.parametrize("field", ["prompt", "response", "error_message"])
+def test_raw_content_fields_are_rejected(field):
+    unsafe = {**event("req-1"), field: "sensitive text"}
+    with pytest.raises(ValueError, match="raw content fields are forbidden"):
+        HealthMonitor().record(unsafe, observed_at=1, latency_ms=100)
+
+
+def test_invalid_operational_fields_are_rejected():
+    invalid = {**event("req-1"), "status": "success"}
+    with pytest.raises(ValueError, match="status"):
+        HealthMonitor().record(invalid, observed_at=1, latency_ms=100)
+    with pytest.raises(ValueError, match="latency_ms"):
+        HealthMonitor().record(event("req-2"), observed_at=1, latency_ms=-1)
+    with pytest.raises(ValueError, match="latency_ms"):
+        HealthMonitor().record(event("req-3"), observed_at=1, latency_ms=float("nan"))
+    inconsistent = {**event("req-4"), "route": "fallback"}
+    with pytest.raises(ValueError, match="route does not match status"):
+        HealthMonitor().record(inconsistent, observed_at=1, latency_ms=100)
+
+
+def test_policy_rejects_impossible_thresholds():
+    with pytest.raises(ValueError, match="max_failed_rate"):
+        policy(max_failed_rate=1.1)
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-code-monitoring-py"><summary><span class="fname">code/monitoring.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Windowed health signals and rollout decisions for lesson 10.2.
+
+The monitor consumes the safe integration event defined in lesson 10.1.  The event
+sink adds observation time and latency; prompt, response and raw exception text never
+enter this layer.  The example is deliberately offline and deterministic.
 """
 
+from dataclasses import dataclass
+from math import ceil, isfinite
 
-class CallLogger:
-    """Структурный лог вызовов + базовые метрики мониторинга."""
+
+ALLOWED_STATUSES = {"ok", "degraded", "failed"}
+EXPECTED_ROUTE_BY_STATUS = {"ok": "ai", "degraded": "fallback", "failed": "none"}
+REQUIRED_FIELDS = {
+    "request_id",
+    "feature",
+    "task_class",
+    "status",
+    "route",
+    "trigger",
+    "failure",
+    "error_type",
+}
+FORBIDDEN_CONTENT_FIELDS = {
+    "prompt",
+    "response",
+    "input",
+    "output",
+    "content",
+    "error",
+    "error_message",
+    "exception",
+    "exception_message",
+}
+
+
+def _is_number(value):
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and isfinite(value)
+    )
+
+
+def nearest_rank(values, percentile):
+    """Return an exact nearest-rank percentile, or ``None`` for no values."""
+    if not 0 &lt; percentile &lt;= 100:
+        raise ValueError("percentile must be in (0, 100]")
+    if not values:
+        return None
+    if not all(_is_number(value) for value in values):
+        raise ValueError("percentile values must be finite numbers")
+    ordered = sorted(values)
+    rank = ceil(percentile / 100 * len(ordered))
+    return ordered[rank - 1]
+
+
+@dataclass(frozen=True)
+class MonitoringPolicy:
+    """Evidence gates for one rollout segment."""
+
+    min_requests: int
+    max_degraded_rate: float
+    max_failed_rate: float
+    max_p95_latency_ms: float
+
+    def __post_init__(self):
+        if not isinstance(self.min_requests, int) or isinstance(self.min_requests, bool):
+            raise ValueError("min_requests must be an integer")
+        if self.min_requests &lt;= 0:
+            raise ValueError("min_requests must be positive")
+        for value, name in (
+            (self.max_degraded_rate, "max_degraded_rate"),
+            (self.max_failed_rate, "max_failed_rate"),
+        ):
+            if not _is_number(value) or not 0 &lt;= value &lt;= 1:
+                raise ValueError(f"{name} must be between 0 and 1")
+        if not _is_number(self.max_p95_latency_ms) or self.max_p95_latency_ms &lt; 0:
+            raise ValueError("max_p95_latency_ms must be non-negative")
+
+
+class HealthMonitor:
+    """Store safe boundary events and evaluate a recent rollout window."""
 
     def __init__(self):
-        self.calls = []
+        self.events = []
 
-    def log(self, model, latency_ms, ok=True, error=None):
-        self.calls.append({"model": model, "latency_ms": latency_ms,
-                           "ok": ok, "error": error})
+    def record(self, event, *, observed_at, latency_ms):
+        """Add operational metadata to one safe event from lesson 10.1."""
+        if not isinstance(event, dict):
+            raise ValueError("event must be a dict")
 
-    def error_rate(self):
-        if not self.calls:
-            return 0.0
-        return round(sum(1 for c in self.calls if not c["ok"]) / len(self.calls), 3)
+        missing = REQUIRED_FIELDS - event.keys()
+        if missing:
+            raise ValueError(f"event is missing required fields: {sorted(missing)}")
 
-    def latency_percentile(self, p=95):
-        """Приблизительный перцентиль латентности (nearest-rank)."""
-        if not self.calls:
-            return 0.0
-        values = sorted(c["latency_ms"] for c in self.calls)
-        k = max(0, min(len(values) - 1, round(p / 100 * len(values)) - 1))
-        return values[k]
+        forbidden = FORBIDDEN_CONTENT_FIELDS &amp; {str(key).lower() for key in event}
+        if forbidden:
+            raise ValueError(f"raw content fields are forbidden: {sorted(forbidden)}")
 
-    def recent_errors(self, n=5):
-        return [c for c in self.calls if not c["ok"]][-n:]
+        if event["status"] not in ALLOWED_STATUSES:
+            raise ValueError("status must be ok, degraded, or failed")
+        if event["route"] != EXPECTED_ROUTE_BY_STATUS[event["status"]]:
+            raise ValueError("route does not match status")
+        if event["status"] == "ok" and (event["trigger"] is not None or event["failure"] is not None):
+            raise ValueError("ok events cannot have trigger or failure")
+        if event["status"] == "degraded" and (event["trigger"] is None or event["failure"] is not None):
+            raise ValueError("degraded events require trigger and no failure")
+        if event["status"] == "failed" and event["failure"] is None:
+            raise ValueError("failed events require failure")
+        for field in ("request_id", "feature", "task_class"):
+            if not isinstance(event[field], str) or not event[field].strip():
+                raise ValueError(f"{field} must be a non-empty string")
+        if not _is_number(observed_at):
+            raise ValueError("observed_at must be a numeric timestamp")
+        if not _is_number(latency_ms) or latency_ms &lt; 0:
+            raise ValueError("latency_ms must be non-negative")
+
+        self.events.append(
+            {
+                **event,
+                "observed_at": float(observed_at),
+                "latency_ms": float(latency_ms),
+            }
+        )
+
+    def _window(self, *, now, window_seconds, feature=None):
+        if not _is_number(now):
+            raise ValueError("now must be a numeric timestamp")
+        if not _is_number(window_seconds) or window_seconds &lt;= 0:
+            raise ValueError("window_seconds must be positive")
+        if feature is not None and (not isinstance(feature, str) or not feature.strip()):
+            raise ValueError("feature must be a non-empty string or None")
+
+        start = now - window_seconds
+        return [
+            event
+            for event in self.events
+            if start &lt; event["observed_at"] &lt;= now
+            and (feature is None or event["feature"] == feature)
+        ]
+
+    def snapshot(self, *, now, window_seconds, feature=None):
+        """Calculate health signals for one recent window and optional feature."""
+        events = self._window(now=now, window_seconds=window_seconds, feature=feature)
+        total = len(events)
+
+        def rate(status):
+            if total == 0:
+                return 0.0
+            return sum(event["status"] == status for event in events) / total
+
+        served_latencies = [
+            event["latency_ms"]
+            for event in events
+            if event["status"] in {"ok", "degraded"}
+        ]
+        trigger_counts = {}
+        for event in events:
+            if event["trigger"] is not None:
+                trigger_counts[event["trigger"]] = trigger_counts.get(event["trigger"], 0) + 1
+
+        recent_problems = [
+            {
+                key: event[key]
+                for key in (
+                    "request_id",
+                    "feature",
+                    "status",
+                    "route",
+                    "trigger",
+                    "failure",
+                    "error_type",
+                    "latency_ms",
+                )
+            }
+            for event in sorted(events, key=lambda item: item["observed_at"])
+            if event["status"] != "ok"
+        ][-5:]
+
+        return {
+            "total": total,
+            "ok_rate": rate("ok"),
+            "degraded_rate": rate("degraded"),
+            "failed_rate": rate("failed"),
+            "served_p95_latency_ms": nearest_rank(served_latencies, 95),
+            "trigger_counts": trigger_counts,
+            "recent_problems": recent_problems,
+        }
+
+    def evaluate(self, policy, *, now, window_seconds, feature=None):
+        """Return ``continue``, ``hold`` or ``rollback`` with explicit evidence."""
+        if not isinstance(policy, MonitoringPolicy):
+            raise ValueError("policy must be a MonitoringPolicy")
+
+        snapshot = self.snapshot(now=now, window_seconds=window_seconds, feature=feature)
+        if snapshot["total"] &lt; policy.min_requests:
+            return {
+                "decision": "hold",
+                "reasons": ["insufficient_sample"],
+                "snapshot": snapshot,
+            }
+
+        reasons = []
+        if snapshot["degraded_rate"] &gt; policy.max_degraded_rate:
+            reasons.append("degraded_rate")
+        if snapshot["failed_rate"] &gt; policy.max_failed_rate:
+            reasons.append("failed_rate")
+        p95 = snapshot["served_p95_latency_ms"]
+        if p95 is not None and p95 &gt; policy.max_p95_latency_ms:
+            reasons.append("served_p95_latency_ms")
+
+        return {
+            "decision": "rollback" if reasons else "continue",
+            "reasons": reasons,
+            "snapshot": snapshot,
+        }
+
+
+def _event(request_id, status="ok", *, trigger=None, failure=None):
+    route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
+    if status == "failed" and failure is None:
+        failure = "invalid_fallback_output"
+    return {
+        "request_id": request_id,
+        "feature": "ticket_summary",
+        "task_class": "support_ticket",
+        "status": status,
+        "route": route,
+        "trigger": trigger,
+        "failure": failure,
+        "error_type": "TimeoutError" if trigger == "recoverable_ai_error" else None,
+    }
 
 
 if __name__ == "__main__":
-    log = CallLogger()
-    for ms, ok in [(120, True), (300, True), (90, True), (1500, False), (200, True)]:
-        log.log("sonnet-4.6", ms, ok=ok, error=None if ok else "timeout")
-    print("error_rate:", log.error_rate())
-    print("p95 latency:", log.latency_percentile(95))
-    print("errors:", log.recent_errors())
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-outputs-monitoring-config-md" open><summary><span class="fname">outputs/monitoring-config.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: мониторинг-конфиг для ИИ-процесса
+    monitor = HealthMonitor()
+    for index in range(20):
+        status = "ok"
+        trigger = None
+        if index == 18:
+            status, trigger = "degraded", "recoverable_ai_error"
+        if index == 19:
+            status, trigger = "failed", "invalid_ai_output"
+        monitor.record(
+            _event(f"req-{index:03d}", status, trigger=trigger),
+            observed_at=100 + index,
+            latency_ms=200 + index * 20,
+        )
 
-Что логировать и какие алерты ставить после деплоя. Код логгера — [`code/monitoring.py`](../code/monitoring.py).
+    policy = MonitoringPolicy(
+        min_requests=20,
+        max_degraded_rate=0.10,
+        max_failed_rate=0.02,
+        max_p95_latency_ms=1000,
+    )
+    print(monitor.evaluate(policy, now=120, window_seconds=60, feature="ticket_summary"))
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-10-production-and-integration-02-deploy-and-monitoring-outputs-monitoring-plan-md" open><summary><span class="fname">outputs/monitoring-plan.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: мониторинг-план rollout
 
-## Что логировать на каждый вызов
+Этот шаблон превращает события integration boundary 10.1 в проверяемое решение
+`continue`, `hold` или `rollback`. Заполняй его для **одной feature и одного rollout
+segment**. Числа в угловых скобках — не готовые рекомендации: замени их evidence своего
+процесса.
+
+Код учебного монитора: [`code/monitoring.py`](../code/monitoring.py).
+
+## 1. Наблюдаемый rollout
+
+| Поле | Решение |
+|---|---|
+| Feature | `&lt;точное имя feature из плана 10.1&gt;` |
+| Task class | `&lt;тип задачи&gt;` |
+| Rollout segment / cohort | `&lt;кто получает AI-шаг и как сегмент определяется&gt;` |
+| Версия изменения | `&lt;release/config/prompt version, если уже доступна&gt;` |
+| Владелец rollout | `&lt;роль или команда&gt;` |
+| Следующее расширение | `&lt;какой scope откроется после continue&gt;` |
+| Rollback action | `&lt;как выключить feature именно для этого scope&gt;` |
+
+**Почему этот сегмент ограничивает масштаб возможных последствий:** `&lt;объяснение&gt;`.
+
+## 2. Единица наблюдения и безопасное событие
+
+**Один request — это:** `&lt;какое завершённое действие процесса считается одной записью&gt;`.
+
+**Источник события:** `&lt;event sink integration boundary 10.1 / другой точный источник&gt;`.
+
+Минимальная схема:
 
 ```json
 {
-  "ts": "...", "process": "summarize", "model": "sonnet-4.6",
-  "latency_ms": 320, "status": "ok", "error": null,
-  "input_tokens": 1200, "output_tokens": 180, "cost": 0.0063,
-  "prompt_version": "v3", "cache_hit": true
+  "request_id": "req-001",
+  "feature": "ticket_summary",
+  "task_class": "support_ticket",
+  "status": "ok | degraded | failed",
+  "route": "ai | fallback | none",
+  "trigger": "feature_disabled | recoverable_ai_error | invalid_ai_output | null",
+  "failure": "unexpected_ai_error | ai_validation_error | fallback_error | fallback_validation_error | invalid_fallback_output | null",
+  "error_type": "TimeoutError | null",
+  "observed_at": 1750000000.0,
+  "latency_ms": 420.0
 }
 ```
 
-⚠️ Содержимое prompt/response логируй только с согласия и с **редактированием PII** (Фаза 11).
+### Происхождение полей
 
-## Метрики и пороги алертов
-
-| Метрика | Источник | Порог алерта |
+| Поле | Кто создаёт | Почему источнику можно доверять |
 |---|---|---|
-| error_rate | `error_rate()` | &gt; 2% (5 мин) |
-| p95 latency | `latency_percentile(95)` | &gt; 3000 ms |
-| стоимость/час | телеметрия (10.3) | &gt; бюджета (9.4) |
-| cache-hit rate | лог | &lt; ожидаемого (упустили экономию) |
-| дрейф качества | LLM-judge (2.5) | падение score |
+| `request_id`, `feature`, `task_class` | `&lt;trusted application boundary&gt;` | `&lt;проверка&gt;` |
+| `status`, `route`, `trigger`, `failure` | `&lt;валидатор и control flow 10.1&gt;` | `&lt;проверка&gt;` |
+| `observed_at` | `&lt;event sink / clock&gt;` | `&lt;проверка&gt;` |
+| `latency_ms` | `&lt;таймер вокруг boundary&gt;` | `&lt;проверка&gt;` |
 
-## Стандарты и инструменты
+### Данные, которые намеренно не записываются
 
-- **OpenTelemetry GenAI** (`gen_ai.*`) — единый формат спанов/метрик, без вендор-лока.
-- **Langfuse / аналоги** — трейсинг, ошибки, токены, оценка качества.
-- **Алерты** — в существующий on-call (Slack/PagerDuty).
+- raw prompt;
+- raw response/output;
+- рабочий input/content;
+- текст исключения или stack trace в пользовательском событии;
+- секреты, токены доступа и не нужные для решения идентификаторы человека.
 
-## Правила
+Если для отдельного защищённого диагностического контура нужен контент, зафиксируй
+здесь цель, доступ, маскирование (redaction) и срок хранения (retention). Отсутствие такого решения означает **не
+логировать контент**.
 
-- Логируй **структурно** (JSON), не строками — иначе не построишь метрики.
-- Считай `error_rate` и `p95`, а не только среднее (хвост важнее).
-- Свяжи мониторинг (здоровье) с телеметрией (стоимость, 10.3) и FinOps (9.4).
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+## 3. Определения сигналов
+
+Каждый сигнал должен иметь единицу, числитель, знаменатель, фильтр и окно. Иначе две
+команды могут нарисовать одинаково названные, но разные графики.
+
+| Сигнал | Определение | Сегмент | Окно |
+|---|---|---|---|
+| `ok_rate` | `count(status=ok) / count(all completed requests)` | `&lt;feature/cohort&gt;` | `&lt;...&gt;` |
+| `degraded_rate` | `count(status=degraded) / count(all completed requests)` | `&lt;feature/cohort&gt;` | `&lt;...&gt;` |
+| `failed_rate` | `count(status=failed) / count(all completed requests)` | `&lt;feature/cohort&gt;` | `&lt;...&gt;` |
+| `served_p95_latency_ms` | nearest-rank p95 по `latency_ms` только для `ok + degraded` | `&lt;feature/cohort&gt;` | `&lt;...&gt;` |
+
+**Почему failed latency не входит в served p95:** `&lt;как быстрые failures могли бы
+исказить показатель полученного результата&gt;`.
+
+**Дополнительный breakdown для диагностики:** `&lt;trigger / failure / task_class; только
+тот разрез, по которому будет принято действие&gt;`.
+
+## 4. Decision policy
+
+Не копируй примерные значения из урока. Сначала получи baseline — здоровый исходный
+уровень — или зафиксируй пользовательское/SLO-ограничение, затем укажи знак сравнения точно.
+
+| Gate | Условие | Evidence порога | Решение | Владелец и действие |
+|---|---|---|---|---|
+| Достаточность выборки | `total &lt; &lt;min_requests&gt;` | `&lt;ожидаемый traffic / размер pilot&gt;` | `hold` | `&lt;кто ждёт и когда пересматривает&gt;` |
+| Деградация | `degraded_rate &gt; &lt;...&gt;` | `&lt;baseline / допустимая потеря capability&gt;` | `rollback` | `&lt;scope feature-off&gt;` |
+| Полный отказ | `failed_rate &gt; &lt;...&gt;` | `&lt;SLO / допустимый риск&gt;` | `rollback` | `&lt;scope feature-off + escalation&gt;` |
+| Latency обслуженных | `served_p95_latency_ms &gt; &lt;...&gt;` | `&lt;baseline / user expectation&gt;` | `rollback` | `&lt;scope feature-off / capacity action&gt;` |
+| Все gates пройдены | выборки достаточно, нарушений нет | snapshot текущего окна | `continue` | `&lt;какой scope открыть дальше&gt;` |
+
+**Порядок при конфликте:** `rollback` важнее `continue`; `hold` используется только до
+достаточной выборки. `&lt;Если процесс требует другой порядок — обоснуй&gt;`.
+
+## 5. Контракт алерта и runbook
+
+`Runbook` здесь — короткая пошаговая инструкция, по которой дежурный выполняет rollback
+без догадок и поиска автора системы.
+
+| Поле | Решение |
+|---|---|
+| Куда приходит alert | `&lt;существующий канал / incident system&gt;` |
+| Кто обязан подтвердить получение | `&lt;роль / on-call&gt;` |
+| Максимальное время реакции | `&lt;...&gt;` |
+| Какая evidence прикладывается | `snapshot, reasons, feature, window, recent request_ids` |
+| Ссылка на rollback procedure | `&lt;команда / флаг / runbook&gt;` |
+| Что происходит с новыми requests после rollback | `&lt;fallback / manual queue / stop&gt;` |
+| Когда возможен повторный rollout | `&lt;какой тест и сколько здорового traffic&gt;` |
+
+Alert считается рабочим только после тестовой доставки и учебного rollback. Скриншот
+дашборда без проверенного маршрута уведомления не является доказательством готовности.
+
+## 6. Dashboard и диагностика
+
+Минимальный экран для выбранной feature:
+
+- объём requests в текущем окне и `min_requests`;
+- `ok_rate`, `degraded_rate`, `failed_rate` рядом, а не одним success rate;
+- served p50/p95 и размер обслуженной выборки;
+- breakdown по `trigger` и `failure`;
+- последние безопасные `request_id` для деградаций и отказов;
+- текущий rollout scope и действующая policy/version.
+
+В 10.3 рядом появятся usage/cost и fingerprint конфигурации. В 10.4 отдельный request
+получит trace со spans. Не подменяй эти будущие слои raw prompt/response в текущем логе.
+
+## 7. Проверочный прогон
+
+| Сценарий | Ожидаемое решение | Полученное решение | Evidence сохранена | Итог |
+|---|---|---|---|---|
+| Healthy window, выборки достаточно | `continue` | `&lt;...&gt;` | `&lt;путь/ссылка&gt;` | `&lt;pass/fail&gt;` |
+| Healthy, но выборки мало | `hold` | `&lt;...&gt;` | `&lt;путь/ссылка&gt;` | `&lt;pass/fail&gt;` |
+| Слишком много `degraded` | `rollback` | `&lt;...&gt;` | `&lt;путь/ссылка&gt;` | `&lt;pass/fail&gt;` |
+| Есть breach `failed_rate` | `rollback` | `&lt;...&gt;` | `&lt;путь/ссылка&gt;` | `&lt;pass/fail&gt;` |
+| Есть breach served p95 | `rollback` | `&lt;...&gt;` | `&lt;путь/ссылка&gt;` | `&lt;pass/fail&gt;` |
+| Событие содержит raw content | rejected before storage | `&lt;...&gt;` | `&lt;test&gt;` | `&lt;pass/fail&gt;` |
+
+## 8. Решение по текущему rollout
+
+- **Decision:** `&lt;continue | hold | rollback&gt;`.
+- **Окно и segment:** `&lt;...&gt;`.
+- **Snapshot:** `&lt;total, rates, served p95, top triggers&gt;`.
+- **Причины:** `&lt;список нарушенных gates или insufficient_sample&gt;`.
+- **Owner и время решения:** `&lt;...&gt;`.
+- **Выполненное действие:** `&lt;расширение / ожидание / rollback&gt;`.
+- **Следующая проверка:** `&lt;когда и по какому evidence&gt;`.
+
+## Критерии приёмки
+
+- [ ] План относится к одной feature и управляемому rollout segment.
+- [ ] Единица request и происхождение каждого обязательного поля определены.
+- [ ] `ok`, `degraded`, `failed` не сведены к boolean.
+- [ ] Для каждого сигнала записаны denominator, окно и фильтр.
+- [ ] `min_requests` не позволяет расширять rollout по случайно малой выборке.
+- [ ] Каждый порог имеет evidence, знак сравнения и действие.
+- [ ] Alert имеет owner, маршрут, время реакции и проверенный rollback procedure.
+- [ ] Raw content и тексты исключений не попадают в событие по умолчанию.
+- [ ] Все decision routes воспроизведены, а snapshots сохранены.
+- [ ] Итоговое решение можно проверить без чтения исходного кода.
+
+Артефакт готов к передаче, когда владелец процесса понимает, почему rollout продолжается
+или останавливается, а дежурный инженер может выполнить действие по приложенной evidence без
+догадок.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 14 behavioral checks зелёные; монитор принимает safe events 10.1, различает <code>ok</code>/<code>degraded</code>/<code>failed</code>, считает окно и served p95 корректным nearest-rank, возвращает <code>continue</code>/<code>hold</code>/<code>rollback</code> с evidence; monitoring plan содержит обоснованные пороги, owner, alert route, rollback action и data policy. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/integration-into-workspaces/"><small>← 10.1</small>Безопасное встраивание AI-шага: контракт, fallback и rollout</a><a href="../../lessons/telemetry-and-reproducibility/" style="text-align:right"><small>10.3 →</small>Телеметрия и воспроизводимость</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=30adab49ce7f"></script>
-  <script src="../../progress.js?v=30adab49ce7f"></script>
-  <script src="../../header.js?v=30adab49ce7f"></script>
-  <script src="../../app.js?v=30adab49ce7f"></script>
+  <script src="../../data.js?v=9844b1152d58"></script>
+  <script src="../../progress.js?v=9844b1152d58"></script>
+  <script src="../../header.js?v=9844b1152d58"></script>
+  <script src="../../app.js?v=9844b1152d58"></script>
 </body>
 </html>

@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=30adab49ce7f">
+  <link rel="stylesheet" href="../../style.css?v=9844b1152d58">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -633,8 +633,9 @@ Rollout не расширяется только потому, что «ошиб
 }
 ```
 
-10.1 определяет **смысл** событий. В 10.2 нужно решить transport/storage, latency,
-агрегацию, SLO и алерты. Не добавляй в event рабочий контент «на всякий случай».
+10.1 определяет **смысл** событий. В 10.2 event sink добавит измеренные приложением
+`observed_at` и `latency_ms`, затем соберёт окно, показатели здоровья и решение
+`continue` / `hold` / `rollback`. Не добавляй в event рабочий контент «на всякий случай».
 
 ## 7. Handoff FinOps 9.4 → production
 
@@ -665,15 +666,15 @@ Rollout не расширяется только потому, что «ошиб
 План готов к передаче, когда инженер может реализовать boundary без догадок, а владелец
 процесса — принять решение о rollout по evidence, не читая исходный код.
 </code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 12 behavioral checks зелёные; AI и fallback проходят один output contract; expected degradation, unexpected defect и полный отказ различены; события продолжают request envelope 9.4 и готовы для 10.2; план содержит rollout/rollback decision с owner и evidence. ✅ <strong>Урок готов</strong></p></article>
-    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/finops-for-ai/"><small>← 9.4</small>FinOps: от trace к бюджету и cost per outcome</a><a href="../../lessons/deploy-and-monitoring/" style="text-align:right"><small>10.2 →</small>Деплой и мониторинг</a></div>
+    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/finops-for-ai/"><small>← 9.4</small>FinOps: от trace к бюджету и cost per outcome</a><a href="../../lessons/deploy-and-monitoring/" style="text-align:right"><small>10.2 →</small>Мониторинг rollout: события, сигналы и rollback</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=30adab49ce7f"></script>
-  <script src="../../progress.js?v=30adab49ce7f"></script>
-  <script src="../../header.js?v=30adab49ce7f"></script>
-  <script src="../../app.js?v=30adab49ce7f"></script>
+  <script src="../../data.js?v=9844b1152d58"></script>
+  <script src="../../progress.js?v=9844b1152d58"></script>
+  <script src="../../header.js?v=9844b1152d58"></script>
+  <script src="../../app.js?v=9844b1152d58"></script>
 </body>
 </html>

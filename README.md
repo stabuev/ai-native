@@ -460,11 +460,11 @@ savings только при сопоставимых outcomes; итоговое 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
 | 10.1 | Безопасное встраивание AI-шага: контракт, fallback и rollout | Валидируемая integration boundary с request-level flag, fallback и событием | Перенос в свой процесс или одобренный рабочий пакет | План rollout/rollback с failure policy и handoff в мониторинг | `phases/10-production-and-integration/01-integration-into-workspaces` |
-| 10.2 | Деплой и мониторинг | Логирование prompt/response и ошибок | Запуск процесса в проде | Мониторинг-конфиг | `phases/10-production-and-integration/02-deploy-and-monitoring` |
+| 10.2 | Мониторинг rollout: события, сигналы и rollback | Оконный health-monitor + decision policy | Подключение safe events к существующему observability-контуру | Мониторинг-план с owner, evidence и rollback action | `phases/10-production-and-integration/02-deploy-and-monitoring` |
 | 10.3 | Телеметрия и воспроизводимость | Учёт токенов/стоимости на процесс | Дашборд расходов и качества | Встроенный в рабочий процесс ассистент | `phases/10-production-and-integration/03-telemetry-and-reproducibility` |
 | 10.4 | Observability и трейсинг агентов | Трейсер шагов агента (spans) с нуля | LangSmith / Langfuse / Arize | observability/tracing skill | `phases/10-production-and-integration/04-observability-tracing` |
 
-**Домашнее задание.** Развернуть один процесс в рабочем инструменте команды с логированием и дашбордом.
+**Домашнее задание.** Провести ограниченный rollout одного процесса в рабочем инструменте команды: safe events, health-monitoring, usage/cost и проверяемое решение о расширении или rollback.
 
 **Ресурсы.** Microsoft Learn; Google Workspace AI docs; LLMOps Guide 2026
 
