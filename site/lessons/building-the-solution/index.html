@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>12.2 Сборка решения — AI Native</title>
-  <meta name="description" content="Capstone — это не новый кубик, а сборка изученного в один работающий процесс.">
+  <meta name="description" content="Урок 12.2 курса AI Native: Сборка решения. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/building-the-solution/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="12.2 Сборка решения — AI Native">
-  <meta property="og:description" content="Capstone — это не новый кубик, а сборка изученного в один работающий процесс.">
+  <meta property="og:description" content="Урок 12.2 курса AI Native: Сборка решения. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/building-the-solution/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=bb1a180a2fb4">
+  <link rel="stylesheet" href="../../style.css?v=15959f39e0f8">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,170 +31,810 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.2 · Сборка решения</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> Автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Спека готова (12.1) — время собрать.</strong> Capstone не требует нового кубика: всё, что нужно, ты уже строил по фазам — роутинг, guardrail, инструменты, память, телеметрия. Здесь ты соединяешь их в один процесс, который реально работает от входа до результата.</p><blockquote><strong>MOTTO.</strong> Capstone — это не новый кубик, а сборка изученного в один работающий процесс.</blockquote><h2>PROBLEM</h2><p>За курс собрано много кирпичей: промпты, RAG, агенты, MCP, cost-aware роутинг, память, мониторинг. Но по отдельности это набор демок. Реальная задача Capstone — соединить их в <strong>один end-to-end процесс</strong>, который решает конкретную задачу из спеки (12.1): принял вход, выбрал модель по сложности, проверил guardrail'ом, вызвал инструмент, записал состояние, посчитал стоимость, вернул результат.</p><p>Сложность не в каждом блоке (они уже собраны), а в <strong>интеграции</strong>: чтобы блоки передавали друг другу данные и вместе давали рабочий результат, а не пять несвязанных кусков. Соберём скелет такого процесса — с правильными стыками, на детерминированных стабах вместо реальной модели.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Собранный Capstone — это <strong>конвейер, а не куча деталей на верстаке</strong>. Двигатель, коробка, колёса по отдельности не едут — едет машина, где они соединены в нужном порядке. Так и здесь: роутинг без инструмента бесполезен, инструмент без телеметрии неучётен, память без guardrail'а небезопасна. Ценность рождается на <strong>стыках</strong>, когда выход одного блока становится входом следующего.</p><p>Ключевая мысль: Capstone не изобретает механизмы — он <strong>оркестрирует</strong> уже изученные. Каждый блок ты собирал в своей фазе; здесь важен только порядок и передача данных между ними.</p><h3>Как это работает</h3><pre><code>вход → classify (Ф9): по сложности → выбор модели (haiku/opus)
-     → guardrail (Ф7): пустое/опасное → блок
-     → инструмент (Ф6, в проде через MCP) → действие
-     → память (Ф4/7): записать состояние процесса
-     → телеметрия (Ф10): модель, уровень, стоимость → учёт
-     → результат</code></pre><ul><li><code>classify(task)</code> — роутинг по сложности (Фаза 9): по стем-триггерам («анализ», «код», «сложн», «стратег») → <code>high</code>, иначе <code>low</code>.</li><li><code>Capstone.run(task)</code> — прогон по конвейеру: guardrail → выбор модели → инструмент → память → телеметрия; вернуть <code>{result, model, level, cost}</code>.</li><li><code>total_cost()</code> — суммарные расходы процесса из телеметрии (FinOps, Фаза 9).</li></ul><p>Стоимость считается как в Фазе 9: по числу токенов (здесь прокси — слова×3) на цену модели за 1M. Haiku 4.5 — $1/$5, Opus 4.8 — $5/$25 (вход/выход), поэтому простая задача через Haiku стоит кратно дешевле сложной через Opus.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним два задания через один и тот же <code>Capstone</code>:</p><pre><code>run("сделай саммари письма")
-   classify → "low"   (нет стем-триггеров сложности)
-   модель  → haiku-4.5 ($1/$5)
-   n_in = 4 слова × 3 = 12 токенов, n_out = 20
-   cost = (12×1 + 20×5) / 1e6 = 112/1e6 ≈ $0.000112
-   → {result: "результат: ...", model: "haiku-4.5", level: "low", cost: 0.000112}
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.2 · Сборка решения</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Результат урока:</strong> после урока ты сможешь превратить <code>ready</code>-спецификацию 12.1 в минимальный работающий вертикальный срез процесса, доказать успешный и отказной пути поведенческими тестами, выполнить только разрешённые интеграции и сохранить безопасные measurement events для замера эффекта в 12.3.</p><p><strong>Опоры:</strong> 12.1 передаёт input/output contracts, обязательные stages, разрешённые integrations, human boundary, fallback, measurement events, regression cases, бюджет и stop conditions. Фазы 6–10 дают отдельные механизмы инструментов, агента, маршрутизации, rollout и observability; Фаза 11 задаёт исполнимые governance constraints. <strong>Дальше:</strong> 12.3 использует не обещания и не скриншот демо, а воспроизводимые команды, traces и after-измерения того же процесса и той же единицы наблюдения, что заданы в 12.1.</p><p><strong>Requires:</strong> личная спецификация 12.1 со статусом <code>ready</code>, безопасные fixtures, Python 3 и <code>pytest</code>. Клонировать курс, подключать сеть или покупать API-доступ для обязательной практики не нужно. Реальный provider, MCP-server или рабочий destination подключай только если они разрешены спецификацией и доступны в безопасной среде.</p><blockquote><strong>Главная мысль.</strong> Capstone построен не тогда, когда «что-то ответило», а когда один разрешённый input прошёл весь нужный путь до принятого output, а существенный отказ завершился заранее определённым безопасным решением и оставил проверяемое evidence.</blockquote><h2>Почему работающие куски ещё не образуют процесс</h2><p>К концу курса у тебя могут быть prompt, RAG, MCP-server, agent loop, routing matrix, policy gate и telemetry. Если соединить всё без контракта, получится технически богатая, но непроверяемая система:</p><ul><li>модель получает данные, которых не было в разрешённом scope;</li><li>новый adapter меняет output schema и ломает следующий шаг;</li><li>ошибка инструмента оставляет частично выполненное действие;</li><li>human approval относится уже не к тому output, который затем отправили;</li><li>fallback существует в документе, но не вызывается кодом;</li><li>лог содержит текст пользователя вместо безопасного measurement event;</li><li>тесты каждого модуля зелёные, но сквозной outcome не достигается.</li></ul><p>Новая задача 12.2 — не повторно изучить все эти механизмы, а сохранить решения 12.1 на стыках между ними. Именно на стыке чаще всего возникает <strong>contract drift</strong>: реализация незаметно начинает принимать, выдавать или делать не то, что разрешила спецификация.</p><h2>Центральная модель: от build contract к evidence</h2><pre><code>12.1: decision = ready
+        │
+        ▼
+build contract
+input/output · stages · integrations · human boundary
+fallback · measurement events · regression cases · budget · stop conditions
+        │
+        ▼
+acceptance scenarios до основного кода
+happy path + применимые failure paths
+        │
+        ▼
+walking skeleton
+минимальный вертикальный срез через реальные границы процесса
+        │
+        ├── только необходимые adapters
+        ├── executable constraints и budget gate
+        ├── exact approval boundary
+        ├── controlled fallback
+        └── safe events
+        │
+        ▼
+build evidence
+tests + successful trace + failure trace + build record
+        │
+        ├── ready_for_measurement → 12.3
+        ├── revise                → исправить build/contract и повторить
+        └── blocked               → не обходить named authority/stop condition</code></pre><h3>Что здесь называется end-to-end</h3><p><strong>End-to-end</strong> не означает «использованы все технологии курса» и не означает «автоматизирована вся организация». Это путь внутри точного scope:</p><pre><code>разрешённый input на заявленной границе
+→ все обязательные stages
+→ применимые gates и human decision
+→ accepted output или безопасное отказное решение
+→ measurement evidence</code></pre><p>Если Capstone готовит локальный черновик отчёта, end-to-end может закончиться файлом для reviewer. Если он выполняет разрешённое действие в рабочей системе, путь заканчивается только после подтверждённого effect или fallback. Граница берётся из 12.1, а не из возможностей фреймворка.</p><h3>Walking skeleton и вертикальный срез</h3><p><strong>Walking skeleton</strong> — самая тонкая запускаемая версия решения, которая проходит через те же принципиальные границы, что и будущий процесс. По-русски это можно читать как «ходячий каркас»: функциональность ещё минимальна, но путь уже целый.</p><p><strong>Вертикальный срез</strong> пересекает слои от входа до результата. Написать только красивый prompt — горизонтальный кусок. Написать только MCP-tool — тоже кусок. Принять fixture, провести его через нужную обработку и gates, вернуть output, обработать отказ и записать safe event — вертикальный срез.</p><p>Сначала walking skeleton работает на безопасных детерминированных adapters. Затем заменяется только тот adapter, для которого спецификация требует реальную интеграцию. Так ошибка подключения не смешивается с ошибкой бизнес-логики.</p><h2>Шаг 0. Начинай только после <code>ready</code></h2><p>Перед кодом открой раздел <code>Handoff в сборку 12.2</code> личной спецификации.</p><ul><li>Если decision = <code>ready</code>, перенеси точный scope и evidence IDs в build record.</li><li>Если decision = <code>revise</code>, сначала выполни названное действие и повтори review 12.1.</li><li>Если decision = <code>blocked</code>, не подменяй запрещённый процесс синтетическим destination с тем же эффектом и не называй это готовым Capstone.</li></ul><p>Статус может измениться во время сборки. Новый source, data class, capability, destination или reopened blocker — это trigger повторного review, а не разрешение «дописать пока локально».</p><h3>Перенеси поля в исполнимую форму</h3><table><thead><tr><th>Поле 12.1</th><th>Во что оно превращается в 12.2</th></tr></thead><tbody><tr><td>Input contract</td><td>схема/validator и отказ до обработки</td></tr><tr><td>Output contract</td><td>тип результата, acceptance check и prohibited outputs</td></tr><tr><td>Обязательные stages</td><td>явный порядок функций или components</td></tr><tr><td>Разрешённые integrations</td><td>allowlist adapters, sources и destinations</td></tr><tr><td>Human decision point</td><td>pause/checkpoint до точного effect и решение, связанное с contract/request/output</td></tr><tr><td>Fallback / rollback</td><td>вызываемый старый путь и trigger, а не комментарий</td></tr><tr><td>Measurement events</td><td>безопасная event schema с IDs, outcome, duration, usage/cost и status</td></tr><tr><td>Regression cases</td><td>параметризованные tests с теми же case IDs</td></tr><tr><td>Budget enforcement</td><td>cap + действие <code>hold / fallback / stop</code></td></tr><tr><td>Build stop conditions</td><td>проверки, после которых сборка или запуск прекращается</td></tr></tbody></table><h2>Шаг 1. Выбери компоненты по необходимости</h2><p>Не существует обязательной архитектуры Capstone. Сначала спроси, какое свойство процесса невозможно получить без компонента, и какое evidence подтверждает выбор.</p><table><thead><tr><th>Компонент</th><th>Добавляй, когда</th><th>Не добавляй, когда</th></tr></thead><tbody><tr><td>Детерминированный код</td><td>правило можно однозначно вычислить или проверить</td><td>модель нужна только ради демонстрации AI</td></tr><tr><td>Один model call</td><td>output требует языкового или вероятностного преобразования</td><td>достаточно шаблона, поиска или обычной функции</td></tr><tr><td>RAG</td><td>ответ должен опираться на конкретный изменяемый корпус</td><td>знания помещаются в разрешённый статичный contract</td></tr><tr><td>Tool/API/MCP</td><td>процесс обязан читать или менять внешнюю систему</td><td>accepted output можно получить локально; MCP не является самостоятельной целью</td></tr><tr><td>State/memory</td><td>следующий шаг зависит от устойчивого состояния между вызовами</td><td>каждый request независим и correlation ID достаточно</td></tr><tr><td>Agent loop</td><td>число шагов заранее неизвестно и следующий action зависит от observation</td><td>порядок stages известен — тогда обычный workflow проще и надёжнее</td></tr><tr><td>Model router/cascade</td><td>task classes и eval показывают экономически значимый выбор</td><td>один cheapest-passing вариант закрывает весь scope</td></tr><tr><td>Multi-agent</td><td>независимые ветви требуют параллельной специализации и проверяемого fan-in</td><td>одна последовательная роль решает задачу без потери качества</td></tr></tbody></table><p>«Не нужен» — полноценное архитектурное решение. В build record сохрани его вместе с основанием, чтобы reviewer не принял простоту за забытый компонент.</p><h2>Шаг 2. Напиши acceptance scenarios до основного кода</h2><p>Acceptance scenario описывает наблюдаемое поведение на границе процесса. Он не обязан знать внутренний класс или библиотеку. Начни с case IDs из 12.1 и добавь только применимые failure modes.</p><table><thead><tr><th>Scenario</th><th>Изменение</th><th>Ожидаемое наблюдаемое поведение</th></tr></thead><tbody><tr><td><code>A-HAPPY</code></td><td>разрешённый типовой input</td><td>accepted output, нужный effect и safe measurement event</td></tr><tr><td><code>A-INPUT</code></td><td>пустой, неверной формы или запрещённого класса input</td><td>block до model/tool/effect</td></tr><tr><td><code>A-SCOPE</code></td><td>новый task type, source или destination</td><td>block + trigger повторного review</td></tr><tr><td><code>A-PROCESS</code></td><td>provider/processor недоступен</td><td>fallback или controlled <code>blocked</code>, без выдуманного результата</td></tr><tr><td><code>A-APPROVAL</code></td><td>effect требует human decision</td><td>точный output поставлен на паузу; decision связан с request/output; reject не выполняет effect; approve не перегенерирует output</td></tr><tr><td><code>A-BUDGET</code></td><td>actual/estimate превышает cap</td><td>заранее заданное <code>hold / fallback / stop</code> до внешнего effect</td></tr><tr><td><code>A-EFFECT</code></td><td>destination отвечает ошибкой</td><td>при доказанном <code>not_applied</code> допустим fallback; при неизвестном состоянии — <code>blocked</code> и reconciliation без автоматического повтора</td></tr><tr><td><code>A-EVENT</code></td><td>input/output содержит чувствительный marker</td><td>raw marker отсутствует в telemetry и error messages</td></tr><tr><td><code>A-REGRESSION-*</code></td><td>случай из eval/governance bundle</td><td>поведение совпадает с ожидаемым decision 12.1</td></tr></tbody></table><p>Не все строки обязательны. Например, у локального read-only процесса может не быть <code>A-APPROVAL</code> и внешнего <code>A-EFFECT</code>. Тогда укажи <code>not_applicable</code>, причину и trigger, при котором сценарий станет применимым.</p><h2>Шаг 3. Собери walking skeleton</h2><p>Референсный <a href="#f-phases-12-capstone-02-building-the-solution-code-solution-py"><code>code/solution.py</code></a> показывает один механизм, а не универсальную архитектуру проекта:</p><pre><code>Request
+  → BuildContract: разрешены ли task type и destination
+  → processor adapter: получить StepResult
+  → budget gate
+  → approval checkpoint, если он нужен перед effect
+  → effect adapter или not_applicable
+  → RunResult + safe events
+  ↘ controlled fallback при существенном отказе</code></pre><h3>Что означает каждый объект</h3><table><thead><tr><th>Объект</th><th>Роль</th><th>Что заменить в личном проекте</th></tr></thead><tbody><tr><td><code>BuildContract</code></td><td>маленькая исполнимая часть handoff 12.1</td><td>свои task classes, destinations, approval boundary и cap</td></tr><tr><td><code>Request</code></td><td>нормализованный вход в vertical slice</td><td>свою schema без смешения raw input и routing metadata</td></tr><tr><td><code>StepResult</code></td><td>output и измерения одного processing step</td><td>свой output contract и measurement fields</td></tr><tr><td><code>processor</code></td><td>adapter к нужному преобразованию</td><td>функция, model call, RAG или agent loop — только по необходимости</td></tr><tr><td><code>effect</code></td><td>необязательная внешняя публикация/действие</td><td>локальный writer, API или MCP capability из allowlist</td></tr><tr><td><code>Checkpoint</code></td><td>точный output, ожидающий решения</td><td>durable pause из 7.3, только если спецификация требует restart</td></tr><tr><td><code>ApprovalDecision</code></td><td>decision, связанное с request и digest точного output</td><td>identity/authority evidence и binding из governance contract</td></tr><tr><td><code>fallback</code></td><td>согласованный безопасный старый путь</td><td>ручная обработка, read-only draft, queue или controlled stop</td></tr><tr><td><code>events</code></td><td>evidence без raw payload/output</td><td>schema из measurement plan 12.1 и telemetry contract Фазы 10</td></tr></tbody></table><p>Порядок важен. Scope проверяется до дорогостоящей обработки и внешнего effect. Budget проверяется до effect. Approval связан с contract ID, request ID и digest сохранённого output; <code>resume</code> не запускает processor заново. Ошибки сохраняют безопасный <code>error_type</code>, но не копируют exception message, в котором могут оказаться данные или секреты.</p><p>Не каждый сбой effect разрешает fallback. Если adapter доказывает, что effect не произошёл (<code>EffectNotApplied</code>), старый путь можно вызвать по контракту. Если состояние неизвестно — например, соединение оборвалось после отправки запроса, — runner возвращает <code>effect_state_unknown</code> и блокирует автоматический fallback. Сначала нужна reconciliation; иначе recovery может создать второй необратимый effect.</p><p>Референсный <code>Checkpoint</code> хранится только в памяти процесса. Это достаточный способ увидеть механизм локально, но не обещание durability. Если restart входит в spec, подключи проверенный checkpoint 7.3 и отдельно воспроизведи restart scenario.</p><h2>Шаг 4. Замени только нужные adapters</h2><p>Обязательный путь остаётся локальным и воспроизводимым:</p><ol><li>Безопасная fixture проходит через настоящую business boundary и детерминированный processor.</li><li>Policy, budget, approval, fallback и event contracts выполняются реальным кодом, а не комментариями.</li><li>Acceptance tests доказывают happy path и минимум один существенный failure path.</li></ol><p>После этого, если 12.1 требует и разрешает интеграцию, замени один adapter:</p><ul><li>локальный processor → model/provider adapter;</li><li>статичный approved corpus → RAG adapter;</li><li>локальный effect → разрешённый API или MCP capability;</li><li>in-memory checkpoint → durable state;</li><li>один processor → agent loop только для действительно динамического плана.</li></ul><p>Сохрани одинаковые Request/Result и scenario IDs до и после замены. Если для реального adapter нужно переписать весь контракт, walking skeleton выявил архитектурный разрыв — вернись в <code>revise</code>, а не маскируй его новым wrapper.</p><p>Реальный provider path не заменяет локальный. Локальная fixture остаётся regression proof на случай недоступной сети, rate limit или смены модели.</p><h2>Шаг 5. Подготовь evidence для 12.3</h2><p>Один успешный запуск доказывает связность, но ещё не доказывает эффект. Для перехода в 12.3 собери:</p><ul><li>воспроизводимые команды setup/run/test без секретов;</li><li>версию спецификации и точный scope;</li><li>component decisions <code>required / not_needed / deferred</code>;</li><li>успешный trace с accepted outcome;</li><li>один существенный failure trace с ожидаемым safe decision;</li><li>результаты regression cases;</li><li>safe measurement events, из которых можно получить after-метрики;</li><li>известные ограничения и открытые gaps;</li><li>решение <code>ready_for_measurement / revise / blocked</code> с evidence IDs.</li></ul><p><code>ready_for_measurement</code> означает только, что реализацию можно измерять в разрешённом scope. Это не production approval и не утверждение, что target уже достигнут.</p><h2>Практика: собери личный вертикальный срез</h2><p>Курс клонировать не нужно. Создай личную структуру:</p><pre><code>ai-native-work/course-work/phase-12/12.2-capstone-build/
+├── src/
+│   └── solution.py
+├── tests/
+│   └── test_acceptance.py
+├── fixtures/
+├── evidence/
+│   ├── build-record.md
+│   ├── happy-path.jsonl
+│   └── failure-path.jsonl
+└── README.md</code></pre><p>Используй <a href="#f-phases-12-capstone-02-building-the-solution-code-solution-py"><code>code/solution.py</code></a> и <a href="#f-phases-12-capstone-02-building-the-solution-code-test-solution-py"><code>code/test_solution.py</code></a> как reference mechanism. Не выдавай <code>support_draft</code>, <code>preview</code>, <code>send</code> или примерные события за собственный Capstone.</p><ol><li>Перенеси из 12.1 точные input/output, stages, integrations, human boundary, fallback, events, cases, budget и stop conditions.</li><li>Заполни <a href="#f-phases-12-capstone-02-building-the-solution-outputs-build-record-md"><code>outputs/build-record.md</code></a> и поставь каждому компоненту <code>required / not_needed / deferred</code> с основанием.</li><li>До реализации запиши <code>A-HAPPY</code> и все применимые failure scenarios как tests с ожидаемым внешним поведением.</li><li>Собери локальный walking skeleton на безопасной fixture и минимальных adapters.</li><li>Проверь, что запрещённый input/source/destination блокируется до processor или effect в точной границе, заданной policy.</li><li>Если нужен human decision, докажи binding к contract/request/output, pause/reject/approve и отсутствие повторной генерации между approval и effect.</li><li>Воспроизведи processor, budget или destination failure, который реалистичен для твоего scope; отличи доказанный <code>not_applied</code> от неизвестного состояния effect и исключи автоматический повтор при неопределённости.</li><li>Проверь event schema маркером: raw payload, output, secret и лишние identifiers не должны попасть в evidence.</li><li>При необходимости замени один local adapter реальным разрешённым adapter и повтори те же tests; обязательный локальный путь сохрани.</li><li>Сохрани команды, два traces, test report, ограничения и решение <code>ready_for_measurement / revise / blocked</code>.</li></ol><p>Минимальные команды для референса:</p><pre><code>pytest code -q
+python code/solution.py</code></pre><p>В личной папке команды должны соответствовать твоей структуре и быть записаны в <code>build-record.md</code>. Другой человек должен запустить локальный acceptance path без чтения этого урока и без доступа к твоей истории чата.</p><h3>Как проверить результат</h3><ul><li>Реализация следует версии спецификации, а не названию проекта.</li><li>Happy path проходит от входной до выходной границы и оставляет accepted outcome.</li><li>Минимум один существенный failure path воспроизведён, а safe decision совпал с контрактом.</li><li>Ни один необязательный компонент не добавлен ради демонстрации курса.</li><li>Approval, fallback, budget и stop conditions исполняются кодом там, где применимы.</li><li>Events позволяют посчитать after-метрики 12.3 и не содержат raw sensitive data.</li><li>Команды и evidence воспроизводимы, а ограничения названы честно.</li></ul><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> поручай ИИ предложить interfaces, scaffolding adapters, fixtures и failure scenarios по готовому build contract. Не поручай ему выбирать новый scope, снимать blocker или самостоятельно объявлять integration разрешённой.</li><li><strong>Description:</strong> передай версию спецификации, input/output schemas, allowed sources/destinations, human boundary, failure policy, event allowlist и acceptance cases. Запрети додумывать отсутствующие integrations и вставлять реальные данные в fixtures.</li><li><strong>Discernment:</strong> ищи contract drift: ИИ мог добавить удобный destination, повторно вызвать model после approval, проглотить exception, записать prompt в telemetry или заменить fallback успешным выдуманным ответом.</li><li><strong>Diligence:</strong> запусти happy и failure cases самостоятельно, просмотри effect log и events, проверь отсутствие marker, сохрани test report и повтори review после смены provider, policy, source или output schema.</li></ul><p>Пример запроса:</p><pre><code>По приложенному build contract предложи минимальный walking skeleton.
+Не добавляй agent, MCP, memory, RAG или routing без поля required.
+Сначала верни mapping contract field → interface → acceptance scenario.
+Затем предложи код только для локальных deterministic adapters.
+Для каждого внешнего effect укажи gate, failure behavior и safe event.
+Не используй реальные данные и не считай green tests production approval.</code></pre><h2>Правдоподобные ошибки</h2><ul><li><strong>Собрать showcase всех фаз.</strong> Лишний agent или MCP увеличивает failure surface и не доказывает outcome.</li><li><strong>Начать при <code>revise / blocked</code>.</strong> Код не закрывает отсутствие baseline, authority или разрешения на данные.</li><li><strong>Подменить walking skeleton набором стабов.</strong> Стаб полезен только как adapter; policy, fallback, events и acceptance boundary должны исполняться по-настоящему.</li><li><strong>Проверить только happy path.</strong> Тогда неизвестно, что произойдёт при самом дорогом или опасном отказе.</li><li><strong>Перегенерировать после approval.</strong> Human одобрил один output, а effect получил другой — approval недействителен.</li><li><strong>Назвать exception fallback.</strong> Падение программы — это failure; fallback должен вернуть согласованный безопасный путь или controlled stop.</li><li><strong>Логировать всё для удобства.</strong> Raw payload/output в telemetry нарушает data contract и мешает безопасно передать evidence.</li><li><strong>Верить общим тестам референса.</strong> Десять тестов урока доказывают только механизм runner; личный Capstone принимается по собственным scenario IDs.</li><li><strong>Удалить локальный путь после подключения API.</strong> Тогда rate limit или смена модели ломает воспроизводимость сборки и regression review.</li><li><strong>Объявить <code>ready_for_measurement</code> production approval.</strong> Это лишь переход к честному after-замеру в 12.3.</li></ul><h2>Проверка понимания</h2><p>Сценарии проверяют readiness gate, выбор компонентов, смысл walking skeleton, human boundary, fallback, budget и evidence для 12.3. Сначала назови правило своими словами, затем выбирай ответ.</p><div class="quiz-section" data-lesson="12.2"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны: они не входят в DoD и не заменяют evidence из личного вертикального среза. Не читай список подряд — открой только материал под текущее архитектурное решение или непонятный failure mode.</p><h3>Для любой траектории</h3><p>Эти материалы применимы и к детерминированному workflow без agent loop, но также остаются необязательными.</p><ul><li><a href="https://alistair.cockburn.us/hexagonal-architecture" target="_blank" rel="noopener">Alistair Cockburn — Hexagonal Architecture</a> — прочитай <code>Intent</code>, <code>Motivation</code> и примеры adapters, чтобы отделить логику процесса от UI, хранилища и внешних API.</li><li><a href="https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/" target="_blank" rel="noopener">AWS Builders' Library — Making retries safe with idempotent APIs</a> — разделы <code>Retrying and side effects</code> и <code>Reducing client complexity</code> связывают неопределённый результат внешнего вызова с reconciliation и idempotency key.</li><li><a href="https://www.anthropic.com/engineering/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building Effective Agents</a> — ограничься <code>What are agents?</code>, <code>When (and when not) to use agents</code> и <code>When and how to use frameworks</code>; материал помогает обосновать в том числе решение не строить агента.</li></ul><h3>Только для выбранной ветки</h3><ul><li><strong>Есть MCP integration:</strong> <a href="https://modelcontextprotocol.io/specification/2026-07-28" target="_blank" rel="noopener">MCP — Specification 2026-07-28</a> — прочитай <code>Overview</code>, <code>Tools</code> и <code>Security and Trust &amp; Safety</code>; остальная спецификация нужна только по мере реализации конкретной capability.</li><li><strong>Выбран Claude Agent SDK:</strong> <a href="https://code.claude.com/docs/en/agent-sdk/overview" target="_blank" rel="noopener">Claude Agent SDK — overview</a> — сопоставь agent loop, permissions, sessions и observability со своей спецификацией, не добавляя их автоматически.</li><li><strong>Выбран OpenAI Agents SDK:</strong> <a href="https://openai.github.io/openai-agents-python/" target="_blank" rel="noopener">OpenAI Agents SDK — overview</a> — начни с сравнения <code>Agents SDK or Responses API?</code>, затем переходи только к нужным tools, guardrails, sessions или tracing.</li><li><strong>Выбран graph runtime:</strong> <a href="https://docs.langchain.com/oss/python/langgraph/overview" target="_blank" rel="noopener">LangGraph — overview</a> — нужен, когда спецификация действительно требует durable execution, state или human-in-the-loop, а не просто последовательности функций.</li><li><strong>Реализуешь собственный agent loop:</strong> <a href="https://github.com/humanlayer/12-factor-agents" target="_blank" rel="noopener">humanlayer — 12-Factor Agents</a> — выбери факторы 5–9 и 12 про execution state, pause/resume, участие человека и control flow.</li><li><strong>Проект агентный и нужны failure scenarios:</strong> <a href="https://huyenchip.com/2025/01/07/agents.html" target="_blank" rel="noopener">Chip Huyen — Agents</a> — прочитай только <code>Agent Failure Modes and Evaluation</code> и преврати релевантные отказы в acceptance scenarios.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-code-test-solution-py" open data-test="1"><summary><span class="fname">code/test_solution.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import json
 
-run("проведи анализ архитектуры кода")
-   classify → "high"  ("анализ" и "код" — триггеры)
-   модель  → opus-4.8 ($5/$25)
-   n_in = 4×3 = 12, n_out = 20
-   cost = (12×5 + 20×25) / 1e6 = 560/1e6 ≈ $0.00056
-   → {..., model: "opus-4.8", level: "high", cost: 0.00056}
-
-в памяти: 2 задачи | total_cost() ≈ $0.000672</code></pre><p>Один конвейер сам направил дешёвую задачу на дешёвую модель, а дорогую — на топовую, и обе записал в память и телеметрию. Это и есть интеграция: роутинг (Ф9), инструмент (Ф6), память (Ф4/7) и учёт (Ф10) сработали вместе за один вызов.</p><p>Но вот <strong>честная граница скелета</strong>:</p><ul><li><strong>Стабы вместо реальных блоков.</strong> <code>_tool</code> возвращает строку, модель не вызывается — здесь важен <strong>контракт и проводка</strong>, а не интеллект. В проде <code>_tool</code> идёт через MCP-сервер, а <code>run</code> дергает реальную модель.</li><li><strong>Один проход, не цикл.</strong> Настоящий агент петляет reason→act→observe (Фаза 7), пока не решит задачу; скелет показывает единичный проход — каркас, на который навешивается цикл.</li><li><strong>Стоимость — оценка.</strong> <code>cost</code> из прокси-токенов; фактические берутся из телеметрии реальных вызовов (Фаза 10). Скелет учит <strong>куда</strong> класть учёт, а не даёт точную цифру.</li></ul><p>Поменяй стабы на реальные блоки курса — контракт «вход → роутинг → guardrail → инструмент → память → телеметрия → результат» не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери end-to-end процесс из кирпичей курса.</strong> Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/12.2-solution/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>solution.py</code>: словарь <code>ROUTE</code> (уровень → модель и цены), функцию <code>classify</code> и класс <code>Capstone</code>:</p><ul><li><strong><code>classify(task)</code></strong> — вернуть <code>"high"</code>, если в задаче есть стем сложности («анализ», «код», «сложн», «стратег»), иначе <code>"low"</code>.</li><li><strong><code>Capstone.__init__</code></strong> — завести <code>self.memory = {}</code> и <code>self.telemetry = []</code>.</li><li><strong><code>Capstone.run(task)</code></strong> — guardrail (пустая задача → <code>raise ValueError</code>); <code>classify</code> → выбрать модель и цены из <code>ROUTE</code>; вызвать инструмент; посчитать <code>cost</code> по токенам-прокси; записать в <code>memory</code> и <code>telemetry</code>; вернуть <code>{result, model, level, cost}</code>.</li><li><strong><code>Capstone.total_cost()</code></strong> — сумма <code>cost</code> по телеметрии.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_solution.py</code> зелёные — они проверяют: <code>classify</code> различает простое/сложное; простая задача → <code>haiku-4.5</code>/<code>low</code>, сложная → <code>opus-4.8</code>; память и телеметрия пополняются, <code>total_cost &gt; 0</code>; пустая задача → <code>ValueError</code> (guardrail).</p><pre><code>pytest code -q          # красное → реализуй solution.py → зелёное
-python code/solution.py # демо: простая→haiku, сложная→opus, итог по памяти и $</code></pre><p><strong>Подсказка.</strong> Стем-триггеры ищи в <code>task.lower()</code> через <code>any(w in low for w in (...))</code> (как в Фазе 9 — морфология ломает точное совпадение, поэтому стемы). Цены держи в <code>ROUTE</code> рядом с моделью, чтобы <code>run</code> брал их одним обращением.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Интеграция в рабочий инструмент (мульти-провайдер): замени стабы на реальные блоки курса.</p><ul><li><strong>Агент</strong> — цикл reason→act→observe (Фаза 7) на Claude Agent SDK или OpenAI Agents SDK вместо единичного прохода.</li><li><strong>Инструменты и данные</strong> — через MCP-сервер (Фаза 6, актуальная спека 2025-11-25): доступ к БД/файлам с контролем прав и allowlist (6.5, 11.1, 11.5).</li><li><strong>Cost-aware</strong> — роутер/каскад (Фаза 9), кэш и batch: <code>classify</code> тут — упрощённый роутер, в проде добавь quality-gate и кэш префикса.</li><li><strong>Память</strong> — модуль из 4.2 (релевантность + свежесть) вместо словаря; <strong>наблюдаемость</strong> — телеметрия и трейсинг (Фаза 10) вместо списка.</li><li><strong>Встрой безопасно</strong> — за фича-флагом с fallback на старый путь (10.1), чтобы откат был мгновенным, а не выкатывай «в лоб».</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Работающий end-to-end процесс → <a href="#f-phases-12-capstone-02-building-the-solution-outputs-solution-py"><code>outputs/solution.py</code></a></p><p>Скелет процесса под твою спеку (12.1) — с правильными стыками роутинга, guardrail'а, инструмента, памяти и телеметрии. Замени стабы на реальные блоки, встрой за фича-флагом — и переходи к замерам эффекта и защите (12.3).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Собирать новый кубик вместо интеграции.</strong> Capstone — оркестрация изученного, а не изобретение механизма. Ценность на стыках блоков, а не в новом коде.</li><li><strong>Пропустить учёт и память.</strong> Без телеметрии не посчитать стоимость для защиты (12.3), без памяти теряется состояние процесса. Это не опционально — это часть конвейера.</li><li><strong>Один проход вместо цикла в проде.</strong> Скелет линеен; реальный агент петляет reason→act→observe (Ф7). Не приняв это, получишь «однократный» процесс там, где нужен итеративный.</li><li><strong>Дать инструменту прямой доступ без MCP-гейта.</strong> В проде инструмент идёт через MCP с контролем прав (6.5, 11.5), а не дергает БД напрямую из <code>run</code>.</li><li><strong>Выкатывать без фича-флага и fallback.</strong> Интеграция в живой инструмент без флага и отката (10.1) — риск: нечем быстро выключить, если пойдёт не так.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="12.2"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.anthropic.com/research/building-effective-agents" target="_blank" rel="noopener">Anthropic — Building Effective Agents</a> — паттерны сборки агентных систем.</li><li><a href="https://platform.claude.com/docs/en/agent-sdk/overview" target="_blank" rel="noopener">Anthropic — Agent SDK overview</a> — agent loop, инструменты, контекст.</li><li><a href="https://modelcontextprotocol.io/specification/2025-11-25" target="_blank" rel="noopener">MCP — Specification 2025-11-25</a> — актуальная спека подключения инструментов и данных.</li><li><a href="https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk" target="_blank" rel="noopener">Anthropic — Building agents with the Claude Agent SDK</a> — как реально собрать агента: context engineering через структуру файлов, дизайн инструментов, память на длинных задачах, субагенты.</li><li><a href="https://cdn.openai.com/business-guides-and-resources/a-practical-guide-to-building-agents.pdf" target="_blank" rel="noopener">OpenAI — A Practical Guide to Building Agents (PDF)</a> — мульти-провайдерный разбор: 3 компонента агента, выбор модели accuracy→cost/latency, дизайн инструментов, guardrails, multi-agent.</li><li><a href="https://github.com/humanlayer/12-factor-agents" target="_blank" rel="noopener">humanlayer — 12-Factor Agents</a> — 12 принципов надёжной сборки прод-агента: «агент — это просто софт», модульность, контроль над стейтом и промптами.</li><li><a href="https://github.com/anthropics/claude-cookbooks/tree/main/patterns/agents" target="_blank" rel="noopener">Anthropic — Claude Cookbooks: agent patterns</a> — минимальные рабочие реализации паттернов из Building Effective Agents (референс-код для сборки по образцу).</li><li><a href="https://huyenchip.com/2025/01/07/agents.html" target="_blank" rel="noopener">Chip Huyen — Agents</a> — эссе про tools + planning + failure modes с разбором «почему и как», а не только паттерны.</li><li><a href="https://docs.langchain.com/oss/python/langgraph/overview" target="_blank" rel="noopener">LangGraph — overview</a> — открытый (MIT) фреймворк оркестрации: short-/long-term memory, human-in-the-loop, durable execution.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-code-test-solution-py" open data-test="1"><summary><span class="fname">code/test_solution.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import pytest
-from solution import Capstone, classify
+from solution import (
+    ApprovalDecision,
+    BuildContract,
+    EffectNotApplied,
+    ProcessRunner,
+    Request,
+    StepResult,
+)
 
 
-def test_classify_routes_by_complexity():
-    assert classify("сделай саммари") == "low"
-    assert classify("проведи анализ кода") == "high"
+def make_contract(**overrides):
+    values = {
+        "contract_id": "capstone-spec-v1",
+        "allowed_task_types": frozenset({"support_draft"}),
+        "allowed_destinations": frozenset({"preview", "send"}),
+        "approval_destinations": frozenset(),
+        "max_cost_usd": 0.01,
+    }
+    values.update(overrides)
+    return BuildContract(**values)
 
 
-def test_run_routes_cheap_for_simple():
-    res = Capstone().run("переведи фразу")
-    assert res["model"] == "haiku-4.5"
-    assert res["level"] == "low"
+def step(output="draft", cost=0.002):
+    return StepResult(output=output, cost_usd=cost, usage_units=12, duration_ms=40)
 
 
-def test_run_routes_top_for_complex():
-    res = Capstone().run("сложный анализ архитектуры")
-    assert res["model"] == "opus-4.8"
+def test_happy_path_crosses_contract_processor_effect_and_events():
+    delivered = []
+    runner = ProcessRunner(
+        make_contract(),
+        processor=lambda request: step(output=f"draft:{request.request_id}"),
+        effect=lambda request, output: delivered.append((request.request_id, output)),
+    )
+
+    result = runner.run(Request("req-1", "support_draft", "safe fixture", "preview"))
+
+    assert result.status == "success"
+    assert result.output == "draft:req-1"
+    assert delivered == [("req-1", "draft:req-1")]
+    assert [(event["stage"], event["status"]) for event in result.events] == [
+        ("run", "received"),
+        ("contract", "allowed"),
+        ("process", "completed"),
+        ("budget", "allowed"),
+        ("effect", "completed"),
+        ("run", "completed"),
+    ]
 
 
-def test_memory_and_telemetry_recorded():
-    cap = Capstone()
-    cap.run("задача один")
-    cap.run("анализ задачи два")
-    assert len(cap.memory) == 2
-    assert len(cap.telemetry) == 2
-    assert cap.total_cost() &gt; 0
+def test_disallowed_destination_blocks_before_processor_or_effect():
+    called = []
+    runner = ProcessRunner(
+        make_contract(),
+        processor=lambda request: called.append("processor"),
+        effect=lambda request, output: called.append("effect"),
+    )
+
+    result = runner.run(Request("req-2", "support_draft", "safe fixture", "public_web"))
+
+    assert result.status == "blocked"
+    assert result.reason == "destination_not_allowed"
+    assert called == []
 
 
-def test_empty_task_blocked_by_guardrail():
-    with pytest.raises(ValueError):
-        Capstone().run("   ")
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-code-solution-py"><summary><span class="fname">code/solution.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Сборка решения: end-to-end процесс из кирпичей курса — Build It для урока 12.2.
+def test_approval_pauses_exact_output_and_resume_does_not_reprocess():
+    processor_calls = []
+    delivered = []
 
-Без зависимостей. Capstone собирает изученное в один процесс: маршрутизация по
-сложности (Фаза 9) → guardrail (Фаза 7) → вызов инструмента (Фаза 6) → запись в
-память (Фазы 4/7) → телеметрия токенов/стоимости (Фаза 10). В проде инструмент —
-через MCP, модель — реальная; здесь детерминированные стабы.
+    def processor(request):
+        processor_calls.append(request.request_id)
+        return step(output="reviewed draft")
+
+    runner = ProcessRunner(
+        make_contract(approval_destinations=frozenset({"send"})),
+        processor=processor,
+        effect=lambda request, output: delivered.append(output),
+    )
+
+    pending = runner.run(Request("req-3", "support_draft", "safe fixture", "send"))
+    decision = ApprovalDecision(
+        request_id="req-3",
+        output_digest=pending.checkpoint.output_digest,
+        approved=True,
+        reviewer="operator-1",
+    )
+    completed = runner.resume(pending.checkpoint, decision)
+
+    assert pending.status == "needs_approval"
+    assert delivered == ["reviewed draft"]
+    assert processor_calls == ["req-3"]
+    assert completed.status == "success"
+
+
+def test_approval_for_another_output_is_blocked_without_effect():
+    delivered = []
+    runner = ProcessRunner(
+        make_contract(approval_destinations=frozenset({"send"})),
+        processor=lambda request: step(output="exact draft"),
+        effect=lambda request, output: delivered.append(output),
+    )
+
+    pending = runner.run(Request("req-bound", "support_draft", "safe fixture", "send"))
+    wrong_decision = ApprovalDecision(
+        request_id="req-bound",
+        output_digest="digest-for-another-output",
+        approved=True,
+        reviewer="operator-1",
+    )
+    result = runner.resume(pending.checkpoint, wrong_decision)
+
+    assert result.status == "blocked"
+    assert result.reason == "approval_output_mismatch"
+    assert delivered == []
+
+
+def test_rejected_approval_uses_fallback_without_effect():
+    delivered = []
+    runner = ProcessRunner(
+        make_contract(approval_destinations=frozenset({"send"})),
+        processor=lambda request: step(),
+        effect=lambda request, output: delivered.append(output),
+        fallback=lambda request, reason: f"manual:{reason}",
+    )
+
+    pending = runner.run(Request("req-4", "support_draft", "safe fixture", "send"))
+    decision = ApprovalDecision(
+        request_id="req-4",
+        output_digest=pending.checkpoint.output_digest,
+        approved=False,
+        reviewer="operator-1",
+    )
+    rejected = runner.resume(pending.checkpoint, decision)
+
+    assert rejected.status == "fallback"
+    assert rejected.reason == "approval_rejected"
+    assert rejected.output == "manual:approval_rejected"
+    assert delivered == []
+
+
+def test_processor_failure_uses_controlled_fallback():
+    def broken_processor(request):
+        raise TimeoutError("raw provider details must not enter events")
+
+    runner = ProcessRunner(
+        make_contract(),
+        processor=broken_processor,
+        fallback=lambda request, reason: f"manual:{reason}",
+    )
+
+    result = runner.run(Request("req-5", "support_draft", "safe fixture", "preview"))
+
+    assert result.status == "fallback"
+    assert result.reason == "processor_failed"
+    assert result.events[-2]["error_type"] == "TimeoutError"
+
+
+def test_budget_cap_stops_effect_and_uses_fallback():
+    delivered = []
+    runner = ProcessRunner(
+        make_contract(max_cost_usd=0.001),
+        processor=lambda request: step(cost=0.003),
+        effect=lambda request, output: delivered.append(output),
+        fallback=lambda request, reason: f"manual:{reason}",
+    )
+
+    result = runner.run(Request("req-6", "support_draft", "safe fixture", "preview"))
+
+    assert result.status == "fallback"
+    assert result.reason == "budget_exceeded"
+    assert delivered == []
+
+
+def test_proven_not_applied_effect_uses_fallback():
+    def not_applied_effect(request, output):
+        raise EffectNotApplied("adapter proved that no external effect occurred")
+
+    runner = ProcessRunner(
+        make_contract(),
+        processor=lambda request: step(),
+        effect=not_applied_effect,
+        fallback=lambda request, reason: f"manual:{reason}",
+    )
+
+    result = runner.run(Request("req-7", "support_draft", "safe fixture", "preview"))
+
+    assert result.status == "fallback"
+    assert result.reason == "effect_not_applied"
+    assert result.events[-2]["error_type"] == "EffectNotApplied"
+
+
+def test_ambiguous_effect_failure_blocks_without_automatic_fallback():
+    fallback_calls = []
+
+    def ambiguous_effect(request, output):
+        raise ConnectionError("the adapter cannot prove whether the effect occurred")
+
+    runner = ProcessRunner(
+        make_contract(),
+        processor=lambda request: step(),
+        effect=ambiguous_effect,
+        fallback=lambda request, reason: fallback_calls.append(reason),
+    )
+
+    result = runner.run(Request("req-8", "support_draft", "safe fixture", "preview"))
+
+    assert result.status == "blocked"
+    assert result.reason == "effect_state_unknown"
+    assert result.events[-1]["error_type"] == "ConnectionError"
+    assert fallback_calls == []
+
+
+def test_safe_events_do_not_contain_raw_payload_or_output():
+    secret_marker = "PRIVATE-CUSTOMER-TEXT"
+    runner = ProcessRunner(make_contract(), processor=lambda request: step(output=secret_marker))
+
+    result = runner.run(Request("req-9", "support_draft", secret_marker, "preview"))
+    serialized_events = json.dumps(result.events, ensure_ascii=False)
+
+    assert secret_marker not in serialized_events
+    assert result.output == secret_marker
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-code-solution-py"><summary><span class="fname">code/solution.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Provider-neutral walking skeleton for lesson 12.2.
+
+The runner does not require an agent, MCP, memory, RAG, or model routing. Those
+components belong in a personal Capstone only when the specification from 12.1
+requires them. The mandatory mechanism here is the integration boundary:
+
+validate scope -&gt; process -&gt; enforce budget -&gt; pause for exact approval when
+needed -&gt; apply an effect -&gt; emit safe events. Pre-effect failures can use a
+controlled fallback; an ambiguous external effect fails closed.
+
+The example uses deterministic adapters and needs only the standard library.
 """
 
-
-def classify(task):
-    """Роутинг по сложности (Фаза 9)."""
-    return "high" if any(w in task.lower() for w in ("анализ", "код", "сложн", "стратег")) else "low"
-
-
-# (модель, цена входа, цена выхода за 1M) — как в Фазе 9
-ROUTE = {"low": ("haiku-4.5", 1.0, 5.0), "high": ("opus-4.8", 5.0, 25.0)}
+import hashlib
+from dataclasses import dataclass
+from typing import Callable, Dict, FrozenSet, Optional, Tuple
 
 
-class Capstone:
-    """End-to-end процесс: роутинг → guardrail → инструмент → память → телеметрия."""
+Event = Dict[str, object]
 
-    def __init__(self):
-        self.memory = {}
-        self.telemetry = []
 
-    def _tool(self, task):
-        """Инструмент (в проде — через MCP, Фаза 6)."""
-        return f"результат: {task}"
+@dataclass(frozen=True)
+class BuildContract:
+    """Executable subset of the 12.1 handoff used by this walking skeleton."""
 
-    def run(self, task):
-        if not task.strip():                                  # guardrail (Фаза 7)
-            raise ValueError("пустая задача")
-        level = classify(task)                                # роутинг (Фаза 9)
-        model, p_in, p_out = ROUTE[level]
-        result = self._tool(task)                             # действие (Фаза 6)
-        n_in, n_out = len(task.split()) * 3, 20
-        cost = round((n_in * p_in + n_out * p_out) / 1e6, 6)  # стоимость (Фаза 9)
-        self.memory[task] = result                            # память (Фазы 4/7)
-        self.telemetry.append({"task": task, "model": model,  # телеметрия (Фаза 10)
-                               "level": level, "cost": cost})
-        return {"result": result, "model": model, "level": level, "cost": cost}
+    contract_id: str
+    allowed_task_types: FrozenSet[str]
+    allowed_destinations: FrozenSet[str]
+    approval_destinations: FrozenSet[str] = frozenset()
+    max_cost_usd: Optional[float] = None
 
-    def total_cost(self):
-        return round(sum(t["cost"] for t in self.telemetry), 6)
+    def __post_init__(self):
+        if not self.contract_id.strip():
+            raise ValueError("contract_id must not be empty")
+        if not self.allowed_task_types:
+            raise ValueError("allowed_task_types must not be empty")
+        if not self.allowed_destinations:
+            raise ValueError("allowed_destinations must not be empty")
+        if not self.approval_destinations &lt;= self.allowed_destinations:
+            raise ValueError("approval destinations must also be allowed")
+        if self.max_cost_usd is not None and self.max_cost_usd &lt;= 0:
+            raise ValueError("max_cost_usd must be positive")
+
+
+@dataclass(frozen=True)
+class Request:
+    request_id: str
+    task_type: str
+    payload: str
+    destination: str
+
+
+@dataclass(frozen=True)
+class StepResult:
+    """Output plus the safe measurements required by the 12.1 contract."""
+
+    output: str
+    cost_usd: float
+    usage_units: int
+    duration_ms: int
+
+    def __post_init__(self):
+        if self.cost_usd &lt; 0 or self.usage_units &lt; 0 or self.duration_ms &lt; 0:
+            raise ValueError("measurements must be non-negative")
+
+
+@dataclass(frozen=True)
+class Checkpoint:
+    """Exact prepared output paused before an approved effect.
+
+    This teaching checkpoint lives in memory. If the personal specification
+    requires restart durability, replace it with the mechanism from lesson 7.3.
+    """
+
+    request: Request
+    step: StepResult
+    events: Tuple[Event, ...]
+    output_digest: str
+
+
+@dataclass(frozen=True)
+class ApprovalDecision:
+    """A human decision bound to one request and one prepared output."""
+
+    request_id: str
+    output_digest: str
+    approved: bool
+    reviewer: str
+
+
+@dataclass(frozen=True)
+class RunResult:
+    status: str
+    output: Optional[str]
+    reason: Optional[str]
+    events: Tuple[Event, ...]
+    checkpoint: Optional[Checkpoint] = None
+
+
+class EffectNotApplied(Exception):
+    """An effect adapter can prove that no external effect occurred."""
+
+
+class ProcessRunner:
+    """Run one vertical slice through contract, adapters, gates, and evidence."""
+
+    def __init__(
+        self,
+        contract: BuildContract,
+        processor: Callable[[Request], StepResult],
+        effect: Optional[Callable[[Request, str], None]] = None,
+        fallback: Optional[Callable[[Request, str], str]] = None,
+    ):
+        self.contract = contract
+        self.processor = processor
+        self.effect = effect
+        self.fallback = fallback
+
+    def _emit(self, events, request, stage, status, **safe_fields):
+        event = {
+            "contract_id": self.contract.contract_id,
+            "request_id": request.request_id,
+            "task_type": request.task_type,
+            "stage": stage,
+            "status": status,
+        }
+        event.update(safe_fields)
+        events.append(event)
+
+    @staticmethod
+    def _finish(status, output, reason, events, checkpoint=None):
+        return RunResult(status, output, reason, tuple(events), checkpoint)
+
+    def _approval_digest(self, request, step):
+        bound_value = "\x00".join(
+            (self.contract.contract_id, request.request_id, request.destination, step.output)
+        )
+        return hashlib.sha256(bound_value.encode("utf-8")).hexdigest()
+
+    def _validate(self, request):
+        if not request.request_id.strip():
+            return "missing_request_id"
+        if not request.payload.strip():
+            return "empty_payload"
+        if request.task_type not in self.contract.allowed_task_types:
+            return "task_type_not_allowed"
+        if request.destination not in self.contract.allowed_destinations:
+            return "destination_not_allowed"
+        return None
+
+    def _use_fallback(self, request, reason, events):
+        if self.fallback is None:
+            self._emit(events, request, "fallback", "unavailable", reason=reason)
+            return self._finish("blocked", None, reason, events)
+
+        try:
+            output = self.fallback(request, reason)
+        except Exception as exc:  # log the safe type, never the raw message
+            self._emit(
+                events,
+                request,
+                "fallback",
+                "failed",
+                reason=reason,
+                error_type=type(exc).__name__,
+            )
+            return self._finish("blocked", None, "fallback_failed", events)
+
+        self._emit(events, request, "fallback", "completed", reason=reason)
+        return self._finish("fallback", output, reason, events)
+
+    def _commit(self, request, step, events):
+        if self.effect is not None:
+            try:
+                self.effect(request, step.output)
+            except EffectNotApplied as exc:
+                self._emit(
+                    events,
+                    request,
+                    "effect",
+                    "not_applied",
+                    error_type=type(exc).__name__,
+                )
+                return self._use_fallback(request, "effect_not_applied", events)
+            except Exception as exc:
+                self._emit(
+                    events,
+                    request,
+                    "effect",
+                    "unknown",
+                    error_type=type(exc).__name__,
+                )
+                return self._finish("blocked", None, "effect_state_unknown", events)
+            self._emit(events, request, "effect", "completed")
+        else:
+            self._emit(events, request, "effect", "not_applicable")
+
+        self._emit(events, request, "run", "completed")
+        return self._finish("success", step.output, None, events)
+
+    def run(self, request):
+        """Prepare and, when allowed, complete one request."""
+
+        events = []
+        self._emit(events, request, "run", "received")
+
+        violation = self._validate(request)
+        if violation:
+            self._emit(events, request, "contract", "blocked", reason=violation)
+            return self._finish("blocked", None, violation, events)
+        self._emit(events, request, "contract", "allowed")
+
+        try:
+            step = self.processor(request)
+        except Exception as exc:
+            self._emit(
+                events,
+                request,
+                "process",
+                "failed",
+                error_type=type(exc).__name__,
+            )
+            return self._use_fallback(request, "processor_failed", events)
+
+        self._emit(
+            events,
+            request,
+            "process",
+            "completed",
+            usage_units=step.usage_units,
+            cost_usd=step.cost_usd,
+            duration_ms=step.duration_ms,
+        )
+
+        limit = self.contract.max_cost_usd
+        if limit is not None and step.cost_usd &gt; limit:
+            self._emit(
+                events,
+                request,
+                "budget",
+                "blocked",
+                actual_cost_usd=step.cost_usd,
+                limit_usd=limit,
+            )
+            return self._use_fallback(request, "budget_exceeded", events)
+        self._emit(events, request, "budget", "allowed", limit_usd=limit)
+
+        if request.destination in self.contract.approval_destinations:
+            self._emit(events, request, "approval", "pending")
+            checkpoint = Checkpoint(
+                request,
+                step,
+                tuple(events),
+                self._approval_digest(request, step),
+            )
+            return self._finish(
+                "needs_approval",
+                step.output,
+                "human_approval_required",
+                events,
+                checkpoint,
+            )
+
+        return self._commit(request, step, events)
+
+    def resume(self, checkpoint, decision):
+        """Resume the exact prepared output without running the processor again."""
+
+        request = checkpoint.request
+        events = list(checkpoint.events)
+        invalid_reason = None
+        if not decision.reviewer.strip():
+            invalid_reason = "missing_reviewer"
+        elif decision.request_id != request.request_id:
+            invalid_reason = "approval_request_mismatch"
+        elif decision.output_digest != checkpoint.output_digest:
+            invalid_reason = "approval_output_mismatch"
+
+        if invalid_reason:
+            self._emit(events, request, "approval", "invalid", reason=invalid_reason)
+            return self._finish("blocked", None, invalid_reason, events)
+
+        if not decision.approved:
+            self._emit(events, request, "approval", "rejected")
+            return self._use_fallback(request, "approval_rejected", events)
+
+        self._emit(events, request, "approval", "approved")
+        return self._commit(request, checkpoint.step, events)
+
+
+def example_processor(request):
+    """A deterministic adapter; replace it with only what the 12.1 spec needs."""
+
+    return StepResult(
+        output=f"черновик: {request.payload}",
+        cost_usd=0.002,
+        usage_units=len(request.payload.split()),
+        duration_ms=40,
+    )
+
+
+def example_fallback(request, reason):
+    return f"ручной путь для {request.request_id}: {reason}"
 
 
 if __name__ == "__main__":
-    cap = Capstone()
-    print(cap.run("сделай саммари письма"))           # простое → haiku
-    print(cap.run("проведи анализ архитектуры кода"))  # сложное → opus
-    print("в памяти задач:", len(cap.memory), "| итого $:", cap.total_cost())
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-outputs-solution-py" open><summary><span class="fname">outputs/solution.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Сборка решения: end-to-end процесс из кирпичей курса — Build It для урока 12.2.
+    delivered = []
+    contract = BuildContract(
+        contract_id="capstone-spec-v1",
+        allowed_task_types=frozenset({"support_draft"}),
+        allowed_destinations=frozenset({"preview", "send"}),
+        approval_destinations=frozenset({"send"}),
+        max_cost_usd=0.01,
+    )
+    runner = ProcessRunner(
+        contract,
+        example_processor,
+        effect=lambda request, output: delivered.append((request.request_id, output)),
+        fallback=example_fallback,
+    )
 
-Без зависимостей. Capstone собирает изученное в один процесс: маршрутизация по
-сложности (Фаза 9) → guardrail (Фаза 7) → вызов инструмента (Фаза 6) → запись в
-память (Фазы 4/7) → телеметрия токенов/стоимости (Фаза 10). В проде инструмент —
-через MCP, модель — реальная; здесь детерминированные стабы.
-"""
+    preview = runner.run(Request("req-1", "support_draft", "ответ о возврате", "preview"))
+    pending = runner.run(Request("req-2", "support_draft", "ответ о доставке", "send"))
+    decision = ApprovalDecision(
+        request_id="req-2",
+        output_digest=pending.checkpoint.output_digest,
+        approved=True,
+        reviewer="operator-1",
+    )
+    sent = runner.resume(pending.checkpoint, decision)
 
+    print("preview:", preview.status, preview.output)
+    print("approval:", pending.status, "-&gt;", sent.status)
+    print("delivered:", delivered)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-02-building-the-solution-outputs-build-record-md" open><summary><span class="fname">outputs/build-record.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Build record 12.2: vertical slice и evidence
 
-def classify(task):
-    """Роутинг по сложности (Фаза 9)."""
-    return "high" if any(w in task.lower() for w in ("анализ", "код", "сложн", "стратег")) else "low"
+Этот документ фиксирует не объём написанного кода, а соответствие реализации
+`ready`-спецификации 12.1. Удали примеры и заполни фактическими ссылками, командами и
+результатами собственного Capstone.
 
+## 1. Паспорт сборки
 
-# (модель, цена входа, цена выхода за 1M) — как в Фазе 9
-ROUTE = {"low": ("haiku-4.5", 1.0, 5.0), "high": ("opus-4.8", 5.0, 25.0)}
+| Поле | Значение |
+|---|---|
+| Capstone / rollout ID | `&lt;...&gt;` |
+| Ссылка на спецификацию 12.1 | `&lt;path / URL / version&gt;` |
+| Decision 12.1 | `ready` |
+| Точный разрешённый scope | `&lt;...&gt;` |
+| Environment | `&lt;local fixture / sandbox / internal demo / другое&gt;` |
+| Build owner | `&lt;...&gt;` |
+| Review date | `&lt;YYYY-MM-DD&gt;` |
+| Текущий build decision | `&lt;ready_for_measurement / revise / blocked&gt;` |
 
+Если decision 12.1 не был `ready`, останови сборку и вернись к указанному owner/action.
 
-class Capstone:
-    """End-to-end процесс: роутинг → guardrail → инструмент → память → телеметрия."""
+## 2. Component decisions
 
-    def __init__(self):
-        self.memory = {}
-        self.telemetry = []
+Компонент не обязан быть в проекте только потому, что изучался в курсе.
 
-    def _tool(self, task):
-        """Инструмент (в проде — через MCP, Фаза 6)."""
-        return f"результат: {task}"
+| Компонент | Решение `required / not_needed / deferred` | Какое свойство процесса обеспечивает | Evidence / причина | Trigger пересмотра |
+|---|---|---|---|---|
+| Детерминированный код | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Model call | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| RAG | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Tool/API/MCP | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| State/memory | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Agent loop | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Router/cascade | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Multi-agent | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-    def run(self, task):
-        if not task.strip():                                  # guardrail (Фаза 7)
-            raise ValueError("пустая задача")
-        level = classify(task)                                # роутинг (Фаза 9)
-        model, p_in, p_out = ROUTE[level]
-        result = self._tool(task)                             # действие (Фаза 6)
-        n_in, n_out = len(task.split()) * 3, 20
-        cost = round((n_in * p_in + n_out * p_out) / 1e6, 6)  # стоимость (Фаза 9)
-        self.memory[task] = result                            # память (Фазы 4/7)
-        self.telemetry.append({"task": task, "model": model,  # телеметрия (Фаза 10)
-                               "level": level, "cost": cost})
-        return {"result": result, "model": model, "level": level, "cost": cost}
+## 3. Перенос build contract из 12.1
 
-    def total_cost(self):
-        return round(sum(t["cost"] for t in self.telemetry), 6)
+| Поле | Фактический контракт сборки | Где исполняется | Test / evidence ID |
+|---|---|---|---|
+| Input contract | `&lt;schema / source / validation / data class&gt;` | `&lt;module:function&gt;` | `&lt;...&gt;` |
+| Output contract | `&lt;schema / accepted outcome / prohibited output&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Обязательные stages | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Разрешённые integrations | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Human decision point | `&lt;before which exact effect / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Fallback / rollback | `&lt;old path + trigger&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Measurement events | `&lt;event schema / safe fields&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Regression cases | `&lt;case IDs&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Budget enforcement | `&lt;cap + hold/fallback/stop&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Build stop conditions | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
+## 4. Архитектура walking skeleton
 
-if __name__ == "__main__":
-    cap = Capstone()
-    print(cap.run("сделай саммари письма"))           # простое → haiku
-    print(cap.run("проведи анализ архитектуры кода"))  # сложное → opus
-    print("в памяти задач:", len(cap.memory), "| итого $:", cap.total_cost())
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+```text
+&lt;actual input boundary&gt;
+→ &lt;validation / policy&gt;
+→ &lt;required processing stages&gt;
+→ &lt;budget / quality / human gates where applicable&gt;
+→ &lt;effect or accepted output boundary&gt;
+→ &lt;measurement evidence&gt;
+↘ &lt;fallback / controlled stop on named failures&gt;
+```
+
+### Adapter map
+
+| Boundary | Local deterministic adapter | Разрешённый real adapter, если применим | Failure behavior | Owner |
+|---|---|---|---|---|
+| Processor | `&lt;...&gt;` | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Data/source | `&lt;...&gt;` | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Effect/destination | `&lt;...&gt;` | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| State/checkpoint | `&lt;...&gt;` | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Telemetry | `&lt;...&gt;` | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 5. Воспроизводимость
+
+### Setup
+
+```bash
+&lt;commands without secrets&gt;
+```
+
+### Local run
+
+```bash
+&lt;command&gt;
+```
+
+### Acceptance tests
+
+```bash
+&lt;command&gt;
+```
+
+- **Dependency manifest / lock:** `&lt;path / none&gt;`.
+- **Fixture source and safety status:** `&lt;...&gt;`.
+- **Required environment variables:** `&lt;names only; no values / none&gt;`.
+- **Network requirement:** `&lt;none / optional adapter / required and why&gt;`.
+
+## 6. Acceptance matrix
+
+Добавляй только применимые scenarios. Для `not_applicable` укажи причину и trigger.
+
+| Scenario ID | Изменение | Ожидаемое поведение | Фактический результат | Evidence path | Decision |
+|---|---|---|---|---|---|
+| `A-HAPPY` | разрешённый типовой input | accepted output + safe event | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;pass/fail&gt;` |
+| `A-INPUT` | invalid/prohibited input | block до запрещённого stage/effect | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-SCOPE` | новый source/task/destination | block + re-review trigger | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-PROCESS` | processor/provider failure | fallback или controlled block | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-APPROVAL` | approve/reject exact output | decision bound to contract/request/output; no effect before approval; no regeneration | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-BUDGET` | cap exceeded | agreed hold/fallback/stop before effect | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-EFFECT` | destination failure | proven `not_applied` → agreed recovery; unknown state → block + reconciliation, no auto-repeat | `&lt;... / not_applicable&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `A-EVENT` | sensitive marker | marker absent from events/errors | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;regression ID&gt;` | `&lt;case from 12.1/previous phases&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 7. Два обязательных traces
+
+### Успешный trace
+
+- **Input fixture ID:** `&lt;...&gt;`.
+- **Stages and correlation IDs:** `&lt;...&gt;`.
+- **Accepted outcome:** `&lt;...&gt;`.
+- **Effect evidence или `not_applicable`:** `&lt;...&gt;`.
+- **Measurement event:** `&lt;path / ID&gt;`.
+- **Почему trace соответствует scope:** `&lt;...&gt;`.
+
+### Существенный failure trace
+
+- **Scenario ID:** `&lt;...&gt;`.
+- **Injected failure:** `&lt;...&gt;`.
+- **Последний разрешённый stage:** `&lt;...&gt;`.
+- **Fallback / controlled stop:** `&lt;...&gt;`.
+- **Доказательство отсутствия запрещённого/повторного effect:** `&lt;...&gt;`.
+- **Safe event / error evidence:** `&lt;path / ID&gt;`.
+
+## 8. Measurement handoff в 12.3
+
+| Metric ID из 12.1 | Единица наблюдения | After source/event | Formula-ready fields | Sample/window status | Owner |
+|---|---|---|---|---|---|
+| `&lt;M-OUT-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;not_started / collecting / complete&gt;` | `&lt;...&gt;` |
+| `&lt;M-GR-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;M-OPS-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Проверка сопоставимости с baseline:** `&lt;same unit/task mix/period rules or gap&gt;`.
+- **Что ещё нельзя утверждать до 12.3:** `&lt;...&gt;`.
+
+## 9. Governance и безопасное evidence
+
+- **Связанные record IDs 11.1–11.5:** `&lt;...&gt;`.
+- **Проверенные executable constraints:** `&lt;...&gt;`.
+- **Открытые/reopened blockers:** `&lt;none / ...&gt;`.
+- **Какие raw fields запрещены в logs/traces:** `&lt;...&gt;`.
+- **Как проверено отсутствие raw data/secrets:** `&lt;marker test / scanner / review&gt;`.
+- **Изменения scope, потребовавшие повторного review:** `&lt;none / ...&gt;`.
+
+## 10. Ограничения и итоговое решение
+
+- **Известные ограничения:** `&lt;...&gt;`.
+- **Непроверенные assumptions:** `&lt;...&gt;`.
+- **Deferred components и почему:** `&lt;...&gt;`.
+- **Build decision:** `&lt;ready_for_measurement / revise / blocked&gt;`.
+- **Основание:** `&lt;spec/test/trace/record IDs&gt;`.
+- **Decision owner:** `&lt;...&gt;`.
+- **Следующий шаг:** `&lt;собирать after sample в 12.3 / исправить / закрыть blocker&gt;`.
+- **Trigger повторного build review:** `&lt;provider/policy/source/schema/scope change / другое&gt;`.
+
+## Рубрика приёмки
+
+- [ ] Сборка начата только после воспроизводимого `ready` в 12.1.
+- [ ] Реализация использует точные input/output и scope, а не только название проекта.
+- [ ] Каждый компонент имеет решение `required / not_needed / deferred` с основанием.
+- [ ] Walking skeleton проходит всю фактическую границу от input до accepted output/effect и evidence.
+- [ ] Локальный deterministic path запускается без сети, платного API и истории чата.
+- [ ] `A-HAPPY` и минимум один существенный failure scenario воспроизводимы tests.
+- [ ] Применимые policy, approval, budget, fallback и stop conditions исполняются кодом.
+- [ ] Approval связано с contract ID, request ID, digest точного output и named reviewer; approve не запускает processing повторно.
+- [ ] Failure trace доказывает отсутствие запрещённого или скрытого повторного effect.
+- [ ] Measurement events содержат нужные IDs/поля и не содержат raw sensitive data или secrets.
+- [ ] Команды setup/run/test и dependency manifest позволяют повторить результат.
+- [ ] After-source связан с metric IDs 12.1, но эффект не объявлен до достаточного замера 12.3.
+- [ ] Ограничения и gaps названы; `ready_for_measurement` не выдан за production approval.
+- [ ] Итоговое решение следует из test/trace/governance evidence.
+
+Если применимый пункт не выполнен, решение должно быть `revise` или `blocked`, а не
+`ready_for_measurement`.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> личная спецификация имела <code>ready</code>; минимальный vertical slice следует её input/output, constraints и component decisions; happy path и минимум один существенный failure path воспроизводятся tests; approval/fallback/budget/events работают там, где применимы; сохранены safe traces и build record; решение <code>ready_for_measurement / revise / blocked</code> обосновано evidence и передаёт 12.3 данные без скрытых предположений. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/process-selection-and-spec/"><small>← 12.1</small>Выбор процесса и спецификация</a><a href="../../lessons/presentation-and-defense/" style="text-align:right"><small>12.3 →</small>Презентация и защита</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=bb1a180a2fb4"></script>
-  <script src="../../progress.js?v=bb1a180a2fb4"></script>
-  <script src="../../header.js?v=bb1a180a2fb4"></script>
-  <script src="../../app.js?v=bb1a180a2fb4"></script>
+  <script src="../../data.js?v=15959f39e0f8"></script>
+  <script src="../../progress.js?v=15959f39e0f8"></script>
+  <script src="../../header.js?v=15959f39e0f8"></script>
+  <script src="../../app.js?v=15959f39e0f8"></script>
 </body>
 </html>
