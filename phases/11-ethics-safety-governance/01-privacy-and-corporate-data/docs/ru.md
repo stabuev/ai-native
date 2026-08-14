@@ -1,131 +1,318 @@
 # Урок 11.1 · Конфиденциальность и корпоративные данные
 
-**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** Оценить риски, настроить приватность и написать политику использования ИИ.
+**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** Оценить риски,
+настроить приватность и написать политику использования ИИ.
+
+**Результат урока:** для одного rollout из Фазы 10 классифицировать поверхности данных,
+проверить свойства конкретного канала и обосновать решение `allow_redacted`, `block` или
+`escalate`; затем закрепить решение fail-closed привратником и data-handling record.
 <!-- exercise -->
 
-**Это вход в Фазу 11 — ответственность.** Мы научились строить, считать и выкатывать ИИ. Теперь — про то, что строить ИИ, который не навредит, не опция. И первый риск, с которым сталкивается любая команда, — утечка данных.
+**Requires:** evidence bundle Фазы 10 или его синтетическая копия, Python 3 и `pytest`.
+Build It работает без сети и API-ключей. Не переноси реальные персональные данные,
+секреты или рабочие payloads в учебную папку: описывай поля и используй синтетические
+значения.
 
-Открой evidence bundle Фазы 10: integration plan 10.1, monitoring plan 10.2, telemetry
-plan 10.3 и tracing plan 10.4. Они описывают не только поля trace, но весь data inventory
-production-контура: что процесс передаёт модели и получает обратно, какие safe events,
-snapshots, alerts, usage records, manifests и spans сохраняются, куда они экспортируются,
-кто имеет доступ и каков retention. В этом уроке тот же принцип минимизации применяется
-ко всем этим поверхностям, а не только к observability metadata или входному тексту.
+## От production evidence к решению о данных
 
-> **MOTTO.** Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.
+В Фазе 10 ты связал integration plan, monitoring snapshot, usage records и trace одной
+feature, task class, rollout segment и rollout ID. Этот bundle показал, **какие данные
+система уже передаёт и сохраняет**. Теперь нужно решить, допустимо ли это.
 
-## PROBLEM
+Рассмотрим один rollout: AI-шаг делает краткое резюме обращения клиента. В нём есть как
+минимум шесть поверхностей данных:
 
-Самый частый ИИ-инцидент в компании прозаичен: сотрудник вставил в чат клиентские PII, API-ключ или коммерческую тайну, чтобы «модель помогла». Раз отправил во внешнюю модель — **контроль потерян**: текст ушёл на чужие серверы, мог осесть в логах, ретеншене, а в неудачном случае — в обучении.
+1. исходное обращение, которое уйдёт модели;
+2. ответ модели, который вернётся в рабочий инструмент;
+3. safe event integration boundary;
+4. monitoring snapshot и alert;
+5. usage record и run manifest;
+6. spans и attributes, которые экспортирует tracing backend.
 
-Полагаться на бдительность сотрудника нельзя. Нужен **автоматический привратник** перед отправкой: найти и замаскировать PII, классифицировать чувствительность текста и решить, можно ли вообще слать его в данный канал. Соберём такой классификатор.
+Опасно проверять только prompt. Например, email можно убрать из входа, но случайно
+сохранить полный ответ модели в trace или текст ошибки в alert. Поэтому единица решения
+в этом уроке — не «одна строка», а **один поток данных через конкретный канал и
+хранилища**.
 
-## CONCEPT
+Перед чтением дальше сделай два прогноза:
 
-### Интуиция
+- Если regex не нашёл ничего, означает ли это, что данные публичные?
+- Если провайдер не использует business data для обучения, означает ли это, что канал подходит для любых корпоративных данных?
 
-Это **досмотр на выходе из здания**, а не доверие на слово. Каждый текст, уходящий наружу, проходит контроль: сканер ищет «запрещённое к выносу» (PII, секреты, карты), наклеивает на находки метку «замаскировано», а охрана по уровню секретности решает — выпустить через этот канал или нет. Публичную брошюру выносить можно; папку «совершенно секретно» — ни через какой внешний канал.
+Оба ответа — **нет**. Разберём почему.
 
-Ключевое правило: **чем чувствительнее данные, тем строже канал**. Не «удобно ли отправить», а «разрешено ли».
+## Термины, которые нужны для решения
 
-### Как это работает
+**Персональные данные** — сведения, по которым человека можно определить прямо или
+косвенно. Термин `PII` часто используют для personal identifiable information, но email
+и телефон — лишь удобные примеры прямых идентификаторов. Имя, свободный текст обращения,
+редкая должность или комбинация косвенных признаков тоже могут идентифицировать человека,
+хотя учебный regex их не увидит.
+
+**Секрет** — credential или иное значение, которое даёт доступ: API-ключ, пароль,
+session token. Секрет нельзя делать безопасным простой заменой перед внешним вызовом: сам
+факт его появления означает нарушение процесса и требует блокировки, а настоящий
+скомпрометированный credential — ещё и отзыва.
+
+**Класс данных** — установленный организацией уровень обращения с данными. В уроке
+используется учебная шкала:
+
+| Уровень | Интуитивный пример | Базовое правило |
+|---|---|---|
+| `public` | опубликованный материал | можно передавать в одобренный канал |
+| `internal` | внутренний процесс без клиентских данных | только одобренный рабочий канал |
+| `confidential` | обращение клиента, прямые идентификаторы | одобренный канал + минимизация и redaction |
+| `restricted` | секрет, платёжные данные, особо охраняемая тайна | во внешний модельный канал не отправлять |
+
+Это **учебная**, а не универсальная юридическая шкала. В своей компании возьми классы и
+правила из действующей политики. Владелец данных задаёт **declared level** заранее, а
+автоматический детектор может только повысить уровень риска — никогда не понизить его.
+
+**Redaction** — удаление или замена распознанных фрагментов до отправки или хранения.
+`a@b.com` превращается в `[EMAIL]`. Это не полная анонимизация: контекст может по-прежнему
+указывать на человека, а детектор может пропустить сущность.
+
+**Профиль канала** — проверенные свойства конкретного продукта и конфигурации, а не имя
+провайдера вообще. Минимально зафиксируй:
+
+- точный продукт и режим, одобрен ли он организацией;
+- максимальный допустимый класс данных;
+- используется ли содержимое для обучения;
+- сколько оно хранится и как удаляется;
+- где обрабатывается и хранится;
+- кто имеет доступ и где остаётся audit trail.
+
+Три свойства нельзя склеивать:
+
+- **training use** — используется ли содержимое для улучшения моделей;
+- **retention** — сколько и при каких условиях содержимое хранится;
+- **data residency** — в каких регионах оно обрабатывается или хранится.
+
+«Не используется для обучения» не означает «не хранится». «Хранится в нужном регионе»
+не означает «доступ разрешён». `Zero Data Retention` тоже нельзя угадывать по тарифу:
+это свойство конкретного договора, endpoint и конфигурации.
+
+## Центральная модель: два паспорта, одно решение
 
 ```
-текст → detect_pii (email / phone / card / secret)
-            │
-   classify_sensitivity: public < internal < confidential < restricted
-            │
-   redact (маскировка)  +  can_send(level, порог) → да/нет
+data inventory
+    │
+    ├─ паспорт данных: declared level + detector signals
+    │
+    └─ паспорт канала: approval + max level + training + retention + region
+                         │
+                  decision gate
+                         │
+             allow_redacted / block / escalate
 ```
 
-- `detect_pii(text)` — найти сущности по regex: email, телефон, номер карты, секрет (ключи `sk-…`, `AKIA…`).
-- `classify_sensitivity(text)` — уровень по находкам: секрет/карта → `restricted`; email/телефон → `confidential`; маркеры «для служебного» → `internal`; иначе `public`.
-- `redact(text)` — заменить находки плейсхолдерами (`[EMAIL]`, `[SECRET]`).
-- `can_send(level, max_allowed)` — сравнить уровень с порогом канала: выше порога → нельзя.
+Решение принимается в таком порядке:
 
-Порядок уровней — это упорядоченная шкала (`public < internal < confidential < restricted`), и решение об отправке — простое сравнение индексов. Так «можно ли слать» становится детерминированным правилом, а не решением уставшего человека.
+1. **Инвентаризировать.** Назвать данные на каждой поверхности: input, output, event, monitoring, usage и trace.
+2. **Классифицировать.** Взять declared level владельца и только повысить его по найденным сигналам.
+3. **Проверить канал.** Использовать фактические условия продукта и конфигурации, подтверждённые источником и датой.
+4. **Минимизировать.** Не отправлять и не хранить поле, которое не нужно цели.
+5. **Применить redaction.** Маскировать распознанные значения только после решения, что этот класс в принципе разрешён каналу.
+6. **Решить.** `allow_redacted`, `block` или `escalate`. При неизвестном свойстве нет разрешения по умолчанию.
+7. **Оставить безопасное evidence.** Записать class, action и низкокардинальный reason code, но не исходный текст и не найденные значения.
 
-## РАЗБОР ПО ШАГАМ
+`Escalate` не является мягким `allow`: payload остаётся внутри границы, пока владелец
+данных, security, privacy или legal не закроют неизвестность.
 
-Прогоним привратник на тексте `"Клиент Иван, почта ivan@mail.ru, тел +7 999 123 45 67, ключ sk-secret123token"`:
+## Разбор одного rollout
 
+Допустим, владелец процесса объявил обращения клиентов `confidential`. Учебный
+`approved-eu-api` имеет подтверждённый профиль:
+
+```text
+approved=True
+max_level=confidential
+training_disabled=True
+retention_days=30
+region=EU
 ```
-1. detect_pii → [email: ivan@mail.ru, phone: +7 999 123 45 67, secret: sk-secret123token]
-2. classify_sensitivity → есть secret → "restricted"  (максимальный уровень)
-3. redact → "Клиент Иван, почта [EMAIL], тел [PHONE], ключ [SECRET]"
-4. can_send("restricted", порог "internal"):
-     ORDER.index("restricted")=3  >  ORDER.index("internal")=1  → False
+
+Разберём три входа.
+
+### Сценарий A: распознанный email
+
+```text
+declared level: confidential
+detector: email
+effective level: confidential
+channel: допускает confidential; training disabled; retention и region известны
+decision: allow_redacted
+payload: «Обращение C-42, контакт [EMAIL]»
+safe event: class + detected type + reason, без исходного email
 ```
 
-Вывод: текст содержит секрет → уровень `restricted` → во внешнюю модель **не отправляется**. Обрати внимание на логику: **наивысшая** найденная сущность задаёт уровень всего текста (одного `sk-…`-ключа хватило, чтобы пометить весь фрагмент `restricted`), а решение `can_send` — это сравнение по шкале, а не «на глаз». Даже если бы текст всё же разрешили слать на пониженном уровне, в канал ушла бы **замаскированная** версия, без сырых PII. Поменяй regex на ML-детектор PII — контракт «найди → классифицируй → замаскируй → реши» не изменится.
+### Сценарий B: секрет внутри внутреннего текста
 
-## BUILD IT
+```text
+declared level: internal
+detector: secret
+effective level: restricted
+channel max level: confidential
+decision: block
+payload: отсутствует
+```
 
-**Задание: собери привратник конфиденциальности** — детектор PII, классификатор уровня, маскировку и решение об отправке. Только стандартная библиотека (`re`), без сети.
+Redaction секрета не превращает решение в `allow`: он уже пересёк неправильную границу
+внутреннего процесса и требует отдельного incident workflow.
 
-> **Перед запуском.** Работай в своей папке курса (`ai-native/11.1-privacy/`), а файлы урока клади в подпапку `code/` (по соглашению курса). Нужен только **Python 3** (для теста ещё `pytest`).
+### Сценарий C: regex ничего не нашёл
 
-Создай файл `data_classifier.py`:
+Текст «Клиент Иван просит проверить договор» не совпадает с четырьмя учебными
+паттернами. Но владелец уже объявил записи клиентов `confidential`, поэтому эффективный
+уровень остаётся `confidential`. Детектор не получил права сделать его `public`.
 
-- regex-паттерны `PATTERNS` (`email`, `phone`, `card`, `secret`) и шкалу `ORDER = ["public","internal","confidential","restricted"]`.
-- **`detect_pii(text)`** — список `{type, value}` по всем паттернам.
-- **`classify_sensitivity(text)`** — `restricted`, если найдены `secret`/`card`; `confidential`, если `email`/`phone`; `internal`, если есть маркеры («внутрен», «конфиденциаль», «для служебного»); иначе `public`.
-- **`redact(text)`** — заменить найденное на `[EMAIL]`/`[PHONE]`/`[CARD]`/`[SECRET]`.
-- **`can_send(level, max_allowed="internal")`** — `ORDER.index(level) <= ORDER.index(max_allowed)`.
+Если у такого текста неизвестен retention или регион канала, решение — `escalate`, а
+payload равен `None`. Это и есть **fail-closed**: неполная конфигурация не открывает
+границу случайно.
 
-**Готово, когда** все тесты в `test_data_classifier.py` зелёные — они проверяют: детект email/phone/secret/card; уровни (секрет → restricted, почта → confidential, «для служебного» → internal, погода → public); `redact` убирает сырой PII и ставит `[EMAIL]`; `can_send` уважает порог (restricted → False).
+## BUILD IT: fail-closed data gate
+
+Собери учебный привратник в `code/data_classifier.py`. Он не является production DLP:
+его задача — сделать порядок решения наблюдаемым и проверяемым.
+
+Реализуй:
+
+- `ChannelPolicy` — профиль одного конкретного канала: `name`, `approved`, `max_level`, `training_disabled`, `retention_days`, `region`;
+- `detect_sensitive_types(text)` — вернуть только категории `email`, `phone`, `card`, `secret`, но не сырые значения;
+- `classify_sensitivity(text, declared_level)` — сохранить declared level или повысить его по маркерам;
+- `redact(text)` — заменить поддержанные форматы плейсхолдерами;
+- `decide_send(...)` — вернуть `SendDecision` с action, class, reason code и payload;
+- `SendDecision.safe_event()` — безопасное evidence без input и payload.
+
+Критический инвариант:
+
+```text
+action in {block, escalate}  →  payload is None
+```
+
+Не добавляй в event совпавший email, телефон, номер карты, секрет или исходный текст.
+Детектор возвращает тип находки — этого достаточно для учебного решения и мониторинга.
+
+Запусти:
 
 ```bash
-pytest code -q              # красное → реализуй привратник → зелёное
-python code/data_classifier.py # демо: текст с ключом → restricted, не отправляется
+pytest code -q
+python code/data_classifier.py
 ```
 
-**Подсказка.** `classify_sensitivity` проверяет уровни **от высшего к низшему** (сначала secret/card, потом email/phone…) — высшая находка задаёт уровень. `redact` — `pat.sub(f"[{kind.upper()}]", text)` по каждому паттерну.
+Двенадцать behavioral checks доказывают:
 
-Внизу, в [«Исходниках урока»](#lesson-files), — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.
+- detector не возвращает raw values;
+- declared class нельзя понизить отсутствием regex-находки;
+- наивысший сигнал задаёт effective class;
+- redaction покрывает четыре поддержанных формата;
+- разрешённый confidential-текст уходит только в замаскированном виде;
+- restricted, unapproved channel и training-enabled channel блокируются;
+- неизвестные retention/region и несовпадающий регион требуют эскалации;
+- некорректный класс или профиль канала fail closed;
+- safe event не содержит source text или payload.
 
-## USE IT
+### Граница учебного кода
 
-Настройки приватности в инструментах (мульти-провайдер) — но сперва **знай, что куда уходит**:
+Regex не распознаёт все имена, адреса, документы, свободные описания, косвенные
+идентификаторы и новые форматы секретов. Даже более сильный DLP-детектор имеет false
+negatives и false positives. Поэтому production-решение сочетает declared class,
+минимизацию, DLP, channel policy, доступы, audit и incident response. Оно не делегирует
+всю ответственность одному regex или одной модели-классификатору.
 
-- **Anthropic** — на данных бизнеса (Claude for Work / Enterprise / API) Anthropic **не обучает** модели по умолчанию; у consumer-продуктов (Free/Pro/Max) обучение — по **opt-in** (с включённым улучшением данные хранятся обезличенно до 5 лет, иначе чат удаляется в течение 30 дней). Для enterprise доступен **Zero Data Retention (ZDR)**. Сверяйся с актуальными privacy-условиями — они различаются для consumer и commercial.
-- **OpenAI / Google** — enterprise-режимы с изоляцией данных и отключением обучения.
-- **Data residency / суверенитет** — важно, **где физически лежат данные**. Пример (дословно из privacy policy DeepSeek): «we directly collect, process and store your Personal Data in People's Republic of China» — для регулируемых данных (GDPR и т.п.) это может быть стоп-фактором.
-- **Open-weight как митигация** — DeepSeek / Llama / Qwen под открытой лицензией можно **запустить у себя** (self-host), и данные не покидают периметр. Решает приватность ценой инфраструктуры (не цены инференса).
-- **Для своего пайплайна** — классификация + redaction **до** отправки (как в Build It); чувствительное — только в одобренные каналы или в self-host.
+## USE IT: проверь свой evidence bundle
 
-## SHIP IT
+Работай только с названиями полей и синтетическими примерами.
 
-**Артефакт:** Политика обработки данных → [`outputs/data-policy.md`](../outputs/data-policy.md)
+1. Открой четыре артефакта Фазы 10 и выпиши фактически передаваемые и сохраняемые поля.
+2. Для каждого поля укажи цель. Поле без цели сначала удаляется из inventory, а не получает длинный retention.
+3. Назначь declared class по действующей политике организации. Если её нет — пометь решение `escalate`, не изобретай юридический класс самостоятельно.
+4. Заполни профиль **одного реального продукта и режима**. Не пиши просто `OpenAI`, `Claude`, `Gemini` или `self-host`: укажи workspace/API, конфигурацию, регион и договорные условия.
+5. Зафиксируй источник и дату проверки training use, retention, residency и удаления.
+6. Прогони хотя бы три сценария: разрешённый после redaction, обязательный block и неизвестность, требующую escalation.
+7. Проверь фактический exporter или storage: обещанная allowlist важнее названий полей в плане.
 
-Политика: уровни данных, что в какие модели можно, обязательная redaction, retention. Дальше: фактчекинг и борьба с галлюцинациями (11.2), реестр рисков (11.3), общая политика ИИ (11.4), защита агентов (11.5).
+### Как читать условия провайдера
 
-## ЧАСТЫЕ ОШИБКИ
+Условия ниже актуальны на дату проверки урока и не заменяют договор твоей организации.
 
-- **Полагаться на бдительность сотрудника.** Кто-нибудь вставит ключ или PII в чат. Нужен автоматический привратник (детект + redaction + правило отправки) до выхода данных наружу.
-- **Маскировать, но не классифицировать (или наоборот).** Redaction убирает сырой PII, классификация решает, можно ли вообще слать. Нужны обе: замаскированный, но `restricted`-текст в публичный канал всё равно не должен уходить.
-- **Игнорировать data residency.** «Не обучаются на данных» ≠ «данные в нужной юрисдикции». Где физически хранятся данные — отдельный вопрос (GDPR, госрегуляции); проверяй до интеграции.
-- **Путать consumer и commercial условия.** У одного провайдера правила обучения/retention различаются для бесплатного чата и enterprise/API. Не переноси вывод с одного на другое — сверяйся с конкретными условиями.
-- **Считать redaction идеальной.** Regex ловит типовые форматы, но пропустит нестандартный PII. Это первый барьер, не единственный; для чувствительного — одобренные каналы и self-host, а не только маскировка.
+- **Anthropic.** Для commercial products inputs/outputs по умолчанию не используются для обучения. Для Anthropic API стандартное удаление backend input/output происходит в пределах 30 дней, но есть исключения для отдельных сервисов, договоров, enforcement и закона; ZDR оформляется отдельным соглашением. У consumer-продуктов разрешение на model improvement может вести к хранению de-identified training data до пяти лет, но выключенный opt-in сам по себе не удаляет историю: 30-дневный срок относится к backend-удалению после удаления разговора пользователем. Проверяй [commercial training](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training), [commercial retention](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data) и [consumer retention](https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data).
+- **OpenAI.** Business data по умолчанию не используется для обучения. Для API inputs и outputs могут храниться до 30 дней, а ZDR доступен для eligible endpoints при qualifying use case. Фиксируй точный продукт и endpoint по [Enterprise Privacy](https://openai.com/enterprise-privacy/) и data controls своего API-проекта.
+- **Google Workspace with Gemini.** Workspace data не используется для обучения моделей вне домена без разрешения; для поддерживаемых конфигураций есть административные и региональные controls. Не переноси это обещание на любой consumer-продукт Google: проверяй конкретный Workspace plan и настройки в [Generative AI Privacy & Security](https://workspace.google.com/security/ai-privacy/).
+- **Hosted DeepSeek service.** В действующей privacy policy указана обработка и хранение персональных данных в КНР. Это свойство hosted service, а не скачанных весов. Запиши его в профиль канала по [DeepSeek Privacy Policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html), а решение о регулируемых данных передай privacy/legal: международная передача может зависеть от применимого закона, договора и safeguards, а не только от названия страны.
+- **Self-host.** Локальные веса уменьшают передачу модельному провайдеру, только если весь путь — runtime, retrieval, tools, telemetry, backups и доступы — действительно остаётся в одобренном контуре. Self-host не является автоматическим разрешением.
+
+## SHIP IT: data-handling record одного rollout
+
+**Артефакт:** [`outputs/data-policy.md`](../outputs/data-policy.md)
+
+Название файла сохранено для совместимости курса, но его граница теперь уже: это не
+готовая корпоративная политика, а проверяемая запись решений для одной feature, task
+class, rollout segment и rollout ID.
+
+Артефакт принят, когда другой человек может:
+
+- сопоставить все поверхности evidence bundle с целью и declared class;
+- проверить профиль канала по источнику и дате;
+- понять, какие поля удаляются, redacted, блокируются или эскалируются;
+- увидеть, что `block` и `escalate` не создают outbound payload;
+- назвать retention, region, роли доступа, deletion и incident owner;
+- воспроизвести три сценария и найти safe decision event;
+- отличить узкое решение 11.1 от будущей корпоративной AI policy 11.4.
+
+В 11.2 используй только разрешённые источники и безопасно сохраняй claims/evidence. В
+11.4 этот record станет одним из входов общей политики, но не заменит согласование с
+security, privacy и legal.
+
+## 4D и ответственность
+
+- **Delegation:** ИИ может предложить inventory и кандидатов на классы, но владелец данных подтверждает declared class, а профильные функции закрывают регулируемые случаи.
+- **Description:** передай модели только синтетическую схему потока, корпоративную шкалу, профиль канала и критерии `allow/block/escalate`, не реальные payloads.
+- **Discernment:** проверь, не названо ли отсутствие regex-находки доказательством безопасности и не смешаны ли training, retention и residency.
+- **Diligence:** проверь фактическую конфигурацию, источник и дату; воспроизведи решения; сохрани safe evidence и назначь владельца пересмотра условий.
+
+## Частые ошибки
+
+- **Считать detector классификатором истины.** Отсутствие совпадения не понижает declared class; regex не знает бизнес-контекст.
+- **Сначала redaction, потом разрешение.** Маскирование нескольких значений не делает restricted-документ допустимым для внешнего канала.
+- **Вернуть payload вместе с block.** Даже если caller «обещает не отправлять», опасное содержимое уже пересекло интерфейс gate.
+- **Логировать найденное значение.** Для telemetry нужен тип и reason code, а не email, номер карты или секрет.
+- **Одобрить провайдера целиком.** Consumer chat, enterprise workspace, API endpoints и подключённые apps могут иметь разные условия.
+- **Смешать training, retention и residency.** Ответ «не обучаем» закрывает только один столбец профиля канала.
+- **Считать self-host синонимом private.** Данные могут уйти через облачную модель, tool, telemetry, backup или ошибочно открытый storage.
+- **Самостоятельно вынести юридический вердикт.** Урок учит собрать evidence и эскалировать неизвестность, а не заменяет privacy/legal review.
 
 ## ПРОВЕРЬ СЕБЯ
 
-Ответь на вопросы — проверка сразу, с пояснением.
+Сценарии проверяют решение по данным и каналу, а не запоминание названий провайдеров.
 
 {{quiz}}
 
 ## Дополнительное чтение
 
-- [Anthropic — How long do you store my data](https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data) — retention и приватность.
-- [Anthropic — Commercial Customers (privacy)](https://privacy.claude.com/en/collections/10663361-commercial-customers) — данные бизнеса не идут на обучение.
-- [Anthropic — Updates to Consumer Terms](https://www.anthropic.com/news/updates-to-our-consumer-terms) — opt-in по использованию данных.
-- [DeepSeek — Privacy Policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) — кейс data residency (хранение в КНР).
-- [OpenAI — Enterprise privacy](https://openai.com/enterprise-privacy/) — не тренируют на business data по умолчанию, ZDR, EKM, BAA/HIPAA.
-- [Google Workspace — Generative AI privacy & security](https://workspace.google.com/security/ai-privacy/) — данные Workspace не идут на обучение вне домена; ISO 42001, DLP, data-regions.
-- [Microsoft Presidio](https://github.com/microsoft/presidio) — open-source детект и анонимизация PII (analyzer/anonymizer: replace/mask/redact) — ровно Build It урока.
-- [OWASP — LLM02:2025 Sensitive Information Disclosure](https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/) — риск утечки PII/секретов через вывод; митигации (санитизация, least privilege). Кейс: утечка DeepSeek ClickHouse.
-- [NIST — Privacy Framework](https://www.nist.gov/privacy-framework) — Identify-P / Govern-P / Control-P / Communicate-P / Protect-P; v1.1 покрывает AI-приватность.
-- [TDS — PII anonymization with Microsoft Presidio (Medium)](https://medium.com/data-science/building-a-customized-pii-anonymizer-with-microsoft-presidio-b5c2ddfe523b) — практическая сборка кастомного анонимайзера.
+Все материалы ниже факультативны: читать весь список не нужно. Выберите ветку под свою задачу; если вы проходите урок без реального внешнего канала, этот раздел можно полностью пропустить. Условия сервисов меняются, поэтому перед rollout сверяйтесь с актуальной документацией выбранного продукта.
+
+### Если проверяете конкретный канал
+
+- [Anthropic — model training for commercial products](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training) и [retention коммерческих данных](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data) — проверьте отдельно обучение, сроки хранения, исключения и наличие согласованного Zero Data Retention для вашего продукта.
+- [Anthropic — retention потребительских данных](https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data) — нужен только для consumer-аккаунта; не переносите его условия на API или корпоративный Claude.
+- [OpenAI — Enterprise privacy](https://openai.com/enterprise-privacy/) — откройте разделы про обучение, product-specific retention, API abuse monitoring и Zero Data Retention и перенесите в профиль только условия своего продукта и договора.
+- [Google Workspace — Generative AI privacy & security](https://workspace.google.com/security/ai-privacy/) — сравните обещания о конфиденциальности с доступными именно вам DLP, access controls, audit logs и data-region controls.
+- [DeepSeek — Privacy Policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html) — разберите разделы об использовании данных и месте их хранения как пример hosted-сервиса; не переносите эти условия на самостоятельно размещённые веса.
+
+### Если усиливаете gate
+
+- [Microsoft Presidio — Analyzer](https://microsoft.github.io/presidio/analyzer/) — устройство recognizers, confidence score и расширение детектора собственными сущностями; помните, что автоматический поиск не гарантирует обнаружение всех чувствительных данных.
+- [Microsoft Presidio — Text anonymization](https://microsoft.github.io/presidio/text_anonymization/) — операции replace, redact, mask, hash и encrypt; сопоставьте их с declared handling каждой категории, а не выбирайте одну операцию для всех данных.
+- [OWASP — LLM02:2025 Sensitive Information Disclosure](https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/) — свяжите input/output leakage, sanitization, least privilege, ограничения источников и прозрачность retention с поверхностями данных из инвентаризации урока.
+
+### Если строите governance и правовую проверку
+
+- [NIST — Privacy Framework](https://www.nist.gov/privacy-framework) — используйте Privacy Framework 1.1 Initial Public Draft как черновую карту функций и рисков, а не как финальный стандарт или готовый юридический ответ.
+- [European Commission — international data transfers](https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/obligations/what-rules-apply-if-my-organisation-transfers-data-outside-eu_en) — разберите adequacy decisions, safeguards и derogations: страна хранения сама по себе не даёт автоматического `allow` или `block`, поэтому спорный случай передавайте legal/privacy owner.
 
 ---
-**Часы:** ~3 · **DoD:** `pytest code -q` зелёный, демо запускается, ru.md заполнен. ✅ **Урок готов**
+**Часы:** ~3 · **DoD:** 12 behavioral checks зелёные; один rollout-scoped data inventory
+сопоставлен с проверенным профилем канала; `block`/`escalate` не возвращают payload; safe
+event не содержит raw values; data-handling record фиксирует минимизацию, решения,
+retention, region, доступы, owners и три воспроизводимых сценария. ✅ **Урок готов**

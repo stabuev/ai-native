@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>11.1 Конфиденциальность и корпоративные данные — AI Native</title>
-  <meta name="description" content="Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.">
+  <meta name="description" content="Урок 11.1 курса AI Native: Конфиденциальность и корпоративные данные. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/privacy-and-corporate-data/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="11.1 Конфиденциальность и корпоративные данные — AI Native">
-  <meta property="og:description" content="Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.">
+  <meta property="og:description" content="Урок 11.1 курса AI Native: Конфиденциальность и корпоративные данные. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/privacy-and-corporate-data/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=26a84fc48490">
+  <link rel="stylesheet" href="../../style.css?v=b21e4ab80469">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,149 +31,575 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.1 · Конфиденциальность и корпоративные данные</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Это вход в Фазу 11 — ответственность.</strong> Мы научились строить, считать и выкатывать ИИ. Теперь — про то, что строить ИИ, который не навредит, не опция. И первый риск, с которым сталкивается любая команда, — утечка данных.</p><p>Открой evidence bundle Фазы 10: integration plan 10.1, monitoring plan 10.2, telemetry plan 10.3 и tracing plan 10.4. Они описывают не только поля trace, но весь data inventory production-контура: что процесс передаёт модели и получает обратно, какие safe events, snapshots, alerts, usage records, manifests и spans сохраняются, куда они экспортируются, кто имеет доступ и каков retention. В этом уроке тот же принцип минимизации применяется ко всем этим поверхностям, а не только к observability metadata или входному тексту.</p><blockquote><strong>MOTTO.</strong> Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.</blockquote><h2>PROBLEM</h2><p>Самый частый ИИ-инцидент в компании прозаичен: сотрудник вставил в чат клиентские PII, API-ключ или коммерческую тайну, чтобы «модель помогла». Раз отправил во внешнюю модель — <strong>контроль потерян</strong>: текст ушёл на чужие серверы, мог осесть в логах, ретеншене, а в неудачном случае — в обучении.</p><p>Полагаться на бдительность сотрудника нельзя. Нужен <strong>автоматический привратник</strong> перед отправкой: найти и замаскировать PII, классифицировать чувствительность текста и решить, можно ли вообще слать его в данный канал. Соберём такой классификатор.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это <strong>досмотр на выходе из здания</strong>, а не доверие на слово. Каждый текст, уходящий наружу, проходит контроль: сканер ищет «запрещённое к выносу» (PII, секреты, карты), наклеивает на находки метку «замаскировано», а охрана по уровню секретности решает — выпустить через этот канал или нет. Публичную брошюру выносить можно; папку «совершенно секретно» — ни через какой внешний канал.</p><p>Ключевое правило: <strong>чем чувствительнее данные, тем строже канал</strong>. Не «удобно ли отправить», а «разрешено ли».</p><h3>Как это работает</h3><pre><code>текст → detect_pii (email / phone / card / secret)
-            │
-   classify_sensitivity: public &lt; internal &lt; confidential &lt; restricted
-            │
-   redact (маскировка)  +  can_send(level, порог) → да/нет</code></pre><ul><li><code>detect_pii(text)</code> — найти сущности по regex: email, телефон, номер карты, секрет (ключи <code>sk-…</code>, <code>AKIA…</code>).</li><li><code>classify_sensitivity(text)</code> — уровень по находкам: секрет/карта → <code>restricted</code>; email/телефон → <code>confidential</code>; маркеры «для служебного» → <code>internal</code>; иначе <code>public</code>.</li><li><code>redact(text)</code> — заменить находки плейсхолдерами (<code>[EMAIL]</code>, <code>[SECRET]</code>).</li><li><code>can_send(level, max_allowed)</code> — сравнить уровень с порогом канала: выше порога → нельзя.</li></ul><p>Порядок уровней — это упорядоченная шкала (<code>public &lt; internal &lt; confidential &lt; restricted</code>), и решение об отправке — простое сравнение индексов. Так «можно ли слать» становится детерминированным правилом, а не решением уставшего человека.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним привратник на тексте <code>"Клиент Иван, почта ivan@mail.ru, тел +7 999 123 45 67, ключ sk-secret123token"</code>:</p><pre><code>1. detect_pii → [email: ivan@mail.ru, phone: +7 999 123 45 67, secret: sk-secret123token]
-2. classify_sensitivity → есть secret → "restricted"  (максимальный уровень)
-3. redact → "Клиент Иван, почта [EMAIL], тел [PHONE], ключ [SECRET]"
-4. can_send("restricted", порог "internal"):
-     ORDER.index("restricted")=3  &gt;  ORDER.index("internal")=1  → False</code></pre><p>Вывод: текст содержит секрет → уровень <code>restricted</code> → во внешнюю модель <strong>не отправляется</strong>. Обрати внимание на логику: <strong>наивысшая</strong> найденная сущность задаёт уровень всего текста (одного <code>sk-…</code>-ключа хватило, чтобы пометить весь фрагмент <code>restricted</code>), а решение <code>can_send</code> — это сравнение по шкале, а не «на глаз». Даже если бы текст всё же разрешили слать на пониженном уровне, в канал ушла бы <strong>замаскированная</strong> версия, без сырых PII. Поменяй regex на ML-детектор PII — контракт «найди → классифицируй → замаскируй → реши» не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери привратник конфиденциальности</strong> — детектор PII, классификатор уровня, маскировку и решение об отправке. Только стандартная библиотека (<code>re</code>), без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/11.1-privacy/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>data_classifier.py</code>:</p><ul><li>regex-паттерны <code>PATTERNS</code> (<code>email</code>, <code>phone</code>, <code>card</code>, <code>secret</code>) и шкалу <code>ORDER = ["public","internal","confidential","restricted"]</code>.</li><li><strong><code>detect_pii(text)</code></strong> — список <code>{type, value}</code> по всем паттернам.</li><li><strong><code>classify_sensitivity(text)</code></strong> — <code>restricted</code>, если найдены <code>secret</code>/<code>card</code>; <code>confidential</code>, если <code>email</code>/<code>phone</code>; <code>internal</code>, если есть маркеры («внутрен», «конфиденциаль», «для служебного»); иначе <code>public</code>.</li><li><strong><code>redact(text)</code></strong> — заменить найденное на <code>[EMAIL]</code>/<code>[PHONE]</code>/<code>[CARD]</code>/<code>[SECRET]</code>.</li><li><strong><code>can_send(level, max_allowed="internal")</code></strong> — <code>ORDER.index(level) &lt;= ORDER.index(max_allowed)</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_data_classifier.py</code> зелёные — они проверяют: детект email/phone/secret/card; уровни (секрет → restricted, почта → confidential, «для служебного» → internal, погода → public); <code>redact</code> убирает сырой PII и ставит <code>[EMAIL]</code>; <code>can_send</code> уважает порог (restricted → False).</p><pre><code>pytest code -q              # красное → реализуй привратник → зелёное
-python code/data_classifier.py # демо: текст с ключом → restricted, не отправляется</code></pre><p><strong>Подсказка.</strong> <code>classify_sensitivity</code> проверяет уровни <strong>от высшего к низшему</strong> (сначала secret/card, потом email/phone…) — высшая находка задаёт уровень. <code>redact</code> — <code>pat.sub(f"[{kind.upper()}]", text)</code> по каждому паттерну.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Настройки приватности в инструментах (мульти-провайдер) — но сперва <strong>знай, что куда уходит</strong>:</p><ul><li><strong>Anthropic</strong> — на данных бизнеса (Claude for Work / Enterprise / API) Anthropic <strong>не обучает</strong> модели по умолчанию; у consumer-продуктов (Free/Pro/Max) обучение — по <strong>opt-in</strong> (с включённым улучшением данные хранятся обезличенно до 5 лет, иначе чат удаляется в течение 30 дней). Для enterprise доступен <strong>Zero Data Retention (ZDR)</strong>. Сверяйся с актуальными privacy-условиями — они различаются для consumer и commercial.</li><li><strong>OpenAI / Google</strong> — enterprise-режимы с изоляцией данных и отключением обучения.</li><li><strong>Data residency / суверенитет</strong> — важно, <strong>где физически лежат данные</strong>. Пример (дословно из privacy policy DeepSeek): «we directly collect, process and store your Personal Data in People's Republic of China» — для регулируемых данных (GDPR и т.п.) это может быть стоп-фактором.</li><li><strong>Open-weight как митигация</strong> — DeepSeek / Llama / Qwen под открытой лицензией можно <strong>запустить у себя</strong> (self-host), и данные не покидают периметр. Решает приватность ценой инфраструктуры (не цены инференса).</li><li><strong>Для своего пайплайна</strong> — классификация + redaction <strong>до</strong> отправки (как в Build It); чувствительное — только в одобренные каналы или в self-host.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Политика обработки данных → <a href="#f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-outputs-data-policy-md"><code>outputs/data-policy.md</code></a></p><p>Политика: уровни данных, что в какие модели можно, обязательная redaction, retention. Дальше: фактчекинг и борьба с галлюцинациями (11.2), реестр рисков (11.3), общая политика ИИ (11.4), защита агентов (11.5).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Полагаться на бдительность сотрудника.</strong> Кто-нибудь вставит ключ или PII в чат. Нужен автоматический привратник (детект + redaction + правило отправки) до выхода данных наружу.</li><li><strong>Маскировать, но не классифицировать (или наоборот).</strong> Redaction убирает сырой PII, классификация решает, можно ли вообще слать. Нужны обе: замаскированный, но <code>restricted</code>-текст в публичный канал всё равно не должен уходить.</li><li><strong>Игнорировать data residency.</strong> «Не обучаются на данных» ≠ «данные в нужной юрисдикции». Где физически хранятся данные — отдельный вопрос (GDPR, госрегуляции); проверяй до интеграции.</li><li><strong>Путать consumer и commercial условия.</strong> У одного провайдера правила обучения/retention различаются для бесплатного чата и enterprise/API. Не переноси вывод с одного на другое — сверяйся с конкретными условиями.</li><li><strong>Считать redaction идеальной.</strong> Regex ловит типовые форматы, но пропустит нестандартный PII. Это первый барьер, не единственный; для чувствительного — одобренные каналы и self-host, а не только маскировка.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="11.1"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data" target="_blank" rel="noopener">Anthropic — How long do you store my data</a> — retention и приватность.</li><li><a href="https://privacy.claude.com/en/collections/10663361-commercial-customers" target="_blank" rel="noopener">Anthropic — Commercial Customers (privacy)</a> — данные бизнеса не идут на обучение.</li><li><a href="https://www.anthropic.com/news/updates-to-our-consumer-terms" target="_blank" rel="noopener">Anthropic — Updates to Consumer Terms</a> — opt-in по использованию данных.</li><li><a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html" target="_blank" rel="noopener">DeepSeek — Privacy Policy</a> — кейс data residency (хранение в КНР).</li><li><a href="https://openai.com/enterprise-privacy/" target="_blank" rel="noopener">OpenAI — Enterprise privacy</a> — не тренируют на business data по умолчанию, ZDR, EKM, BAA/HIPAA.</li><li><a href="https://workspace.google.com/security/ai-privacy/" target="_blank" rel="noopener">Google Workspace — Generative AI privacy &amp; security</a> — данные Workspace не идут на обучение вне домена; ISO 42001, DLP, data-regions.</li><li><a href="https://github.com/microsoft/presidio" target="_blank" rel="noopener">Microsoft Presidio</a> — open-source детект и анонимизация PII (analyzer/anonymizer: replace/mask/redact) — ровно Build It урока.</li><li><a href="https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/" target="_blank" rel="noopener">OWASP — LLM02:2025 Sensitive Information Disclosure</a> — риск утечки PII/секретов через вывод; митигации (санитизация, least privilege). Кейс: утечка DeepSeek ClickHouse.</li><li><a href="https://www.nist.gov/privacy-framework" target="_blank" rel="noopener">NIST — Privacy Framework</a> — Identify-P / Govern-P / Control-P / Communicate-P / Protect-P; v1.1 покрывает AI-приватность.</li><li><a href="https://medium.com/data-science/building-a-customized-pii-anonymizer-with-microsoft-presidio-b5c2ddfe523b" target="_blank" rel="noopener">TDS — PII anonymization with Microsoft Presidio (Medium)</a> — практическая сборка кастомного анонимайзера.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-code-test-data-classifier-py" open data-test="1"><summary><span class="fname">code/test_data_classifier.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from data_classifier import detect_pii, classify_sensitivity, redact, can_send
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.1 · Конфиденциальность и корпоративные данные</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Результат урока:</strong> для одного rollout из Фазы 10 классифицировать поверхности данных, проверить свойства конкретного канала и обосновать решение <code>allow_redacted</code>, <code>block</code> или <code>escalate</code>; затем закрепить решение fail-closed привратником и data-handling record.</p><p><strong>Requires:</strong> evidence bundle Фазы 10 или его синтетическая копия, Python 3 и <code>pytest</code>. Build It работает без сети и API-ключей. Не переноси реальные персональные данные, секреты или рабочие payloads в учебную папку: описывай поля и используй синтетические значения.</p><h2>От production evidence к решению о данных</h2><p>В Фазе 10 ты связал integration plan, monitoring snapshot, usage records и trace одной feature, task class, rollout segment и rollout ID. Этот bundle показал, <strong>какие данные система уже передаёт и сохраняет</strong>. Теперь нужно решить, допустимо ли это.</p><p>Рассмотрим один rollout: AI-шаг делает краткое резюме обращения клиента. В нём есть как минимум шесть поверхностей данных:</p><ol><li>исходное обращение, которое уйдёт модели;</li><li>ответ модели, который вернётся в рабочий инструмент;</li><li>safe event integration boundary;</li><li>monitoring snapshot и alert;</li><li>usage record и run manifest;</li><li>spans и attributes, которые экспортирует tracing backend.</li></ol><p>Опасно проверять только prompt. Например, email можно убрать из входа, но случайно сохранить полный ответ модели в trace или текст ошибки в alert. Поэтому единица решения в этом уроке — не «одна строка», а <strong>один поток данных через конкретный канал и хранилища</strong>.</p><p>Перед чтением дальше сделай два прогноза:</p><ul><li>Если regex не нашёл ничего, означает ли это, что данные публичные?</li><li>Если провайдер не использует business data для обучения, означает ли это, что канал подходит для любых корпоративных данных?</li></ul><p>Оба ответа — <strong>нет</strong>. Разберём почему.</p><h2>Термины, которые нужны для решения</h2><p><strong>Персональные данные</strong> — сведения, по которым человека можно определить прямо или косвенно. Термин <code>PII</code> часто используют для personal identifiable information, но email и телефон — лишь удобные примеры прямых идентификаторов. Имя, свободный текст обращения, редкая должность или комбинация косвенных признаков тоже могут идентифицировать человека, хотя учебный regex их не увидит.</p><p><strong>Секрет</strong> — credential или иное значение, которое даёт доступ: API-ключ, пароль, session token. Секрет нельзя делать безопасным простой заменой перед внешним вызовом: сам факт его появления означает нарушение процесса и требует блокировки, а настоящий скомпрометированный credential — ещё и отзыва.</p><p><strong>Класс данных</strong> — установленный организацией уровень обращения с данными. В уроке используется учебная шкала:</p><table><thead><tr><th>Уровень</th><th>Интуитивный пример</th><th>Базовое правило</th></tr></thead><tbody><tr><td><code>public</code></td><td>опубликованный материал</td><td>можно передавать в одобренный канал</td></tr><tr><td><code>internal</code></td><td>внутренний процесс без клиентских данных</td><td>только одобренный рабочий канал</td></tr><tr><td><code>confidential</code></td><td>обращение клиента, прямые идентификаторы</td><td>одобренный канал + минимизация и redaction</td></tr><tr><td><code>restricted</code></td><td>секрет, платёжные данные, особо охраняемая тайна</td><td>во внешний модельный канал не отправлять</td></tr></tbody></table><p>Это <strong>учебная</strong>, а не универсальная юридическая шкала. В своей компании возьми классы и правила из действующей политики. Владелец данных задаёт <strong>declared level</strong> заранее, а автоматический детектор может только повысить уровень риска — никогда не понизить его.</p><p><strong>Redaction</strong> — удаление или замена распознанных фрагментов до отправки или хранения. <code>a@b.com</code> превращается в <code>[EMAIL]</code>. Это не полная анонимизация: контекст может по-прежнему указывать на человека, а детектор может пропустить сущность.</p><p><strong>Профиль канала</strong> — проверенные свойства конкретного продукта и конфигурации, а не имя провайдера вообще. Минимально зафиксируй:</p><ul><li>точный продукт и режим, одобрен ли он организацией;</li><li>максимальный допустимый класс данных;</li><li>используется ли содержимое для обучения;</li><li>сколько оно хранится и как удаляется;</li><li>где обрабатывается и хранится;</li><li>кто имеет доступ и где остаётся audit trail.</li></ul><p>Три свойства нельзя склеивать:</p><ul><li><strong>training use</strong> — используется ли содержимое для улучшения моделей;</li><li><strong>retention</strong> — сколько и при каких условиях содержимое хранится;</li><li><strong>data residency</strong> — в каких регионах оно обрабатывается или хранится.</li></ul><p>«Не используется для обучения» не означает «не хранится». «Хранится в нужном регионе» не означает «доступ разрешён». <code>Zero Data Retention</code> тоже нельзя угадывать по тарифу: это свойство конкретного договора, endpoint и конфигурации.</p><h2>Центральная модель: два паспорта, одно решение</h2><pre><code>data inventory
+    │
+    ├─ паспорт данных: declared level + detector signals
+    │
+    └─ паспорт канала: approval + max level + training + retention + region
+                         │
+                  decision gate
+                         │
+             allow_redacted / block / escalate</code></pre><p>Решение принимается в таком порядке:</p><ol><li><strong>Инвентаризировать.</strong> Назвать данные на каждой поверхности: input, output, event, monitoring, usage и trace.</li><li><strong>Классифицировать.</strong> Взять declared level владельца и только повысить его по найденным сигналам.</li><li><strong>Проверить канал.</strong> Использовать фактические условия продукта и конфигурации, подтверждённые источником и датой.</li><li><strong>Минимизировать.</strong> Не отправлять и не хранить поле, которое не нужно цели.</li><li><strong>Применить redaction.</strong> Маскировать распознанные значения только после решения, что этот класс в принципе разрешён каналу.</li><li><strong>Решить.</strong> <code>allow_redacted</code>, <code>block</code> или <code>escalate</code>. При неизвестном свойстве нет разрешения по умолчанию.</li><li><strong>Оставить безопасное evidence.</strong> Записать class, action и низкокардинальный reason code, но не исходный текст и не найденные значения.</li></ol><p><code>Escalate</code> не является мягким <code>allow</code>: payload остаётся внутри границы, пока владелец данных, security, privacy или legal не закроют неизвестность.</p><h2>Разбор одного rollout</h2><p>Допустим, владелец процесса объявил обращения клиентов <code>confidential</code>. Учебный <code>approved-eu-api</code> имеет подтверждённый профиль:</p><pre><code>approved=True
+max_level=confidential
+training_disabled=True
+retention_days=30
+region=EU</code></pre><p>Разберём три входа.</p><h3>Сценарий A: распознанный email</h3><pre><code>declared level: confidential
+detector: email
+effective level: confidential
+channel: допускает confidential; training disabled; retention и region известны
+decision: allow_redacted
+payload: «Обращение C-42, контакт [EMAIL]»
+safe event: class + detected type + reason, без исходного email</code></pre><h3>Сценарий B: секрет внутри внутреннего текста</h3><pre><code>declared level: internal
+detector: secret
+effective level: restricted
+channel max level: confidential
+decision: block
+payload: отсутствует</code></pre><p>Redaction секрета не превращает решение в <code>allow</code>: он уже пересёк неправильную границу внутреннего процесса и требует отдельного incident workflow.</p><h3>Сценарий C: regex ничего не нашёл</h3><p>Текст «Клиент Иван просит проверить договор» не совпадает с четырьмя учебными паттернами. Но владелец уже объявил записи клиентов <code>confidential</code>, поэтому эффективный уровень остаётся <code>confidential</code>. Детектор не получил права сделать его <code>public</code>.</p><p>Если у такого текста неизвестен retention или регион канала, решение — <code>escalate</code>, а payload равен <code>None</code>. Это и есть <strong>fail-closed</strong>: неполная конфигурация не открывает границу случайно.</p><h2>BUILD IT: fail-closed data gate</h2><p>Собери учебный привратник в <code>code/data_classifier.py</code>. Он не является production DLP: его задача — сделать порядок решения наблюдаемым и проверяемым.</p><p>Реализуй:</p><ul><li><code>ChannelPolicy</code> — профиль одного конкретного канала: <code>name</code>, <code>approved</code>, <code>max_level</code>, <code>training_disabled</code>, <code>retention_days</code>, <code>region</code>;</li><li><code>detect_sensitive_types(text)</code> — вернуть только категории <code>email</code>, <code>phone</code>, <code>card</code>, <code>secret</code>, но не сырые значения;</li><li><code>classify_sensitivity(text, declared_level)</code> — сохранить declared level или повысить его по маркерам;</li><li><code>redact(text)</code> — заменить поддержанные форматы плейсхолдерами;</li><li><code>decide_send(...)</code> — вернуть <code>SendDecision</code> с action, class, reason code и payload;</li><li><code>SendDecision.safe_event()</code> — безопасное evidence без input и payload.</li></ul><p>Критический инвариант:</p><pre><code>action in {block, escalate}  →  payload is None</code></pre><p>Не добавляй в event совпавший email, телефон, номер карты, секрет или исходный текст. Детектор возвращает тип находки — этого достаточно для учебного решения и мониторинга.</p><p>Запусти:</p><pre><code>pytest code -q
+python code/data_classifier.py</code></pre><p>Двенадцать behavioral checks доказывают:</p><ul><li>detector не возвращает raw values;</li><li>declared class нельзя понизить отсутствием regex-находки;</li><li>наивысший сигнал задаёт effective class;</li><li>redaction покрывает четыре поддержанных формата;</li><li>разрешённый confidential-текст уходит только в замаскированном виде;</li><li>restricted, unapproved channel и training-enabled channel блокируются;</li><li>неизвестные retention/region и несовпадающий регион требуют эскалации;</li><li>некорректный класс или профиль канала fail closed;</li><li>safe event не содержит source text или payload.</li></ul><h3>Граница учебного кода</h3><p>Regex не распознаёт все имена, адреса, документы, свободные описания, косвенные идентификаторы и новые форматы секретов. Даже более сильный DLP-детектор имеет false negatives и false positives. Поэтому production-решение сочетает declared class, минимизацию, DLP, channel policy, доступы, audit и incident response. Оно не делегирует всю ответственность одному regex или одной модели-классификатору.</p><h2>USE IT: проверь свой evidence bundle</h2><p>Работай только с названиями полей и синтетическими примерами.</p><ol><li>Открой четыре артефакта Фазы 10 и выпиши фактически передаваемые и сохраняемые поля.</li><li>Для каждого поля укажи цель. Поле без цели сначала удаляется из inventory, а не получает длинный retention.</li><li>Назначь declared class по действующей политике организации. Если её нет — пометь решение <code>escalate</code>, не изобретай юридический класс самостоятельно.</li><li>Заполни профиль <strong>одного реального продукта и режима</strong>. Не пиши просто <code>OpenAI</code>, <code>Claude</code>, <code>Gemini</code> или <code>self-host</code>: укажи workspace/API, конфигурацию, регион и договорные условия.</li><li>Зафиксируй источник и дату проверки training use, retention, residency и удаления.</li><li>Прогони хотя бы три сценария: разрешённый после redaction, обязательный block и неизвестность, требующую escalation.</li><li>Проверь фактический exporter или storage: обещанная allowlist важнее названий полей в плане.</li></ol><h3>Как читать условия провайдера</h3><p>Условия ниже актуальны на дату проверки урока и не заменяют договор твоей организации.</p><ul><li><strong>Anthropic.</strong> Для commercial products inputs/outputs по умолчанию не используются для обучения. Для Anthropic API стандартное удаление backend input/output происходит в пределах 30 дней, но есть исключения для отдельных сервисов, договоров, enforcement и закона; ZDR оформляется отдельным соглашением. У consumer-продуктов разрешение на model improvement может вести к хранению de-identified training data до пяти лет, но выключенный opt-in сам по себе не удаляет историю: 30-дневный срок относится к backend-удалению после удаления разговора пользователем. Проверяй <a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training" target="_blank" rel="noopener">commercial training</a>, <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data" target="_blank" rel="noopener">commercial retention</a> и <a href="https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data" target="_blank" rel="noopener">consumer retention</a>.</li><li><strong>OpenAI.</strong> Business data по умолчанию не используется для обучения. Для API inputs и outputs могут храниться до 30 дней, а ZDR доступен для eligible endpoints при qualifying use case. Фиксируй точный продукт и endpoint по <a href="https://openai.com/enterprise-privacy/" target="_blank" rel="noopener">Enterprise Privacy</a> и data controls своего API-проекта.</li><li><strong>Google Workspace with Gemini.</strong> Workspace data не используется для обучения моделей вне домена без разрешения; для поддерживаемых конфигураций есть административные и региональные controls. Не переноси это обещание на любой consumer-продукт Google: проверяй конкретный Workspace plan и настройки в <a href="https://workspace.google.com/security/ai-privacy/" target="_blank" rel="noopener">Generative AI Privacy &amp; Security</a>.</li><li><strong>Hosted DeepSeek service.</strong> В действующей privacy policy указана обработка и хранение персональных данных в КНР. Это свойство hosted service, а не скачанных весов. Запиши его в профиль канала по <a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html" target="_blank" rel="noopener">DeepSeek Privacy Policy</a>, а решение о регулируемых данных передай privacy/legal: международная передача может зависеть от применимого закона, договора и safeguards, а не только от названия страны.</li><li><strong>Self-host.</strong> Локальные веса уменьшают передачу модельному провайдеру, только если весь путь — runtime, retrieval, tools, telemetry, backups и доступы — действительно остаётся в одобренном контуре. Self-host не является автоматическим разрешением.</li></ul><h2>SHIP IT: data-handling record одного rollout</h2><p><strong>Артефакт:</strong> <a href="#f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-outputs-data-policy-md"><code>outputs/data-policy.md</code></a></p><p>Название файла сохранено для совместимости курса, но его граница теперь уже: это не готовая корпоративная политика, а проверяемая запись решений для одной feature, task class, rollout segment и rollout ID.</p><p>Артефакт принят, когда другой человек может:</p><ul><li>сопоставить все поверхности evidence bundle с целью и declared class;</li><li>проверить профиль канала по источнику и дате;</li><li>понять, какие поля удаляются, redacted, блокируются или эскалируются;</li><li>увидеть, что <code>block</code> и <code>escalate</code> не создают outbound payload;</li><li>назвать retention, region, роли доступа, deletion и incident owner;</li><li>воспроизвести три сценария и найти safe decision event;</li><li>отличить узкое решение 11.1 от будущей корпоративной AI policy 11.4.</li></ul><p>В 11.2 используй только разрешённые источники и безопасно сохраняй claims/evidence. В 11.4 этот record станет одним из входов общей политики, но не заменит согласование с security, privacy и legal.</p><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может предложить inventory и кандидатов на классы, но владелец данных подтверждает declared class, а профильные функции закрывают регулируемые случаи.</li><li><strong>Description:</strong> передай модели только синтетическую схему потока, корпоративную шкалу, профиль канала и критерии <code>allow/block/escalate</code>, не реальные payloads.</li><li><strong>Discernment:</strong> проверь, не названо ли отсутствие regex-находки доказательством безопасности и не смешаны ли training, retention и residency.</li><li><strong>Diligence:</strong> проверь фактическую конфигурацию, источник и дату; воспроизведи решения; сохрани safe evidence и назначь владельца пересмотра условий.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Считать detector классификатором истины.</strong> Отсутствие совпадения не понижает declared class; regex не знает бизнес-контекст.</li><li><strong>Сначала redaction, потом разрешение.</strong> Маскирование нескольких значений не делает restricted-документ допустимым для внешнего канала.</li><li><strong>Вернуть payload вместе с block.</strong> Даже если caller «обещает не отправлять», опасное содержимое уже пересекло интерфейс gate.</li><li><strong>Логировать найденное значение.</strong> Для telemetry нужен тип и reason code, а не email, номер карты или секрет.</li><li><strong>Одобрить провайдера целиком.</strong> Consumer chat, enterprise workspace, API endpoints и подключённые apps могут иметь разные условия.</li><li><strong>Смешать training, retention и residency.</strong> Ответ «не обучаем» закрывает только один столбец профиля канала.</li><li><strong>Считать self-host синонимом private.</strong> Данные могут уйти через облачную модель, tool, telemetry, backup или ошибочно открытый storage.</li><li><strong>Самостоятельно вынести юридический вердикт.</strong> Урок учит собрать evidence и эскалировать неизвестность, а не заменяет privacy/legal review.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют решение по данным и каналу, а не запоминание названий провайдеров.</p><div class="quiz-section" data-lesson="11.1"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны: читать весь список не нужно. Выберите ветку под свою задачу; если вы проходите урок без реального внешнего канала, этот раздел можно полностью пропустить. Условия сервисов меняются, поэтому перед rollout сверяйтесь с актуальной документацией выбранного продукта.</p><h3>Если проверяете конкретный канал</h3><ul><li><a href="https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training" target="_blank" rel="noopener">Anthropic — model training for commercial products</a> и <a href="https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data" target="_blank" rel="noopener">retention коммерческих данных</a> — проверьте отдельно обучение, сроки хранения, исключения и наличие согласованного Zero Data Retention для вашего продукта.</li><li><a href="https://privacy.claude.com/en/articles/10023548-how-long-do-you-store-my-data" target="_blank" rel="noopener">Anthropic — retention потребительских данных</a> — нужен только для consumer-аккаунта; не переносите его условия на API или корпоративный Claude.</li><li><a href="https://openai.com/enterprise-privacy/" target="_blank" rel="noopener">OpenAI — Enterprise privacy</a> — откройте разделы про обучение, product-specific retention, API abuse monitoring и Zero Data Retention и перенесите в профиль только условия своего продукта и договора.</li><li><a href="https://workspace.google.com/security/ai-privacy/" target="_blank" rel="noopener">Google Workspace — Generative AI privacy &amp; security</a> — сравните обещания о конфиденциальности с доступными именно вам DLP, access controls, audit logs и data-region controls.</li><li><a href="https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy.html" target="_blank" rel="noopener">DeepSeek — Privacy Policy</a> — разберите разделы об использовании данных и месте их хранения как пример hosted-сервиса; не переносите эти условия на самостоятельно размещённые веса.</li></ul><h3>Если усиливаете gate</h3><ul><li><a href="https://microsoft.github.io/presidio/analyzer/" target="_blank" rel="noopener">Microsoft Presidio — Analyzer</a> — устройство recognizers, confidence score и расширение детектора собственными сущностями; помните, что автоматический поиск не гарантирует обнаружение всех чувствительных данных.</li><li><a href="https://microsoft.github.io/presidio/text_anonymization/" target="_blank" rel="noopener">Microsoft Presidio — Text anonymization</a> — операции replace, redact, mask, hash и encrypt; сопоставьте их с declared handling каждой категории, а не выбирайте одну операцию для всех данных.</li><li><a href="https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/" target="_blank" rel="noopener">OWASP — LLM02:2025 Sensitive Information Disclosure</a> — свяжите input/output leakage, sanitization, least privilege, ограничения источников и прозрачность retention с поверхностями данных из инвентаризации урока.</li></ul><h3>Если строите governance и правовую проверку</h3><ul><li><a href="https://www.nist.gov/privacy-framework" target="_blank" rel="noopener">NIST — Privacy Framework</a> — используйте Privacy Framework 1.1 Initial Public Draft как черновую карту функций и рисков, а не как финальный стандарт или готовый юридический ответ.</li><li><a href="https://commission.europa.eu/law/law-topic/data-protection/information-business-and-organisations/obligations/what-rules-apply-if-my-organisation-transfers-data-outside-eu_en" target="_blank" rel="noopener">European Commission — international data transfers</a> — разберите adequacy decisions, safeguards и derogations: страна хранения сама по себе не даёт автоматического <code>allow</code> или <code>block</code>, поэтому спорный случай передавайте legal/privacy owner.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-code-test-data-classifier-py" open data-test="1"><summary><span class="fname">code/test_data_classifier.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from dataclasses import replace
+
+from data_classifier import (
+    ChannelPolicy,
+    classify_sensitivity,
+    decide_send,
+    detect_sensitive_types,
+    redact,
+)
 
 
-def test_detects_email_and_phone():
-    found = {f["type"] for f in detect_pii("пиши на a@b.com или +7 999 123 45 67")}
-    assert "email" in found
-    assert "phone" in found
+APPROVED = ChannelPolicy(
+    name="approved-eu-api",
+    approved=True,
+    max_level="confidential",
+    training_disabled=True,
+    retention_days=30,
+    region="EU",
+)
 
 
-def test_detects_secret_and_card():
-    assert any(f["type"] == "secret" for f in detect_pii("ключ sk-abcd1234efgh"))
-    assert any(f["type"] == "card" for f in detect_pii("карта 4111 1111 1111 1111"))
+def test_detector_returns_categories_without_raw_values():
+    text = "пиши на a@b.com или +7 999 123 45 67"
+    assert detect_sensitive_types(text) == ("email", "phone")
+    assert "a@b.com" not in repr(detect_sensitive_types(text))
 
 
-def test_classify_levels():
-    assert classify_sensitivity("ключ sk-abcd1234efgh") == "restricted"
-    assert classify_sensitivity("почта a@b.com") == "confidential"
-    assert classify_sensitivity("для служебного пользования") == "internal"
-    assert classify_sensitivity("обычный текст про погоду") == "public"
+def test_declared_level_cannot_be_lowered_by_detector():
+    assert classify_sensitivity("Клиент Иван", "confidential") == "confidential"
+    assert classify_sensitivity("открытый текст", "internal") == "internal"
 
 
-def test_redact_masks_pii():
-    masked = redact("почта a@b.com")
-    assert "a@b.com" not in masked
-    assert "[EMAIL]" in masked
+def test_highest_signal_sets_effective_level():
+    text = "для служебного: a@b.com, ключ sk-test00000000"
+    assert classify_sensitivity(text, "public") == "restricted"
 
 
-def test_can_send_respects_threshold():
-    assert can_send("public") is True
-    assert can_send("restricted") is False           # порог по умолчанию internal
-    assert can_send("confidential", max_allowed="confidential") is True
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-code-data-classifier-py"><summary><span class="fname">code/data_classifier.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Конфиденциальность: классификация данных + PII — Build It для урока 11.1.
+def test_redact_masks_each_supported_pattern():
+    text = "a@b.com +7 999 123 45 67 4111 1111 1111 1111 sk-test00000000"
+    masked = redact(text)
+    assert masked == "[EMAIL] [PHONE] [CARD] [SECRET]"
 
-Без зависимостей. Прежде чем отдать текст модели, надо понять, что в нём: PII,
-секреты, корпоративная тайна. Классифицируем чувствительность, находим и
-маскируем PII и решаем, можно ли отправлять во внешнюю модель.
+
+def test_approved_channel_returns_only_redacted_payload():
+    result = decide_send(
+        "Клиент C-42, email a@b.com",
+        declared_level="confidential",
+        channel=APPROVED,
+        allowed_regions=("EU",),
+    )
+    assert result.action == "allow_redacted"
+    assert result.payload == "Клиент C-42, email [EMAIL]"
+    assert result.reason == "recognized_values_redacted"
+
+
+def test_restricted_input_is_blocked_without_payload():
+    result = decide_send(
+        "ключ sk-test00000000",
+        declared_level="internal",
+        channel=APPROVED,
+    )
+    assert result.action == "block"
+    assert result.reason == "sensitivity_exceeds_channel"
+    assert result.payload is None
+
+
+def test_declared_class_protects_data_the_regex_misses():
+    internal_only = replace(APPROVED, max_level="internal")
+    result = decide_send(
+        "Клиент Иван просит проверить договор",
+        declared_level="confidential",
+        channel=internal_only,
+    )
+    assert result.action == "block"
+    assert result.detected_types == ()
+    assert result.payload is None
+
+
+def test_unapproved_or_training_channel_is_blocked():
+    unapproved = decide_send(
+        "внутренний план",
+        declared_level="internal",
+        channel=replace(APPROVED, approved=False),
+    )
+    training = decide_send(
+        "внутренний план",
+        declared_level="internal",
+        channel=replace(APPROVED, training_disabled=False),
+    )
+    assert (unapproved.action, unapproved.reason) == ("block", "channel_not_approved")
+    assert (training.action, training.reason) == ("block", "training_use_not_disabled")
+    assert unapproved.payload is training.payload is None
+
+
+def test_unknown_retention_or_region_requires_escalation():
+    retention = decide_send(
+        "внутренний план",
+        declared_level="internal",
+        channel=replace(APPROVED, retention_days=None),
+    )
+    region = decide_send(
+        "внутренний план",
+        declared_level="internal",
+        channel=replace(APPROVED, region=None),
+    )
+    assert (retention.action, retention.reason) == ("escalate", "retention_unknown")
+    assert (region.action, region.reason) == ("escalate", "region_unknown")
+    assert retention.payload is region.payload is None
+
+
+def test_region_mismatch_requires_escalation():
+    result = decide_send(
+        "внутренний план",
+        declared_level="internal",
+        channel=APPROVED,
+        allowed_regions=("RU",),
+    )
+    assert (result.action, result.reason) == ("escalate", "region_not_allowed")
+    assert result.payload is None
+
+
+def test_invalid_data_or_channel_policy_fails_closed():
+    bad_level = decide_send("text", declared_level="secret", channel=APPROVED)
+    bad_channel = decide_send(
+        "text",
+        declared_level="public",
+        channel=replace(APPROVED, max_level="secret"),
+    )
+    assert (bad_level.action, bad_level.reason) == ("block", "invalid_data_level")
+    assert (bad_channel.action, bad_channel.reason) == ("block", "invalid_channel_policy")
+    assert bad_level.payload is bad_channel.payload is None
+
+
+def test_safe_event_never_contains_source_text_or_payload():
+    source = "email a@b.com"
+    result = decide_send(
+        source,
+        declared_level="confidential",
+        channel=APPROVED,
+    )
+    event = result.safe_event()
+    assert event["detected_types"] == ["email"]
+    assert "payload" not in event
+    assert source not in repr(event)
+    assert "a@b.com" not in repr(event)
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-code-data-classifier-py"><summary><span class="fname">code/data_classifier.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Fail-closed data gate for lesson 11.1.
+
+The regex detector is deliberately narrow: it recognizes several direct identifiers
+and secret formats, but it is not a production DLP system. A data owner supplies the
+declared level; detection may raise that level, never lower it. A channel profile then
+produces an allow, block, or escalate decision without exposing raw findings in events.
 """
+
+from dataclasses import dataclass
 import re
 
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
-PHONE = re.compile(r"(?:\+7|8)[\s-]?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}")
-CARD = re.compile(r"\b(?:\d[ -]?){13,16}\b")
-SECRET = re.compile(r"(?:sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,})")
 
-PATTERNS = {"email": EMAIL, "phone": PHONE, "card": CARD, "secret": SECRET}
-ORDER = ["public", "internal", "confidential", "restricted"]
+LEVELS = ("public", "internal", "confidential", "restricted")
 
+PATTERNS = {
+    "email": re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"),
+    "phone": re.compile(r"(?:\+7|8)[\s-]?\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}"),
+    "card": re.compile(r"\b\d(?:[ -]?\d){12,15}\b"),
+    "secret": re.compile(r"(?:sk-[A-Za-z0-9_-]{8,}|AKIA[0-9A-Z]{12,})"),
+}
 
-def detect_pii(text):
-    """Вернуть найденные PII/секреты: список {type, value}."""
-    found = []
-    for kind, pat in PATTERNS.items():
-        for m in pat.finditer(text):
-            found.append({"type": kind, "value": m.group()})
-    return found
+TYPE_LEVEL = {
+    "email": "confidential",
+    "phone": "confidential",
+    "card": "restricted",
+    "secret": "restricted",
+}
 
-
-def classify_sensitivity(text):
-    """Уровень чувствительности по найденным сущностям/маркерам."""
-    kinds = {f["type"] for f in detect_pii(text)}
-    if {"secret", "card"} &amp; kinds:
-        return "restricted"
-    if {"email", "phone"} &amp; kinds:
-        return "confidential"
-    if re.search(r"внутрен|конфиденциаль|для служебного", text, re.IGNORECASE):
-        return "internal"
-    return "public"
+INTERNAL_MARKER = re.compile(
+    r"внутрен|конфиденциаль|для служебного",
+    re.IGNORECASE,
+)
 
 
-def redact(text):
-    """Замаскировать PII/секреты плейсхолдерами."""
-    for kind, pat in PATTERNS.items():
-        text = pat.sub(f"[{kind.upper()}]", text)
+@dataclass(frozen=True)
+class ChannelPolicy:
+    """Verified properties of one concrete product/channel configuration."""
+
+    name: str
+    approved: bool
+    max_level: str
+    training_disabled: bool
+    retention_days: int | None
+    region: str | None
+
+
+@dataclass(frozen=True)
+class SendDecision:
+    """A decision whose payload exists only when sending is allowed."""
+
+    action: str
+    level: str
+    reason: str
+    channel: str
+    detected_types: tuple[str, ...]
+    payload: str | None
+
+    def safe_event(self) -&gt; dict:
+        """Return low-cardinality evidence without source text or payload."""
+
+        return {
+            "action": self.action,
+            "level": self.level,
+            "reason": self.reason,
+            "channel": self.channel,
+            "detected_types": list(self.detected_types),
+        }
+
+
+def detect_sensitive_types(text: str) -&gt; tuple[str, ...]:
+    """Return only matched categories, never raw values."""
+
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    return tuple(kind for kind, pattern in PATTERNS.items() if pattern.search(text))
+
+
+def _higher_level(left: str, right: str) -&gt; str:
+    return max((left, right), key=LEVELS.index)
+
+
+def classify_sensitivity(text: str, declared_level: str) -&gt; str:
+    """Combine owner declaration and detector signals; detection only raises risk."""
+
+    if declared_level not in LEVELS:
+        raise ValueError(f"unknown declared level: {declared_level!r}")
+
+    level = declared_level
+    if INTERNAL_MARKER.search(text):
+        level = _higher_level(level, "internal")
+    for kind in detect_sensitive_types(text):
+        level = _higher_level(level, TYPE_LEVEL[kind])
+    return level
+
+
+def redact(text: str) -&gt; str:
+    """Replace the narrow set of recognized values with category placeholders."""
+
+    if not isinstance(text, str):
+        raise TypeError("text must be a string")
+    for kind, pattern in PATTERNS.items():
+        text = pattern.sub(f"[{kind.upper()}]", text)
     return text
 
 
-def can_send(level, max_allowed="internal"):
-    """Можно ли отдавать данные уровня level во внешнюю модель (порог max_allowed)."""
-    return ORDER.index(level) &lt;= ORDER.index(max_allowed)
+def _channel_error(channel: ChannelPolicy) -&gt; str | None:
+    if not isinstance(channel, ChannelPolicy):
+        return "invalid_channel_policy"
+    if not channel.name.strip() or channel.max_level not in LEVELS:
+        return "invalid_channel_policy"
+    if not isinstance(channel.approved, bool) or not isinstance(channel.training_disabled, bool):
+        return "invalid_channel_policy"
+    if channel.retention_days is not None and (
+        not isinstance(channel.retention_days, int) or channel.retention_days &lt; 0
+    ):
+        return "invalid_channel_policy"
+    if channel.region is not None and not channel.region.strip():
+        return "invalid_channel_policy"
+    return None
+
+
+def _decision(
+    *,
+    action: str,
+    level: str,
+    reason: str,
+    channel: ChannelPolicy,
+    detected_types: tuple[str, ...],
+    payload: str | None = None,
+) -&gt; SendDecision:
+    return SendDecision(
+        action=action,
+        level=level,
+        reason=reason,
+        channel=channel.name if isinstance(channel, ChannelPolicy) else "&lt;invalid&gt;",
+        detected_types=detected_types,
+        payload=payload,
+    )
+
+
+def decide_send(
+    text: str,
+    *,
+    declared_level: str,
+    channel: ChannelPolicy,
+    allowed_regions: tuple[str, ...] = (),
+) -&gt; SendDecision:
+    """Evaluate one outbound text. Unknown or unsafe state never returns a payload."""
+
+    if not isinstance(text, str):
+        return _decision(
+            action="block",
+            level="unknown",
+            reason="invalid_input",
+            channel=channel,
+            detected_types=(),
+        )
+
+    detected_types = detect_sensitive_types(text)
+    if declared_level not in LEVELS:
+        return _decision(
+            action="block",
+            level="unknown",
+            reason="invalid_data_level",
+            channel=channel,
+            detected_types=detected_types,
+        )
+
+    if _channel_error(channel):
+        return _decision(
+            action="block",
+            level=classify_sensitivity(text, declared_level),
+            reason="invalid_channel_policy",
+            channel=channel,
+            detected_types=detected_types,
+        )
+
+    if not all(isinstance(region, str) and region.strip() for region in allowed_regions):
+        return _decision(
+            action="block",
+            level=classify_sensitivity(text, declared_level),
+            reason="invalid_region_policy",
+            channel=channel,
+            detected_types=detected_types,
+        )
+
+    level = classify_sensitivity(text, declared_level)
+    if not channel.approved:
+        return _decision(
+            action="block",
+            level=level,
+            reason="channel_not_approved",
+            channel=channel,
+            detected_types=detected_types,
+        )
+    if LEVELS.index(level) &gt; LEVELS.index(channel.max_level):
+        return _decision(
+            action="block",
+            level=level,
+            reason="sensitivity_exceeds_channel",
+            channel=channel,
+            detected_types=detected_types,
+        )
+
+    if level != "public" and not channel.training_disabled:
+        return _decision(
+            action="block",
+            level=level,
+            reason="training_use_not_disabled",
+            channel=channel,
+            detected_types=detected_types,
+        )
+    if level != "public" and channel.retention_days is None:
+        return _decision(
+            action="escalate",
+            level=level,
+            reason="retention_unknown",
+            channel=channel,
+            detected_types=detected_types,
+        )
+    if level != "public" and channel.region is None:
+        return _decision(
+            action="escalate",
+            level=level,
+            reason="region_unknown",
+            channel=channel,
+            detected_types=detected_types,
+        )
+    if allowed_regions and channel.region not in allowed_regions:
+        return _decision(
+            action="escalate",
+            level=level,
+            reason="region_not_allowed",
+            channel=channel,
+            detected_types=detected_types,
+        )
+
+    payload = redact(text)
+    action = "allow_redacted" if payload != text else "allow"
+    reason = "recognized_values_redacted" if action == "allow_redacted" else "policy_satisfied"
+    return _decision(
+        action=action,
+        level=level,
+        reason=reason,
+        channel=channel,
+        detected_types=detected_types,
+        payload=payload,
+    )
 
 
 if __name__ == "__main__":
-    text = "Клиент Иван, почта ivan@mail.ru, тел +7 999 123 45 67, ключ sk-secret123token"
-    print("PII:", detect_pii(text))
-    print("Уровень:", classify_sensitivity(text))
-    print("Маска:", redact(text))
-    print("Можно во внешнюю модель?", can_send(classify_sensitivity(text)))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-outputs-data-policy-md" open><summary><span class="fname">outputs/data-policy.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: политика обработки данных для ИИ
+    approved_channel = ChannelPolicy(
+        name="approved-eu-api",
+        approved=True,
+        max_level="confidential",
+        training_disabled=True,
+        retention_days=30,
+        region="EU",
+    )
+    sample = "Обращение C-42, контакт test@example.com"
+    result = decide_send(
+        sample,
+        declared_level="confidential",
+        channel=approved_channel,
+        allowed_regions=("EU",),
+    )
+    print("Safe event:", result.safe_event())
+    print("Payload:", result.payload)
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-01-privacy-and-corporate-data-outputs-data-policy-md" open><summary><span class="fname">outputs/data-policy.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Data-handling record одного AI-rollout
 
-Что и в какие модели можно отдавать. Привратник в коде — [`code/data_classifier.py`](../code/data_classifier.py).
+Это заполняемый артефакт урока 11.1. Он фиксирует решение для одного production flow,
+но не заменяет корпоративную AI policy, privacy/legal review или incident procedure.
+Используй только названия полей и синтетические значения — не копируй сюда рабочие
+payloads, персональные данные или секреты.
 
-## Уровни данных и каналы
+## 1. Паспорт решения
 
-| Уровень | Примеры | Куда можно |
-|---|---|---|
-| public | маркетинг, открытые доки | любые модели |
-| internal | внутренние заметки, процессы | enterprise/no-train режим |
-| confidential | PII (email/phone), переписка клиентов | только одобренный enterprise-канал, с redaction |
-| restricted | секреты, ключи, карты, тайна | НЕ отправлять во внешнюю модель |
+| Поле | Значение |
+|---|---|
+| Feature | `&lt;...&gt;` |
+| Task class | `&lt;...&gt;` |
+| Rollout segment | `&lt;...&gt;` |
+| Rollout ID | `&lt;...&gt;` |
+| Evidence bundle Фазы 10 | integration `&lt;...&gt;` · monitoring `&lt;...&gt;` · usage `&lt;...&gt;` · trace `&lt;...&gt;` |
+| Корпоративная политика классификации | `&lt;название / версия / owner&gt;` |
+| Автор record | `&lt;...&gt;` |
+| Decision owner | `&lt;...&gt;` |
+| Privacy/security/legal reviewers, если нужны | `&lt;... / not applicable + почему&gt;` |
+| Дата решения | `YYYY-MM-DD` |
+| Дата следующего пересмотра | `YYYY-MM-DD` |
 
-## Обязательные правила
+## 2. Профиль конкретного канала
 
-- [ ] **Redaction до отправки** — маскируй PII/секреты (`redact`) перед вызовом модели.
-- [ ] **Классифицируй вход** — `classify_sensitivity` + `can_send` как привратник в пайплайне.
-- [ ] **Enterprise-режим** — бизнес-данные только туда, где **нет обучения на них** (commercial terms / ZDR).
-- [ ] **Retention** — знай срок хранения у провайдера; для чувствительного — ZDR/30 дней.
-- [ ] **Без секретов в промптах** — ключи только из окружения (урок 0.2), не в тексте.
-- [ ] **Data residency** — знай юрисдикцию хранения (напр. hosted DeepSeek API → КНР, бан для регулируемых данных); сверяйся с GDPR/локальными требованиями.
-- [ ] **Open-weight self-host** — для самых чувствительных данных запускай open-weight модель (DeepSeek/Llama/Qwen) у себя: данные не покидают периметр.
+Не пиши только имя провайдера. Укажи продукт, режим, endpoint и фактическую конфигурацию.
 
-## Применение (код)
+| Свойство | Проверенное значение | Источник и дата | Неизвестность / действие |
+|---|---|---|---|
+| Product / workspace / API endpoint | `&lt;...&gt;` | `&lt;официальный источник, YYYY-MM-DD&gt;` | `&lt;...&gt;` |
+| Одобрен организацией | `&lt;yes / no&gt;` | `&lt;policy / owner&gt;` | `&lt;...&gt;` |
+| Максимальный класс данных | `&lt;...&gt;` | `&lt;policy / contract&gt;` | `&lt;...&gt;` |
+| Training use | `&lt;disabled / enabled / unknown&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Retention и исключения | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Region хранения и обработки | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Роли доступа и audit trail | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Deletion procedure | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Подключённые apps/tools/exporters | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-```python
-from data_classifier import classify_sensitivity, redact, can_send
-level = classify_sensitivity(text)
-if not can_send(level, max_allowed="confidential"):
-    raise PermissionError(f"{level}: нельзя во внешнюю модель")
-payload = redact(text)
+Правило: неизвестное существенное свойство для непубличных данных даёт `escalate`, а не
+молчаливое разрешение.
+
+## 3. Инвентаризация поверхностей данных
+
+Заполни минимум по одному решению для каждого слоя evidence bundle. Поле без доказанной
+цели сначала удаляется, а не получает класс и долгий retention.
+
+| Слой / поле | Цель | Источник → получатель / storage | Declared class | Минимизация / redaction | Решение и reason | Retention / доступ / owner |
+|---|---|---|---|---|---|---|
+| Model input `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;allow_redacted / block / escalate&gt;` | `&lt;...&gt;` |
+| Model output `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Integration safe event `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Monitoring snapshot / alert `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Usage record / line item / manifest `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Trace span / attribute `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Проверь отдельно prompts, outputs, tool arguments/results и exception messages. Поле,
+отключённое в плане, но реально экспортируемое SDK, остаётся нарушением.
+
+## 4. Исполняемый decision contract
+
+### Declared class
+
+- Источник declared class: `&lt;data owner / schema / upstream policy&gt;`.
+- Автоматический detector может: `&lt;только повысить класс&gt;`.
+- Detector не может: `&lt;понизить класс или объявить данные публичными&gt;`.
+
+### Решения
+
+| Action | Когда | Payload | Safe evidence |
+|---|---|---|---|
+| `allow` | политика выполнена, redaction не требуется | минимизированный payload | class + channel + reason |
+| `allow_redacted` | класс разрешён, распознанные значения удалены | только redacted payload | типы находок без raw values |
+| `block` | класс выше лимита, канал не одобрен, training не отключён или policy некорректна | `None` | безопасный reason code |
+| `escalate` | retention, region или другое обязательное свойство неизвестно / требует решения владельца | `None` | безопасный reason code + owner |
+
+Fail-closed инвариант:
+
+```text
+action in {block, escalate} -&gt; payload is None
 ```
 
-## Связи
+Точка enforcement в production flow: `&lt;до какого adapter / network boundary&gt;`.
 
-- Ключи и окружение → урок 0.2 · Что нельзя отдавать модели → урок 6.5
-- Политика ИИ целиком → урок 11.4 · GDPR/EU AI Act → уроки 11.3–11.4
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+## 5. Три приёмочных сценария
+
+Используй синтетические значения и зафиксируй фактический результат gate.
+
+| Сценарий | Declared class + signal | Ожидаемое решение | Фактическое evidence | Пройдено |
+|---|---|---|---|---|
+| Разрешено после redaction | `&lt;...&gt;` | `allow_redacted` | `&lt;safe event ID / output без raw value&gt;` | `&lt;yes/no&gt;` |
+| Обязательный запрет | `&lt;...&gt;` | `block`, payload `None` | `&lt;safe event ID&gt;` | `&lt;yes/no&gt;` |
+| Неизвестность | `&lt;...&gt;` | `escalate`, payload `None` | `&lt;safe event ID + owner&gt;` | `&lt;yes/no&gt;` |
+
+## 6. Удаление, инцидент и остаточный риск
+
+- Как удалить данные из provider/backend/exporters/backups: `&lt;...&gt;`.
+- Кто выполняет и подтверждает удаление: `&lt;...&gt;`.
+- Что делать при найденном настоящем секрете: `&lt;block + revoke/rotate + incident owner&gt;`.
+- Куда сообщать о privacy incident: `&lt;...&gt;`.
+- Известные false negatives/false positives detector: `&lt;...&gt;`.
+- Остаточные риски после controls: `&lt;...&gt;`.
+- Условие немедленного пересмотра: `&lt;смена продукта/endpoint/terms/region/schema/exporter&gt;`.
+
+## 7. Handoff
+
+- В 11.2 передать разрешённые источники для фактчекинга и правила хранения claims/evidence: `&lt;...&gt;`.
+- В 11.4 передать этот record как вход общей AI policy: `&lt;...&gt;`.
+- Нерешённые privacy/security/legal вопросы и owners: `&lt;...&gt;`.
+
+## Рубрика приёмки
+
+- [ ] Все шесть поверхностей evidence bundle рассмотрены, а не только model input.
+- [ ] У каждого поля есть цель, declared class и решение.
+- [ ] Профиль относится к конкретному продукту/режиму и имеет источники с датой.
+- [ ] Training, retention и residency заполнены раздельно.
+- [ ] `block` и `escalate` не возвращают payload.
+- [ ] Safe evidence не содержит input, output или raw findings.
+- [ ] Три сценария воспроизведены, а не только описаны.
+- [ ] Назначены decision, deletion и incident owners.
+- [ ] Остаточные риски и условия пересмотра сформулированы содержательно.
+- [ ] Артефакт не выдаётся за юридическое заключение или полную корпоративную политику.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> 12 behavioral checks зелёные; один rollout-scoped data inventory сопоставлен с проверенным профилем канала; <code>block</code>/<code>escalate</code> не возвращают payload; safe event не содержит raw values; data-handling record фиксирует минимизацию, решения, retention, region, доступы, owners и три воспроизводимых сценария. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/observability-tracing/"><small>← 10.4</small>Трейс AI-запроса: причинный путь и безопасная диагностика</a><a href="../../lessons/fact-checking-hallucinations/" style="text-align:right"><small>11.2 →</small>Фактчекинг и борьба с галлюцинациями</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=26a84fc48490"></script>
-  <script src="../../progress.js?v=26a84fc48490"></script>
-  <script src="../../header.js?v=26a84fc48490"></script>
-  <script src="../../app.js?v=26a84fc48490"></script>
+  <script src="../../data.js?v=b21e4ab80469"></script>
+  <script src="../../progress.js?v=b21e4ab80469"></script>
+  <script src="../../header.js?v=b21e4ab80469"></script>
+  <script src="../../app.js?v=b21e4ab80469"></script>
 </body>
 </html>
