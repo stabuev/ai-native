@@ -432,3 +432,28 @@ Pre-training — выучивание языка и знаний на огром
 ## Inherent / residual risk
 > Риск до controls / риск после проверенных controls
 Намерение внедрить фильтр или human review не снижает residual risk, пока control не реализован и не проверен. Остаточный риск принимает только полномочный owner в заданном scope (урок 11.3).
+
+## AI usage policy
+> Версионируемый набор организационных правил допустимого использования ИИ
+Связывает source decisions и risks с применимым scope, наблюдаемыми triggers,
+обязательными действиями, decision authority, evidence, exceptions и review. Учебный
+policy draft не становится утверждённой корпоративной нормой без реальных owners и
+approval (урок 11.4).
+
+## Policy clause
+> Одно самостоятельное проверяемое правило внутри policy
+Clause называет source, scope, trigger, MUST/MUST NOT/MAY, decision route, authority,
+required evidence, exception и review trigger. Наличие заголовка или принципа без этих
+связей не обеспечивает одинакового решения пограничного кейса (урок 11.4).
+
+## Decision authority
+> Роль с явно предоставленным правом принять определённое решение или residual risk
+Owner обеспечивает выполнение, reviewer проверяет evidence, а approver или risk acceptor
+имеет ограниченное полномочие изменить route или одобрить exception. Руководящая
+должность, команда «вообще» и модель не получают это право автоматически (урок 11.4).
+
+## Policy exception
+> Ограниченное и одобренное отступление от конкретного clause
+Exception хранит scope, причину, compensating controls, owner, approver, evidence, expiry
+и условие отмены. Бессрочная устная договорённость фактически меняет policy в обход
+review и не считается exception (урок 11.4).

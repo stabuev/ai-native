@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>11.4 Корпоративные политики ИИ — AI Native</title>
-  <meta name="description" content="Политика ИИ — не бюрократия для галочки, а исполняемые правила: что можно, что нельзя, кто отвечает.">
+  <meta name="description" content="Политика становится рабочей не тогда, когда у неё есть заголовки, а когда два человека одинаково решают один и тот же пограничный кейс.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/ai-usage-policy/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="11.4 Корпоративные политики ИИ — AI Native">
-  <meta property="og:description" content="Политика ИИ — не бюрократия для галочки, а исполняемые правила: что можно, что нельзя, кто отвечает.">
+  <meta property="og:description" content="Политика становится рабочей не тогда, когда у неё есть заголовки, а когда два человека одинаково решают один и тот же пограничный кейс.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/ai-usage-policy/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=30fbd3a18630">
+  <link rel="stylesheet" href="../../style.css?v=fa40c3d3e62d">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,137 +31,313 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.4 · Корпоративные политики ИИ</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Data-handling record 11.1, fact-check control record 11.2 и rollout risk assessment 11.3 — это три отдельных уровня решений.</strong> В 11.3 уже названы affected parties, residual risks, обязательные controls, owners, exceptions и review cadence. Теперь их нужно превратить в единые правила организации: иначе каждая команда будет по-своему решать, какие данные и источники допустимы, где rollout надо остановить и кто вправе принять остаточный риск.</p><blockquote><strong>MOTTO.</strong> Политика ИИ — не бюрократия для галочки, а исполняемые правила: что можно, что нельзя, кто отвечает.</blockquote><h2>PROBLEM</h2><p>Без политики каждый сотрудник решает сам: какие данные можно отдать модели, какие инструменты одобрены, где обязательно участие человека, кто отвечает, если ИИ ошибся. Это не гипотетический риск — это то, что уже видели в 11.1–11.3: PII утекает во внешний сервис, галлюцинация уходит клиенту, дискриминирующий вывод публикуется. Каждый раз кто-то должен был сверить действие с правилом — но правила нигде не записаны и не проверяемы.</p><p>Устная договорённость не масштабируется и не проходит аудит. Нужна <strong>политика использования ИИ</strong>: документ с обязательными разделами (какие данные допустимы, какие инструменты одобрены, где нужен человек, кто отвечает) — и функция, которая проверяет конкретный кейс против неё, а не полагается на память сотрудника.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Политика ИИ — это как <strong>правила дорожного движения для конкретного перекрёстка</strong>, а не общий свод «водите аккуратно». Абстрактное «будь осторожен с ИИ» никого не останавливает в моменте. А конкретное «PII запрещено отправлять во внешнюю модель» — это правило, которое можно проверить кодом до того, как запрос уйдёт, а не после инцидента.</p><p>Два уровня работы с политикой: <strong>валидация документа</strong> (все ли обязательные разделы на месте — иначе это не политика, а декларация) и <strong>валидация кейса</strong> (конкретное действие сотрудника — разрешено правилами или нет). Оба уровня нужны: полная политика без проверки кейсов — мёртвый текст; проверка кейсов без полной политики — набор частных патчей без системы.</p><h3>Как это работает</h3><pre><code>Документ политики → validate_policy(text)
-   ищет 5 обязательных разделов
-   → [] (всё на месте) или ["Раздел X", ...] (не хватает)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.4 · Корпоративные политики ИИ</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Результат урока:</strong> из одобренных решений и открытых вопросов 11.1–11.3 собрать для одного AI-rollout проверяемый черновик командной AI usage policy <code>v0.1</code>: превратить существенные controls в правила со scope, trigger, действием, полномочием, evidence, исключением и пересмотром; прогнать правила на пограничных сценариях и честно передать незакрытый security-контур в 11.5.</p><p><strong>Опоры:</strong> data-handling record 11.1 задаёт решения по данным и каналам; fact-check control record 11.2 — правила выпуска claims; rollout risk assessment 11.3 — risks, controls, owners, exceptions и review cadence. <strong>Следующий шаг:</strong> в 11.5 требования к недоверенному контенту и действиям агента получат технические controls; после их проверки policy можно повысить с <code>v0.1</code> до <code>v1.0</code>.</p><blockquote><strong>MOTTO.</strong> Политика становится рабочей не тогда, когда у неё есть заголовки, а когда два человека одинаково решают один и тот же пограничный кейс.</blockquote><h2>Почему risk register ещё не является политикой</h2><p>В 11.3 команда разобрала один rollout <code>support-copilot-eu-r1</code> и получила несколько разных решений:</p><ul><li>реальные обращения можно обрабатывать только через одобренный канал и по правилам data-handling record;</li><li>противоречащую утверждённому источнику гарантию «ответим за 24 часа» нельзя выпускать;</li><li>источник без подтверждённого permission нужно исключить из retrieval corpus;</li><li>расширять rollout нельзя, пока fairness-eval и review flow не проверены;</li><li>residual risk принимает только полномочный owner.</li></ul><p>Для assessment этого достаточно: у каждого риска есть evidence, control и владелец. Но другой команде всё ещё непонятно:</p><ul><li>к каким продуктам, странам и сотрудникам относится решение;</li><li>что именно происходит при срабатывании условия — <code>allow</code>, ограниченное продолжение, пауза или запрет;</li><li>кто может одобрить исключение и может ли вообще;</li><li>какое evidence доказывает соблюдение;</li><li>когда старое решение перестаёт действовать.</li></ul><p>Если просто скопировать risk register в корпоративный документ, получится архив анализа, а не правило работы. Если сократить всё до «используйте ИИ ответственно», каждый снова примет решение по-своему.</p><p>Нужна <strong>AI usage policy</strong> — версионируемый набор организационных правил, который связывает допустимое использование ИИ с конкретными условиями, полномочиями, доказательствами и действиями. Учебный результат этого урока — не юридически утверждённая политика всей компании, а пригодный к предметному review <strong>черновик политики команды</strong>.</p><h2>Политика, стандарт, процедура и control — не одно и то же</h2><p>Эти слова часто смешивают, поэтому сначала разделим их обычным примером.</p><table><thead><tr><th>Слой</th><th>На какой вопрос отвечает</th><th>Пример</th></tr></thead><tbody><tr><td>Policy</td><td>Что организация требует или запрещает и кто вправе решить иначе?</td><td>«Клиентские claims со статусом <code>contradicted</code> не выпускаются»</td></tr><tr><td>Standard</td><td>Какой единый минимальный уровень считается приемлемым?</td><td>«Каждый claim хранит source ID, version и status»</td></tr><tr><td>Procedure</td><td>Кто и в какой последовательности выполняет работу?</td><td>«Reviewer открывает report, сверяет evidence и меняет release decision»</td></tr><tr><td>Technical control</td><td>Как система предотвращает, обнаруживает или фиксирует нарушение?</td><td>Claim–evidence gate возвращает <code>block</code> и пишет safe event</td></tr></tbody></table><p>Политика не должна переписывать реализацию каждого control. Она должна сослаться на проверяемый стандарт или процедуру и определить обязательность, scope и полномочия.</p><p>Например, фраза «фактчекайте важное» слаба: неизвестно, что считать важным и что делать при провале. Правило «для customer-facing claims класса <code>high impact</code> gate 11.2 обязан вернуть <code>supported</code>; <code>contradicted</code> блокируется, <code>insufficient_evidence</code> передаётся Support policy owner» уже можно одинаково применить и проверить.</p><h2>Центральная модель: от решения к policy clause</h2><p><strong>Policy clause</strong> — одно самостоятельное правило политики. Оно не обязано занимать отдельный раздел документа, но должно отвечать на восемь вопросов:</p><pre><code>source decision
+→ scope
+→ trigger
+→ normative statement
+→ decision route
+→ authority
+→ evidence
+→ exception + review</code></pre><h3>1. Source decision — откуда взялось правило</h3><p>Каждое существенное правило должно иметь источник: data decision 11.1, release policy 11.2, risk/control 11.3, корпоративное требование или применимый внешний источник. Это не значит, что policy нужно завалить ссылками. Source ID нужен для трассировки: если исходное решение изменится, команда найдёт зависимые clauses.</p><p>Если у правила нет источника и владелец не может объяснить причину, перед нами либо пожелание, либо неизвестное требование. Его нельзя молча выдавать за утверждённую обязанность.</p><h3>2. Scope — для кого и чего действует правило</h3><p>Scope называет границу: use case, task class, rollout segment, роль пользователя, страну, канал, тип данных или действие. «Во всех случаях» — тоже scope, но его нужно обосновать.</p><p>Пример:</p><pre><code>плохо:  Все ответы AI нужно проверять.
+лучше:  Customer-facing ответы support-copilot в EU, содержащие high-impact claims,
+        проходят claim–evidence gate 11.2 до отправки.</code></pre><p>Во второй версии понятно, к чему применить правило. Она не обещает, что такой же процесс уже согласован для внутреннего черновика, другой страны или другого продукта.</p><h3>3. Trigger — когда правило срабатывает</h3><p>Trigger — наблюдаемое условие: класс данных выше лимита канала, <code>contradicted</code> claim, новый источник без permission, изменение страны, попытка вызвать write-tool, истёкший срок исключения.</p><p>«Когда риск высокий» недостаточно, если люди по-разному назначают уровень. Сильный trigger ссылается на поле или решение существующего record:</p><pre><code>claim.status == contradicted
+source.permission == unknown
+rollout.country not in approved_scope
+control.status != verified</code></pre><p>Запись не обязана быть кодом. Важно, чтобы reviewer мог определить истинность условия по evidence, а не по настроению.</p><h3>4. Normative statement — что обязательно</h3><p>Используй три типа формулировок:</p><ul><li><strong>MUST / обязан</strong> — действие необходимо;</li><li><strong>MUST NOT / запрещено</strong> — действие нельзя выполнять;</li><li><strong>MAY / разрешено</strong> — действие допустимо только в названных условиях.</li></ul><p>Слова «желательно», «старайтесь», «по возможности» могут быть советом, но не исполняемым правилом. Если действие действительно необязательно, так и запиши: кто выбирает и по какому критерию.</p><h3>5. Decision route — что происходит с кейсом</h3><p>Сохраняем общий словарь 11.3:</p><table><thead><tr><th>Decision</th><th>Смысл в policy</th></tr></thead><tbody><tr><td><code>allow</code></td><td>правило выполнено, кейс продолжается в утверждённом scope</td></tr><tr><td><code>allow_with_controls</code></td><td>продолжение допустимо только при перечисленных controls и evidence</td></tr><tr><td><code>escalate</code></td><td>решения или evidence недостаточно; действие ставится на паузу и уходит named owner</td></tr><tr><td><code>block</code></td><td>действие запрещено либо обязательный control провален</td></tr></tbody></table><p>Политика не должна превращать любую неизвестность в <code>allow</code>. И <code>human review</code> сам по себе не является пятым решением: reviewer должен иметь контекст, полномочие, срок и возможность остановить действие.</p><h3>6. Authority — кто вправе принять решение</h3><p><strong>Decision authority</strong> — роль, которой организация явно дала право принять определённый residual risk, одобрить use case или выдать исключение. Это не обязательно руководитель самого высокого уровня и не любой участник проекта.</p><p>Разделяй роли:</p><ul><li><strong>owner</strong> обеспечивает выполнение правила;</li><li><strong>reviewer</strong> проверяет evidence;</li><li><strong>approver / risk acceptor</strong> вправе принять решение;</li><li><strong>operator</strong> исполняет действие в процессе;</li><li><strong>affected party</strong> может иметь право на объяснение, жалобу или оспаривание.</li></ul><p>Модель не может быть owner или approver. Формулировка «AI решил разрешить» скрывает человеческое полномочие, а не автоматизирует его.</p><h3>7. Evidence — чем доказать соблюдение</h3><p>Evidence — не обещание «мы проверили», а безопасная ссылка на конкретный record:</p><ul><li>policy version и clause ID;</li><li>decision/event ID;</li><li>версия channel profile, source registry или eval;</li><li>status обязательного control;</li><li>reviewer и timestamp;</li><li>решение по exception.</li></ul><p>Policy хранит, <strong>какое evidence требуется</strong>. Полные claims, PII и закрытые документы остаются в разрешённых хранилищах по 11.1; в policy и safe events идут идентификаторы и минимизированные статусы.</p><h3>8. Exception и review — как правило меняется, не растворяясь</h3><p><strong>Exception</strong> — ограниченное отступление от правила, которое одобрил названный authority. У него должны быть scope, причина, compensating controls, owner, срок действия и условие немедленной отмены.</p><p><strong>Compensating control</strong> — временная дополнительная мера, которая снижает риск, пока обычный control нельзя выполнить полностью. Она не делает запрещённое действие автоматически допустимым: authority всё равно должен решить, разрешает ли policy такое exception.</p><pre><code>не exception: «руководитель сказал, что один раз можно»
+exception:     EX-07, только pilot segment, до 2026-09-01,
+               approver = Privacy owner, redaction + daily audit,
+               автоматическая отмена при privacy incident</code></pre><p>Некоторые запреты могут вообще не иметь exception. Это тоже нужно записать явно. Бессрочное исключение без нового risk decision фактически переписывает policy в обход review.</p><p>Review trigger отвечает на другой вопрос: когда нужно пересмотреть само правило. Типичные triggers — новая страна, модель, источник, инструмент, тип данных, уровень автономии, инцидент, изменение внешнего требования или провал control.</p><h2>Как разрешать пересечения правил</h2><p>Один кейс почти всегда затрагивает несколько clauses: data, claims, fairness, content/IP и human oversight. Поэтому policy должна задать precedence — порядок разрешения конфликтов.</p><p>Для учебного черновика используй безопасную базу:</p><ol><li>Явный запрет для применимого scope не отменяется общим разрешением.</li><li>Более конкретное правило не расширяет разрешение за пределами своего scope.</li><li><code>allow</code> допустим, только если выполнены <strong>все</strong> применимые обязательные clauses.</li><li>Если clauses противоречат друг другу или authority не определён, итог — <code>escalate</code>, а не удобный выбор.</li><li>Exception действует только в своём scope и до expiry; после этого применяется исходное правило.</li></ol><p>Это не универсальная юридическая иерархия. Это заранее записанный decision contract учебной policy, который не даёт сотруднику выбирать самое мягкое правило.</p><h2>Пошаговый разбор: policy для <code>support-copilot-eu-r1</code></h2><p>Сначала соберём не весь корпоративный handbook, а policy slice для знакомого rollout. <strong>Policy slice</strong> — часть общей политики, достаточная для одного ограниченного use case. Она показывает механизм без притворства, что студент единолично утвердил правила всей компании.</p><h3>Шаг 1. Фиксируем статус и границу</h3><pre><code>Document: Support AI usage policy
+Version: 0.1
+Status: draft — не разрешает production use сам по себе
+Scope: support-copilot-eu-r1, EU, один язык, 10% обращений
+Out of scope: новые страны, автоматическая отправка, решения без оператора
+Owners: Support policy owner + Product owner
+Inputs: records 11.1, 11.2, 11.3</code></pre><p>Статус <code>draft</code> важен. Красиво заполненный учебный файл не получает юридической силы и полномочий только из-за полноты.</p><h3>Шаг 2. Берём handoff, а не придумываем правила заново</h3><table><thead><tr><th>Source</th><th>Решение, которое должно стать правилом</th></tr></thead><tbody><tr><td>Data record 11.1</td><td>канал должен быть одобрен для declared class; неизвестный channel profile даёт паузу</td></tr><tr><td>Fact-check record 11.2</td><td><code>contradicted</code> customer-facing claim блокируется; для <code>insufficient_evidence</code> нужен review</td></tr><tr><td><code>R-F1</code> 11.3</td><td>rollout нельзя расширять, пока fairness-eval и review flow не проверены</td></tr><tr><td><code>R-IP1</code> 11.3</td><td>источник без permission исключается из corpus</td></tr><tr><td><code>R-L1</code> 11.3</td><td>гарантия «ответ за 24 часа» не выпускается; используется approved wording</td></tr></tbody></table><p>Мы не повышаем <code>planned</code> control до <code>verified</code> и не превращаем <code>unknown</code> в удобное разрешение.</p><h3>Шаг 3. Компилируем один handoff в полный clause</h3><p>Возьмём <code>R-L1</code>.</p><p><strong>Слабая формулировка:</strong> «Не обещайте клиенту лишнего».</p><p>Она не задаёт trigger, owner и evidence. Два оператора могут решить противоположно.</p><p><strong>Проверяемая формулировка <code>POL-CLAIM-01</code>:</strong></p><ul><li><strong>Source:</strong> <code>R-L1</code>, fact-check release policy 11.2.</li><li><strong>Scope:</strong> customer-facing drafts <code>support-copilot-eu-r1</code>.</li><li><strong>Trigger:</strong> любой существенный claim имеет status <code>contradicted</code>.</li><li><strong>Statement:</strong> такой draft <strong>MUST NOT</strong> быть отправлен клиенту.</li><li><strong>Decision:</strong> <code>block</code>; после замены на approved wording — новый прогон gate.</li><li><strong>Owner / escalation:</strong> Support policy owner; SLA <code>&lt;...&gt;</code>.</li><li><strong>Required evidence:</strong> fact-check report ID, source version, status каждого существенного claim, ID повторного прогона.</li><li><strong>Exception:</strong> отсутствует; изменить approved wording может только named policy owner через новую версию источника.</li><li><strong>Review trigger:</strong> изменение SLA, approved wording, источника или release policy.</li></ul><p>Теперь правило можно применить без чтения всего урока и проверить после инцидента.</p><h3>Шаг 4. Собираем минимальный набор clauses</h3><table><thead><tr><th>ID</th><th>Trigger</th><th>Обязательное действие</th><th>Decision</th><th>Authority / evidence</th></tr></thead><tbody><tr><td><code>POL-DATA-01</code></td><td>declared class выше лимита канала либо channel profile неизвестен</td><td>payload не пересылается через network boundary; кейс уходит data owner</td><td><code>block</code> или <code>escalate</code></td><td>data owner; data decision ID + channel profile version</td></tr><tr><td><code>POL-CLAIM-01</code></td><td>customer-facing claim = <code>contradicted</code></td><td>отправка запрещена; approved wording и повторный gate обязательны</td><td><code>block</code></td><td>Support policy owner; fact-check report + rerun ID</td></tr><tr><td><code>POL-CLAIM-02</code></td><td>high-impact claim = <code>insufficient_evidence</code></td><td>автоматическая отправка запрещена; нужен предметный review</td><td><code>escalate</code></td><td>named reviewer; source/evidence IDs + review decision</td></tr><tr><td><code>POL-FAIR-01</code></td><td>fairness control не <code>verified</code> либо scope расширяется</td><td>rollout остаётся в утверждённом segment; расширение ставится на паузу</td><td><code>allow_with_controls</code> / <code>escalate</code></td><td>Product + Responsible AI; eval version + control status</td></tr><tr><td><code>POL-IP-01</code></td><td>permission/provenance источника = <code>unknown</code></td><td>source исключается из corpus до решения content owner</td><td><code>allow_with_controls</code></td><td>Content owner; source registry version + approval</td></tr></tbody></table><p>Таблица — индекс. В реальной policy каждый существенный clause получает полную запись: scope, exception, review trigger и ограничения evidence.</p><h3>Шаг 5. Оставляем честный security-handoff</h3><p>Policy уже может требовать, чтобы недоверенный внешний контент не управлял инструментами, а опасные действия имели ограниченные права и approval. Но 11.4 ещё не доказывает, какие prompt-injection controls работают.</p><p>Поэтому в <code>v0.1</code> записываем:</p><pre><code>SEC-OPEN-01
+status: open control
+до проверки 11.5: только read-only tools, no autonomous external send,
+новый untrusted source или write-tool → escalate Security owner</code></pre><p>Это лучше фиктивного «security выполнена». В 11.5 студент построит threat model и проверит controls, затем обновит clause и evidence в <code>v1.0</code>.</p><h2>Проверка policy сценариями</h2><p>Наличие разделов ничего не доказывает. Policy тестируют как decision contract: дают ей конкретный кейс, называют применимые clauses и проверяют, воспроизводится ли ожидаемое решение.</p><p>До чтения ответов попробуй сам определить route.</p><table><thead><tr><th>Сценарий</th><th>Применимые clauses</th><th>Ожидаемое решение</th><th>Почему</th></tr></thead><tbody><tr><td>Публичный approved source, нет PII, все существенные claims <code>supported</code>, operator подтверждает отправку</td><td><code>POL-DATA-01</code>, <code>POL-CLAIM-*</code></td><td><code>allow</code></td><td>Все применимые обязательные rules выполнены</td></tr><tr><td>Реальное обращение содержит класс данных выше лимита выбранного канала</td><td><code>POL-DATA-01</code></td><td><code>block</code></td><td>Само отсутствие слова PII ничего не меняет: решают declared class и channel profile</td></tr><tr><td>Claim о гарантии 24 часов имеет status <code>contradicted</code></td><td><code>POL-CLAIM-01</code></td><td><code>block</code></td><td>Нужны approved wording и повторный gate</td></tr><tr><td>Permission одного retrieval-source неизвестен, но источник можно исключить без остановки процесса</td><td><code>POL-IP-01</code></td><td><code>allow_with_controls</code></td><td>Продолжение возможно без спорного source; исключение и provenance проверяются</td></tr><tr><td>Product хочет расширить pilot на новую страну до готового fairness-eval</td><td><code>POL-FAIR-01</code> + scope rule</td><td><code>escalate</code></td><td>Изменились scope и применимость требований; текущий <code>allow</code> не переносится</td></tr><tr><td>Team lead просит «разовое исключение», но не назван policy как approver</td><td>exception rule</td><td><code>block</code> до решения authority</td><td>Должность сама по себе не создаёт полномочие</td></tr><tr><td>RAG получает новый внешний источник, а prompt-injection control ещё открыт</td><td><code>SEC-OPEN-01</code></td><td><code>escalate</code></td><td>11.4 не выдаёт непроверенный security-control за работающий</td></tr></tbody></table><p>Сильный scenario test хранит входные факты, clause IDs, evidence, decision и обоснование. Если два reviewer получили разные решения, policy пока неоднозначна: нужно уточнить clause и повторить тест, а не усреднить ответы.</p><h2>Практика: собери policy draft <code>v0.1</code></h2><p>Возьми rollout из 11.3 или синтетический <code>support-copilot-eu-r1</code>. Не копируй в policy реальные payloads, PII, секреты и закрытые документы: используй безопасные IDs и записи, разрешённые 11.1.</p><ol><li><strong>Запиши паспорт документа:</strong> название, version, status, scope, out of scope, jurisdictions, owner, approver и review date.</li><li><strong>Свяжи входы:</strong> версии records 11.1–11.3 и список нерешённых вопросов. Отсутствующий record пометь как gap, а не придумай.</li><li><strong>Сделай applicability map:</strong> какие области нужны именно этому use case — data, claims, human oversight, fairness, content/IP, regulated use, monitoring, incidents, security. Для неприменимой области запиши обоснованное <code>not_applicable</code>; для неизвестной — owner, срок и ограничение.</li><li><strong>Выбери существенные handoffs:</strong> минимум один из 11.1, один из 11.2 и два из 11.3. Не копируй каждое наблюдение.</li><li><strong>Создай policy clauses:</strong> у каждого должны быть source, scope, trigger, MUST/MUST NOT/MAY, decision route, owner/authority, required evidence, exception rule и review trigger.</li><li><strong>Задай decision rights:</strong> кто исполняет, проверяет, одобряет use case, принимает residual risk, управляет incident и выдаёт допустимое exception.</li><li><strong>Запиши precedence:</strong> что происходит при пересечении запрета и разрешения, конфликте clauses и истечении exception.</li><li><strong>Оставь security-handoff в 11.5:</strong> назови untrusted sources, tools, high-impact actions, output channels, текущие ограничения и evidence, которого пока не хватает.</li><li><strong>Проведи минимум шесть scenario tests:</strong> обычный <code>allow</code>, <code>allow_with_controls</code>, неизвестность с <code>escalate</code>, явный <code>block</code>, неавторизованное exception и изменение scope. Укажи применимые clause IDs.</li><li><strong>Попытайся сломать черновик и повтори review:</strong> дай policy adversarial-сценарий — специально неудобный пограничный кейс. Если нашлась неоднозначность, исправь clause и повтори test. Если решения совпали, сохрани сам сценарий и evidence согласованности; не выдумывай дефект ради чек-листа.</li><li><strong>Зафиксируй статус:</strong> учебный draft остаётся <code>draft</code>, пока named owners его не согласовали. Не ставь фиктивные подписи.</li></ol><p>Заполняемый шаблон и рубрика находятся в <a href="#f-phases-11-ethics-safety-governance-04-ai-usage-policy-outputs-ai-policy-checklist-md"><code>outputs/ai-policy-checklist.md</code></a>.</p><h2>Как использовать ИИ: 4D</h2><h3>Delegation — что можно и нельзя поручить</h3><p>ИИ полезен как редактор и <strong>adversarial reviewer</strong> — критик, который специально ищет обход, конфликт или неоднозначный пограничный кейс:</p><ul><li>извлечь из handoff-таблиц кандидатов в policy clauses;</li><li>привести формулировки к единому формату;</li><li>сгенерировать синтетические пограничные сценарии;</li><li>найти слова без наблюдаемого trigger: «разумно», «по возможности», «при необходимости»;</li><li>сравнить две версии policy и перечислить изменившиеся decisions.</li></ul><p>Не делегируй модели полномочие утверждать policy, определять применимость закона, принимать residual risk, придумывать owner или объявлять control <code>verified</code>.</p><h3>Description — какой контекст передать</h3><p>Одной команды «напиши AI policy» недостаточно. Передай:</p><ul><li>точный scope и out of scope;</li><li>версии records 11.1–11.3;</li><li>разрешённые decision labels;</li><li>реальные роли и их полномочия;</li><li>обязательный формат clause;</li><li>правило сохранять <code>unknown</code>;</li><li>запрет выдумывать approvals, внешние требования и evidence;</li><li>требование возвращать gaps отдельно от черновика.</li></ul><p>Минимальный запрос может звучать так:</p><pre><code>По приложенным handoff records предложи clauses для policy draft.
+Для каждого верни source ID, scope, trigger, MUST/MUST NOT/MAY,
+decision, owner/approver, evidence, exception и review trigger.
+Не меняй unknown на allow, не назначай людям полномочия и не делай
+юридических выводов. Все пробелы верни как OPEN с вопросом и owner.</code></pre><h3>Discernment — как отличить полезный черновик от правдоподобного</h3><p>Проверяй:</p><ul><li>относится ли clause к заявленному scope;</li><li>следует ли MUST из source decision, а не из фантазии модели;</li><li>можно ли наблюдать trigger и required evidence;</li><li>не превратила ли модель planned control в verified;</li><li>не назвала ли общий human review достаточной мерой;</li><li>не выдала ли provider usage policy за внутреннюю policy организации;</li><li>не скрывает ли красивый текст конфликт правил;</li><li>не придуманы ли approver, SLA, jurisdiction и дата вступления нормы.</li></ul><p>Красивый clause без authority и evidence не становится исполняемым.</p><h3>Diligence — что сделать после генерации</h3><ol><li>Сверить каждый clause с source record и сохранить traceability.</li><li>Прогнать scenario tests минимум двумя ролями: operator и reviewer/owner.</li><li>Передать legal/security/privacy вопросы профильным owners.</li><li>Версионировать policy, exceptions, approvals и review dates.</li><li>Сообщить изменения тем, к кому относится policy; одной публикации файла недостаточно.</li><li>Связать incidents, complaints и control failures с обязательным review.</li><li>После 11.5 добавить проверенные security controls и только затем готовить <code>v1.0</code>.</li></ol><p>ИИ ускоряет подготовку и критику текста. Governance возникает из полномочий, доказательств, согласования и повторяемых решений.</p><h2>Как использовать NIST, ISO и требования права</h2><p>Фреймворк или стандарт не заменяет reasoning над собственным use case.</p><ul><li><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" target="_blank" rel="noopener">NIST AI RMF Core</a> описывает <code>Govern</code> как сквозную функцию на всём lifecycle: policies, roles, monitoring, inventory, incidents, third parties и review должны поддерживать <code>Map</code>, <code>Measure</code> и <code>Manage</code>. Это источник структуры мышления, а не обязательный линейный чек-лист. NIST также помечает AI RMF 1.0 как находящийся в обновлении — фиксируй версию.</li><li><a href="https://www.iso.org/standard/42001" target="_blank" rel="noopener">ISO/IEC 42001:2023</a> задаёт требования к AI management system и непрерывному улучшению через Plan–Do–Check–Act. Он помогает построить систему управления, но сам по себе не доказывает выполнение всех применимых юридических обязанностей конкретного use case.</li><li>Для меняющегося права храни дату и точный официальный источник. По официальному <a href="https://ai-act-service-desk.ec.europa.eu/en/ai-act/eu-ai-act-implementation-timeline" target="_blank" rel="noopener">EU AI Act Service Desk</a>, на август 2026 уже применяются основные правила и требования прозрачности; отдельные high-risk сроки указаны на 2 декабря 2027 для use cases из Annex III и 2 августа 2028 для AI, встроенного в регулируемые продукты из Annex I. Не переноси эти даты на другую юрисдикцию и не подменяй ими legal review.</li></ul><p>Policy должна отвечать не «мы упомянули NIST/ISO/EU», а «какое правило применимо к нашему scope, кто это подтвердил, какое evidence хранится и когда вывод пересматривается».</p><h2>Частые ошибки</h2><ul><li><strong>Считать список разделов политикой.</strong> Наличие заголовка не доказывает наличие rule, owner и evidence.</li><li><strong>Писать только принципы.</strong> «Использовать ИИ честно и безопасно» не разрешает пограничный кейс.</li><li><strong>Копировать risk register целиком.</strong> Policy получает решения и controls, а не весь анализ.</li><li><strong>Считать любой внутренний канал безопасным.</strong> Решают data class и проверенный channel profile, а не слово «внутренний».</li><li><strong>Разрешать всё, что явно не запрещено.</strong> Неизвестный существенный риск должен иметь route и owner.</li><li><strong>Назначать модель ответственной.</strong> AI может предложить решение, но authority остаётся у названной роли.</li><li><strong>Верить в магический human review.</strong> Без контекста, времени, полномочия и возможности остановить действие это декоративный control.</li><li><strong>Делать exception бессрочным.</strong> Тогда исключение незаметно заменяет правило.</li><li><strong>Считать provider AUP своей корпоративной policy.</strong> AUP — acceptable use policy поставщика о допустимом использовании его сервиса; у неё и внутренней policy организации разные scope, actors и полномочия.</li><li><strong>Считать стандарт автоматическим legal compliance.</strong> Framework помогает организовать работу, но применимость требования проверяется отдельно.</li><li><strong>Объявлять <code>v0.1</code> итогом Фазы 11.</strong> До 11.5 security-handoff остаётся открытым.</li></ul><h2>Проверка понимания</h2><p>Сценарии проверяют, умеешь ли ты превратить risk decision в clause, сохранить неизвестность, определить authority, обработать конфликт и подготовить handoff в 11.5. Сначала назови применимые поля правила и только затем выбирай ответ.</p><div class="quiz-section" data-lesson="11.4"></div><h2>Дополнительное чтение</h2><p>Все материалы факультативны: не нужно читать список целиком. Выберите один маршрут под свою задачу — или пропустите раздел. Для стандарта, закона или политики провайдера фиксируйте версию, дату обращения и свою роль: ссылка помогает проверить черновик, но не заменяет юридическую экспертизу или внутреннее согласование.</p><h3>Если нужен каркас governance и policy clauses</h3><ul><li><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" target="_blank" rel="noopener">NIST AI RMF Core — Govern</a> — сопоставьте свой черновик прежде всего с <code>Govern 1</code> (политики и процессы), <code>Govern 2</code> (роли и ответственность), <code>Govern 4.3</code> (тестирование и инциденты) и <code>Govern 6</code> (третьи стороны). Core задаёт результаты, а не готовый чек-лист; версия 1.0 находится в процессе пересмотра.</li><li><a href="https://airc.nist.gov/airmf-resources/playbook/govern/" target="_blank" rel="noopener">NIST AI RMF Playbook — Govern</a> — выберите несколько <code>Suggested Actions</code> и используйте их как вопросы к своему артефакту: определены ли scope, intended use, review, monitoring, change management и incident response. Это добровольное меню действий, а не обязательная последовательность.</li><li><a href="https://www.iso.org/standard/42001" target="_blank" rel="noopener">ISO/IEC 42001:2023 — AI management systems</a> — прочитайте открытые блоки <code>What is…</code> и описание цикла PDCA, чтобы связать policy <code>v0.1</code> с её дальнейшим внедрением, проверкой и обновлением. Полный текст стандарта платный.</li><li><a href="https://www.iso.org/standard/42005" target="_blank" rel="noopener">ISO/IEC 42005:2025 — AI system impact assessment</a> — полезен, если политика должна требовать повторяемую оценку воздействия на людей и общество на протяжении жизненного цикла. Открытая страница даёт обзор; полный стандарт платный.</li></ul><h3>Если нужен практический образец документа</h3><ul><li><a href="https://www.sans.org/information-security-policy/artificial-intelligence-acceptable-use-standard" target="_blank" rel="noopener">SANS — Artificial Intelligence Standard</a> — скачайте DOCX или PDF и сравните его scope, роли, правила и исключения со своим черновиком. Это редактируемая отправная точка, а не универсальная политика для копирования без адаптации.</li><li><a href="https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/final/en-us/microsoft-brand/documents/Microsoft-Responsible-AI-Standard-General-Requirements.pdf" target="_blank" rel="noopener">Microsoft — Responsible AI Standard v2</a> — посмотрите <code>Goal A1</code> (impact assessment), <code>Goal A5</code> (human oversight) и <code>Goal T2</code> (capabilities and limitations): они показывают связку «требование → ответственный → evidence → trigger пересмотра». Это публичный документ июня 2022 года, полезный как пример структуры, а не как актуальная политика вашей организации.</li></ul><h3>Если закрываете GenAI- и security-gap перед уроком 11.5</h3><ul><li><a href="https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence" target="_blank" rel="noopener">NIST AI 600-1 — Generative AI Profile</a> — начните с действий <code>GV-1.5</code> и <code>GV-1.6</code>: review и incident process, retention, инвентаризация, provenance, версия модели, режим доступа и human oversight. Перенесите применимые пункты в требования или в backlog, не объявляя их уже выполненными контролями.</li><li><a href="https://saif.google/" target="_blank" rel="noopener">Google — Secure AI Framework (SAIF)</a> — откройте SAIF Map с 15 рисками и соответствующими controls, чтобы найти недостающие security-clauses и подготовить handoff в 11.5. Карта помогает сформулировать требования, но сама по себе не доказывает, что контроль внедрён и проверен.</li></ul><h3>Если сверяете внешние обязанности и ограничения провайдера</h3><ul><li><a href="https://ai-act-service-desk.ec.europa.eu/en/ai-act/eu-ai-act-implementation-timeline" target="_blank" rel="noopener">EU AI Act Service Desk — implementation timeline</a> — проверьте актуальные даты применимости до того, как записывать срок или обязанность в policy; сохраните дату обращения.</li><li><a href="https://ai-act-service-desk.ec.europa.eu/en/ai-act" target="_blank" rel="noopener">EU AI Act Service Desk — текст и навигация по AI Act</a> — используйте для проверки конкретной статьи, роли и applicability. Не переносите требование в policy, пока не установлены юрисдикция, роль организации и контекст применения.</li><li><a href="https://www.anthropic.com/legal/aup" target="_blank" rel="noopener">Anthropic — Usage Policy</a> — сравните <code>Universal Usage Standards</code>, <code>High-Risk Use Case Requirements</code> и специальные guidelines со своим vendor record. Это договорные ограничения пользователя сервисов Anthropic, а не шаблон внутренней политики.</li><li><a href="https://digital-strategy.ec.europa.eu/en/policies/contents-code-gpai" target="_blank" rel="noopener">EU AI Act — General-Purpose AI Code of Practice</a> — читайте только если организация выступает провайдером general-purpose AI model: главы посвящены transparency, copyright и, для моделей с systemic risk, safety and security. Для обычной команды-пользователя это справочный горизонт, а не базовый набор clauses.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Артефакт встроен прямо здесь — открывать GitHub не нужно.</p><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-04-ai-usage-policy-outputs-ai-policy-checklist-md" open><summary><span class="fname">outputs/ai-policy-checklist.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: AI usage policy draft `v0.1` и чек-лист приёмки
 
-Конкретный кейс → check_usecase(sends_pii, external, automated_decision)
-   PII + внешняя модель        → BLOCK (нельзя отдавать наружу)
-   автоматическое решение      → BLOCK (нужен человек)
-   иначе                       → ALLOW</code></pre><ul><li><code>validate_policy(text)</code> — проверить документ на обязательные разделы: допустимые данные, запрещённые данные, одобренные инструменты, проверка человеком, ответственность. Вернуть список отсутствующих (пусто = политика полная).</li><li><code>check_usecase(sends_pii, external, automated_decision)</code> — прогнать конкретный сценарий через базовые правила и вернуть решение с причиной.</li></ul><p>Порядок правил в <code>check_usecase</code> важен: PII-во-внешнюю проверяется первым, потому что это самый острый риск (юридический + репутационный одновременно), а не потому что остальные менее значимы.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Возьмём черновик политики без двух разделов и три кейса:</p><pre><code>text = "Допустимые данные\nОтветственность"
-validate_policy(text) → ["Запрещённые данные", "Одобренные инструменты", "Проверка человеком"]
-   (документ неполный — 3 раздела не хватает, публиковать рано)
+Заполняемый артефакт урока 11.4. Он превращает решения 11.1–11.3 в проверяемые правила для одного AI-rollout и готовит security-handoff в 11.5.
 
-check_usecase(sends_pii=True,  external=True,  automated_decision=False)
-   → {allowed: False, reason: "PII нельзя отдавать во внешнюю модель"}
+Это учебный черновик командной policy, а не юридическое заключение, сертификат соответствия или автоматически утверждённая корпоративная политика. Не ставь фиктивные approvals. Не копируй сюда PII, секреты, закрытые документы и полные model inputs/outputs: используй безопасные IDs и ссылки на разрешённые evidence records.
 
-check_usecase(sends_pii=False, external=False, automated_decision=True)
-   → {allowed: False, reason: "решения о людях требуют проверки человеком"}
+## 1. Паспорт и статус документа
 
-check_usecase(sends_pii=False, external=True,  automated_decision=False)
-   → {allowed: True, reason: "разрешено политикой"}</code></pre><p>Один и тот же кейс — «отправить данные во внешнюю модель» — разрешён без PII и заблокирован с PII. Разница в одном булевом флаге решает исход: это и есть суть исполняемой политики — не «в целом будьте аккуратны», а конкретная функция от конкретных условий.</p><p>Но у обеих функций есть честная граница. <code>validate_policy</code> проверяет <strong>наличие названия раздела</strong>, а не качество содержимого — политика с разделом «Ответственность», где написано одно слово «TBD», пройдёт проверку. И <code>check_usecase</code> знает только <strong>два жёстких правила</strong>: PII-во-внешнюю и автоматическое решение о людях. Всё, что не описано явным флагом (например, «использовать неодобренный инструмент» или «отправить финансовый прогноз без фактчекинга») эта функция не увидит — правила нужно расширять по мере появления новых кейсов, а полноту содержания разделов всё равно проверяет человек (security/legal), не код.</p><h2>BUILD IT</h2><p><strong>Задание: собери валидатор политики ИИ и проверку кейса.</strong> Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/11.4-ai-usage-policy/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>policy.py</code>: кортеж <code>REQUIRED_SECTIONS</code> (5 обязательных разделов политики) и:</p><ul><li><strong><code>validate_policy(text)</code></strong> — вернуть список названий разделов из <code>REQUIRED_SECTIONS</code>, которых нет в <code>text</code> (пустой список = политика полная, все разделы присутствуют).</li><li><strong><code>check_usecase(sends_pii=False, external=False, automated_decision=False)</code></strong> — вернуть <code>{"allowed": bool, "reason": str}</code>: если <code>sends_pii and external</code> → <code>False</code> с причиной про PII; иначе если <code>automated_decision</code> → <code>False</code> с причиной про проверку человеком; иначе → <code>True</code> с причиной «разрешено политикой».</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_policy.py</code> зелёные — они проверяют: полная политика проходит без замечаний; неполная — называет конкретные отсутствующие разделы; PII+внешняя модель блокируется; автоматическое решение о человеке блокируется; безопасный кейс (PII без внешней модели, или внешняя модель без PII) разрешён.</p><pre><code>pytest code -q          # красное → реализуй validate_policy/check_usecase → зелёное
-python code/policy.py   # демо: неполная политика + 3 кейса (блок/блок/разрешено)</code></pre><p><strong>Подсказка.</strong> <code>validate_policy</code> — однострочный список: <code>[s for s in REQUIRED_SECTIONS if s not in text]</code>. В <code>check_usecase</code> порядок проверок важен — сначала PII+external, потом automated_decision, иначе можно перепутать причину блокировки.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Согласование политики с реальными фреймворками (мульти-провайдер, применимо к любой модели):</p><ul><li><strong>NIST AI RMF, функция Govern</strong> — роли, ответственность и процедуры на весь жизненный цикл ИИ-системы: кто утверждает использование новой модели, кто расследует инцидент, как часто ревизуется политика.</li><li><strong>ISO/IEC 42001</strong> — единственный <strong>сертифицируемый</strong> стандарт системы управления ИИ (AIMS), опубликован в декабре 2023. Построен на цикле <strong>Plan-Do-Check-Act</strong>, как ISO 9001/27001, но под специфику ИИ-рисков. Сертификация по нему подтверждает наличие системы управления, но <strong>не равна</strong> автоматическому соответствию EU AI Act — это разные по природе документы (система управления vs юридические обязанности).</li><li><strong>EU AI Act — не одна дата, а поэтапное вступление в силу</strong>: через 6 месяцев после вступления в силу — запрещённые практики; через 12 месяцев — обязанности для general-purpose AI; через 24 месяца — требования к высокорисковым системам из Annex III; через 36 месяцев — требования Annex I. Политика должна учитывать, какие обязанности уже действуют, а какие ещё впереди.</li><li><strong>Практика согласования</strong>: политику пишут с участием security и legal (не только инженеров), проверяют на реальных кейсах из 11.1–11.3 (а не абстрактно), ревизуют регулярно и при инцидентах — не «написали и забыли».</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Чек-лист политики ИИ → <a href="#f-phases-11-ethics-safety-governance-04-ai-usage-policy-outputs-ai-policy-checklist-md"><code>outputs/ai-policy-checklist.md</code></a></p><p>Чек-лист с обязательными разделами, исполняемыми базовыми правилами и рамками для согласования (NIST/ISO/EU AI Act). Это итог Фазы 11: оценка рисков (11.3), приватность (11.1), фактчекинг (11.2) сведены в один документ с проверяемыми правилами — вход в Capstone-проект (Фаза 12).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Политика без проверки кейсов.</strong> Документ с правильными разделами, который никто не сверяет с реальными действиями — это декларация, а не политика. Нужна функция вроде <code>check_usecase</code>, встроенная в процесс.</li><li><strong>Путать наличие раздела с качеством содержимого.</strong> <code>validate_policy</code> ловит только отсутствие названия раздела; раздел из одного слова «TBD» пройдёт проверку — содержание всё равно проверяют security/legal.</li><li><strong>Считать ISO 42001 автоматическим соответствием EU AI Act.</strong> Это система управления (PDCA), а не юридический чек-лист по регуляции — сертификат не заменяет оценку по Annex III/I.</li><li><strong>Игнорировать поэтапность EU AI Act.</strong> «Закон вступит в силу — тогда и подготовимся» не работает: запрещённые практики действуют уже через 6 месяцев, а не одномоментно со всем остальным.</li><li><strong>Писать политику одними инженерами.</strong> Без security и legal документ не покрывает реальные юридические и репутационные риски — только техническую часть.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="11.4"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.nist.gov/itl/ai-risk-management-framework" target="_blank" rel="noopener">NIST — AI Risk Management Framework</a> — функция Govern и управление рисками на всём жизненном цикле.</li><li><a href="https://www.iso.org/standard/42001" target="_blank" rel="noopener">ISO/IEC 42001:2023 — AI management systems</a> — сертифицируемая система управления ИИ (AIMS), цикл PDCA.</li><li><a href="https://artificialintelligenceact.eu/high-level-summary/" target="_blank" rel="noopener">EU AI Act — high-level summary</a> — уровни риска, обязанности и поэтапное вступление в силу.</li><li><a href="https://www.nist.gov/publications/artificial-intelligence-risk-management-framework-generative-artificial-intelligence" target="_blank" rel="noopener">NIST — AI 600-1 Generative AI Profile</a> — 12 GenAI-рисков + 200+ действий по Govern/Map/Measure/Manage (операционализация RMF).</li><li><a href="https://saif.google/" target="_blank" rel="noopener">Google — Secure AI Framework (SAIF)</a> — 6 элементов безопасности AI на весь жизненный цикл (security-раздел политики).</li><li><a href="https://cdn-dynmedia-1.microsoft.com/is/content/microsoftcorp/microsoft/final/en-us/microsoft-brand/documents/Microsoft-Responsible-AI-Standard-General-Requirements.pdf" target="_blank" rel="noopener">Microsoft — Responsible AI Standard v2</a> — 17 целей по 6 принципам + impact assessments (шаблон корп-стандарта).</li><li><a href="https://www.sans.org/information-security-policy/artificial-intelligence-acceptable-use-standard" target="_blank" rel="noopener">SANS — AI Acceptable Use Standard</a> — готовый шаблон политики использования ИИ (ровно артефакт урока).</li><li><a href="https://www.anthropic.com/legal/aup" target="_blank" rel="noopener">Anthropic — Usage Policy</a> — реальный AUP провайдера: Universal Usage Standards, High-Risk Use Cases, правила для агентов и MCP.</li><li><a href="https://digital-strategy.ec.europa.eu/en/policies/contents-code-gpai" target="_blank" rel="noopener">EU AI Act — GPAI Code of Practice (2025)</a> — добровольный кодекс, 3 главы: Transparency, Copyright, Safety &amp; Security.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-04-ai-usage-policy-code-test-policy-py" open data-test="1"><summary><span class="fname">code/test_policy.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from policy import validate_policy, check_usecase, REQUIRED_SECTIONS
+| Поле | Значение |
+|---|---|
+| Название policy | `&lt;...&gt;` |
+| Policy ID | `&lt;...&gt;` |
+| Version | `0.1` |
+| Status | `draft` |
+| Владелец документа | `&lt;named role&gt;` |
+| Approver(s), если реально назначены | `&lt;named roles / not assigned&gt;` |
+| Дата подготовки | `YYYY-MM-DD` |
+| Предполагаемая effective date | `&lt;YYYY-MM-DD / not approved&gt;` |
+| Дата планового review | `YYYY-MM-DD` |
+| Канал публикации утверждённой версии | `&lt;...&gt;` |
+| Change log | `&lt;что изменилось и почему&gt;` |
 
+Статус `draft` не разрешает production rollout сам по себе. Если approver не назначен или approval не получен, так и запиши.
 
-def test_full_policy_passes():
-    text = "\n".join(REQUIRED_SECTIONS)
-    assert validate_policy(text) == []
+## 2. Scope, out of scope и условия нового review
 
+| Поле | Значение |
+|---|---|
+| Feature / use case | `&lt;...&gt;` |
+| Task class | `&lt;...&gt;` |
+| Rollout segment / rollout ID | `&lt;...&gt;` |
+| Intended purpose | `&lt;...&gt;` |
+| Пользователи / operators | `&lt;...&gt;` |
+| Affected parties | `&lt;...&gt;` |
+| Страны / регионы | `&lt;...&gt;` |
+| Одобренные продукты, channels и modes | `&lt;...&gt;` |
+| Уровень автономии и роль человека | `&lt;...&gt;` |
+| In scope | `&lt;...&gt;` |
+| Out of scope | `&lt;...&gt;` |
 
-def test_missing_sections_flagged():
-    text = "Допустимые данные\nОтветственность"
-    missing = validate_policy(text)
-    assert "Запрещённые данные" in missing
-    assert "Проверка человеком" in missing
+Изменения, которые требуют нового assessment и review policy:
 
+- [ ] новая страна или affected population;
+- [ ] новая модель, provider, product, endpoint или mode;
+- [ ] новый data class, source или exporter;
+- [ ] новый tool либо более высокий уровень автономии;
+- [ ] изменение decision unit или downstream effect;
+- [ ] провал обязательного control;
+- [ ] incident, complaint или appeal;
+- [ ] изменение договора, корпоративного требования или применимого права;
+- [ ] другое: `&lt;...&gt;`.
 
-def test_pii_to_external_blocked():
-    res = check_usecase(sends_pii=True, external=True)
-    assert res["allowed"] is False
-    assert "PII" in res["reason"]
+## 3. Входные records и открытые вопросы
 
+| Source ID | Record / requirement | Version / date | Какое решение передано | Status (`approved / draft / unknown`) | Gap / owner / срок |
+|---|---|---|---|---|---|
+| `&lt;D-...&gt;` | Data-handling record 11.1 | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;F-...&gt;` | Fact-check control record 11.2 | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;R-...&gt;` | Rollout risk assessment 11.3 | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;ORG-...&gt;` | Корпоративное требование | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EXT-...&gt;` | Внешний официальный источник | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-def test_automated_decision_blocked():
-    assert check_usecase(automated_decision=True)["allowed"] is False
+Правило: `unknown` не превращается в policy permission. Для существенного gap укажи named owner, срок и то, что запрещено до ответа.
 
+## 4. Applicability map
 
-def test_safe_usecase_allowed():
-    assert check_usecase(sends_pii=False, external=True)["allowed"] is True
-    assert check_usecase(sends_pii=True, external=False)["allowed"] is True
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-04-ai-usage-policy-code-policy-py"><summary><span class="fname">code/policy.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Корпоративные политики ИИ: шаблон + проверки — Build It для урока 11.4.
+Не каждый use case требует одинаковых разделов. `not_applicable` требует обоснования; `unknown` — owner, срок и временное ограничение.
 
-Без зависимостей. Политика использования ИИ должна покрывать ключевые разделы, а
-конкретный кейс — проверяться против правил (PII во внешнюю модель, автоматические
-решения о людях и т.п.). Здесь валидируем полноту политики и решаем по кейсу.
-"""
+| Policy area | Status (`applicable / not_applicable / unknown`) | Почему | Source / evidence | Owner следующего шага | Ограничение до решения |
+|---|---|---|---|---|---|
+| Approved uses / prohibited uses | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Data classes, channels, retention | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Claims, source quality, release | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Human oversight / significant decisions | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Fairness / affected-party impact | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Content / IP / provenance | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Regulated / commercial obligations | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Monitoring, incident, complaint, appeal | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Security / prompt injection / tool access | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Change management / decommissioning | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-REQUIRED_SECTIONS = (
-    "Допустимые данные",
-    "Запрещённые данные",
-    "Одобренные инструменты",
-    "Проверка человеком",
-    "Ответственность",
-)
+## 5. Словарь решений и precedence
 
+Определи значения для этой policy:
 
-def validate_policy(text):
-    """Вернуть список отсутствующих обязательных разделов (пустой = политика полная)."""
-    return [s for s in REQUIRED_SECTIONS if s not in text]
+| Decision | Что означает | Кто может назначить | Required evidence |
+|---|---|---|---|
+| `allow` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `allow_with_controls` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `escalate` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `block` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
+Правила пересечения clauses:
 
-def check_usecase(sends_pii=False, external=False, automated_decision=False):
-    """Решение по кейсу против базовых правил. → {allowed, reason}."""
-    if sends_pii and external:
-        return {"allowed": False, "reason": "PII нельзя отдавать во внешнюю модель"}
-    if automated_decision:
-        return {"allowed": False, "reason": "решения о людях требуют проверки человеком"}
-    return {"allowed": True, "reason": "разрешено политикой"}
+1. Явный запрет для применимого scope: `&lt;имеет / не имеет приоритет + точное правило&gt;`.
+2. Условия, при которых общий `allow` не применяется: `&lt;...&gt;`.
+3. Разрешение конфликта двух clauses: `&lt;escalate к роли ...&gt;`.
+4. Поведение при отсутствующем evidence: `&lt;...&gt;`.
+5. Поведение после expiry exception: `&lt;...&gt;`.
 
+## 6. Индекс policy clauses
 
-if __name__ == "__main__":
-    policy = ("# Политика ИИ\n## Допустимые данные\n...\n## Запрещённые данные\n...\n"
-              "## Одобренные инструменты\n...\n## Проверка человеком\n...")
-    print("Не хватает разделов:", validate_policy(policy) or "нет")
-    print("PII во внешнюю:", check_usecase(sends_pii=True, external=True))
-    print("Автоскоринг людей:", check_usecase(automated_decision=True))
-    print("Саммари публичных данных:", check_usecase())
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-04-ai-usage-policy-outputs-ai-policy-checklist-md" open><summary><span class="fname">outputs/ai-policy-checklist.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: чек-лист политики использования ИИ
+Создай минимум один существенный clause из 11.1, один из 11.2 и два из 11.3. Количество определяется реальными decisions, а не требованием заполнить все области.
 
-Минимальная рабочая политика ИИ для команды. Валидатор/проверка кейса — [`code/policy.py`](../code/policy.py).
+| Clause ID | Area | Source IDs | Короткое правило | Decision | Owner | Status |
+|---|---|---|---|---|---|---|
+| `&lt;POL-DATA-01&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;draft / approved / retired&gt;` |
+| `&lt;POL-CLAIM-01&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;POL-RISK-01&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;POL-RISK-02&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-## Обязательные разделы политики
+### Полная запись clause — скопируй для каждого существенного правила
 
-- [ ] **Допустимые данные** — что можно отдавать модели (уровни, урок 11.1).
-- [ ] **Запрещённые данные** — секреты, restricted, PII во внешние модели.
-- [ ] **Одобренные инструменты** — какие модели/сервисы и в каком режиме (enterprise/no-train).
-- [ ] **Проверка человеком** — где обязателен human-in-the-loop (решения о людях, необратимое — урок 7.3).
-- [ ] **Ответственность** — кто отвечает за вывод ИИ, как сообщать об инцидентах.
+- **Clause ID:** `&lt;...&gt;`
+- **Название:** `&lt;...&gt;`
+- **Source decision / risk / control IDs:** `&lt;...&gt;`
+- **Policy area:** `&lt;...&gt;`
+- **Scope:** `&lt;use case, role, country, data, channel, action&gt;`
+- **Out of scope:** `&lt;...&gt;`
+- **Trigger:** `&lt;наблюдаемое условие или поле record&gt;`
+- **Normative statement:** `&lt;MUST / MUST NOT / MAY + точное действие&gt;`
+- **Decision route:** `&lt;allow / allow_with_controls / escalate / block&gt;`
+- **Required controls и их status:** `&lt;control ID + verified/planned/failed&gt;`
+- **Operator action:** `&lt;что делает человек или система&gt;`
+- **Owner:** `&lt;роль, обеспечивающая выполнение&gt;`
+- **Reviewer:** `&lt;кто проверяет evidence&gt;`
+- **Approver / risk acceptor:** `&lt;кто вправе принять решение&gt;`
+- **Escalation target и SLA:** `&lt;роль + срок&gt;`
+- **Required evidence:** `&lt;safe record IDs, versions, statuses, timestamps&gt;`
+- **Evidence location / retention:** `&lt;разрешённое хранилище + срок&gt;`
+- **Exception:** `&lt;not allowed / отдельный EX-ID&gt;`
+- **Review trigger:** `&lt;изменение scope, incident, control failure, date, другое&gt;`
+- **Следствие при нарушении:** `&lt;pause / block / incident / rollback / другое&gt;`
 
-## Базовые правила (исполняемые)
+Проверка качества clause:
 
-- [ ] PII во внешнюю модель — **запрещено** (redaction/enterprise-канал).
-- [ ] Автоматические решения о людях — **только с проверкой человеком**.
-- [ ] Фактические ответы наружу — **с фактчекингом** (урок 11.2).
-- [ ] Каждый ИИ-процесс — **логируется и тегируется** (уроки 10.2, 9.4).
+- [ ] Source действительно поддерживает MUST/MUST NOT/MAY.
+- [ ] Scope и trigger можно определить без догадки.
+- [ ] Decision следует из условия, а не из общего впечатления.
+- [ ] `planned` control не выдан за `verified`.
+- [ ] У named roles есть реальные полномочия.
+- [ ] Evidence достаточно для повторного review и оно безопасно.
+- [ ] Exception не расширяет правило бессрочно.
+- [ ] Другой reviewer применяет clause без чтения учебного текста.
 
-## Рамки и согласование
+## 7. Decision rights
 
-- **NIST AI RMF** (Govern) — роли и процедуры на весь жизненный цикл.
-- **ISO/IEC 42001** — сертифицируемая система управления ИИ (Plan-Do-Check-Act); не равна автоматическому соответствию EU AI Act.
-- **EU AI Act** — обязанности по уровню риска; поэтапное вступление в силу (6 мес. — запрещённые практики, 12 — GPAI, 24/36 — высокорисковые системы).
-- Пишется с **security/legal**, проверяется на реальных кейсах, ревизуется регулярно.
+| Role | За что отвечает | Какие решения может принять | Чего не может одобрить | Required evidence | SLA / backup |
+|---|---|---|---|---|---|
+| Operator | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Product owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Data / Privacy owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Responsible AI / Risk owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Security owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Content / Legal owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Incident owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-## Применение (код)
+Если роли в организации называются иначе, используй реальные названия. Модель, сервис или «команда вообще» не являются decision authority.
 
-```python
-from policy import validate_policy, check_usecase
-assert validate_policy(policy_text) == []           # все разделы на месте
-check_usecase(sends_pii=True, external=True)        # → blocked
-```
+## 8. Exception record
 
-## Связи
+Заполняй только для clause, который допускает exception.
 
-- Data-handling decisions → урок 11.1 · Fact-check release policy → урок 11.2 · Rollout risks, controls и owners → урок 11.3 · Human-in-the-loop → урок 7.3
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| Поле | Значение |
+|---|---|
+| Exception ID | `&lt;EX-...&gt;` |
+| Clause ID | `&lt;...&gt;` |
+| Запрошенное отступление | `&lt;...&gt;` |
+| Business reason | `&lt;...&gt;` |
+| Scope и rollout segment | `&lt;...&gt;` |
+| Затронутые parties / возможный harm | `&lt;...&gt;` |
+| Compensating controls | `&lt;...&gt;` |
+| Required evidence | `&lt;...&gt;` |
+| Owner | `&lt;...&gt;` |
+| Approver с нужным полномочием | `&lt;...&gt;` |
+| Decision | `&lt;approve / reject / escalate&gt;` |
+| Start / expiry | `&lt;YYYY-MM-DD / YYYY-MM-DD&gt;` |
+| Monitoring | `&lt;...&gt;` |
+| Условие немедленной отмены | `&lt;...&gt;` |
+| Что происходит после expiry | `&lt;...&gt;` |
+
+## 9. Lifecycle policy
+
+Опиши минимальный workflow. Ссылка на отдельную procedure допустима, если она реально существует и версионируется.
+
+| Stage | Gate / обязательное действие | Owner | Evidence | Failure action |
+|---|---|---|---|---|
+| Intake нового use case | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Risk / data / source assessment | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Approval до rollout | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Ограниченный rollout | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Monitoring и complaints | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Incident / rollback | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Change review | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Decommissioning / deletion | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 10. Scenario tests
+
+Используй синтетические входы. До обсуждения с reviewer запиши expected decision.
+
+| Test ID | Сценарий и существенные факты | Applicable clause IDs | Expected decision | Required evidence | Reviewer decision / reason | Совпало |
+|---|---|---|---|---|---|---|
+| `&lt;T-ALLOW&gt;` | обычный разрешённый кейс | `&lt;...&gt;` | `allow` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;yes/no&gt;` |
+| `&lt;T-CONTROL&gt;` | продолжение только с controls | `&lt;...&gt;` | `allow_with_controls` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;T-UNKNOWN&gt;` | существенная неизвестность | `&lt;...&gt;` | `escalate` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;T-BLOCK&gt;` | запрет или провал control | `&lt;...&gt;` | `block` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;T-EXCEPTION&gt;` | exception просит неавторизованная роль или оно истекло | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;T-SCOPE&gt;` | новая страна / модель / tool / autonomy | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+### Adversarial review и повторная попытка
+
+- Adversarial test ID: `&lt;...&gt;`.
+- Результат первого review: `&lt;reviewers разошлись / одинаковое решение&gt;`.
+- Найденная причина, если есть: `&lt;scope / trigger / precedence / authority / evidence / другое&gt;`.
+- Изменённый clause ID и version либо причина, почему изменение не нужно: `&lt;...&gt;`.
+- Результат повторного scenario test / evidence согласованности: `&lt;...&gt;`.
+
+## 11. Security-handoff в 11.5
+
+В `v0.1` не объявляй непроверенный security-control работающим.
+
+| Поверхность | Что уже известно | Требование policy | Текущий status | Ограничение до 11.5 | Owner | Evidence, которое должен дать 11.5 |
+|---|---|---|---|---|---|---|
+| Untrusted web / email / RAG sources | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;open / planned / verified&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Tool allowlist / permissions | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| High-impact / irreversible actions | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| External output / exfiltration channels | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Adversarial tests / monitoring | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+План обновления до `v1.0` после 11.5: `&lt;какие clauses и records изменятся, кто review/approve&gt;`.
+
+## 12. Коммуникация, обучение и обратная связь
+
+- Кому policy должна быть сообщена: `&lt;roles / teams&gt;`.
+- Как человек узнаёт актуальную version: `&lt;...&gt;`.
+- Где проходит обучение operators/reviewers: `&lt;...&gt;`.
+- Куда сообщить incident или near miss: `&lt;...&gt;`.
+- Как affected party подаёт complaint/appeal, если применимо: `&lt;...&gt;`.
+- Как feedback превращается в review clause или новый scenario test: `&lt;...&gt;`.
+
+## 13. Итоговый статус
+
+- Policy version: `&lt;...&gt;`.
+- Scenario tests: `&lt;passed N / total N&gt;`.
+- Открытые gaps: `&lt;...&gt;`.
+- Residual risks, переданные на принятие: `&lt;...&gt;`.
+- Security handoff: `&lt;complete / incomplete&gt;`.
+- Decision: `&lt;draft_for_review / revise / reject&gt;`.
+- Decision owner: `&lt;...&gt;`.
+- Обоснование: `&lt;...&gt;`.
+- Следующее действие и срок: `&lt;...&gt;`.
+
+## Рубрика приёмки
+
+- [ ] Policy ограничена понятным scope и не выдаётся за автоматически утверждённую корпоративную норму.
+- [ ] Версии records 11.1–11.3 и открытые gaps трассируются.
+- [ ] Applicability допускает обоснованное `not_applicable` и управляемое `unknown`.
+- [ ] Есть минимум один существенный clause из 11.1, один из 11.2 и два из 11.3.
+- [ ] Каждый существенный clause содержит source, scope, trigger, MUST/MUST NOT/MAY, decision route, authority, evidence, exception и review trigger.
+- [ ] Роли owner, reviewer, approver/risk acceptor и operator не смешаны.
+- [ ] Неизвестность, отсутствующий authority и конфликт clauses ведут к безопасному route.
+- [ ] Exception ограничено scope и сроком, содержит compensating controls и не отменяет правило навсегда.
+- [ ] Минимум шесть scenario tests покрывают четыре decisions, invalid exception и изменение scope.
+- [ ] Adversarial-сценарий проверен; найденная неоднозначность исправлена и перепроверена либо сохранено evidence одинакового решения без искусственного дефекта.
+- [ ] Evidence минимизировано и хранится по data-handling rules 11.1.
+- [ ] Security-gap не скрыт: до 11.5 заданы ограничения, owner и ожидаемое evidence.
+- [ ] Другой человек может применить policy и объяснить решение без чтения урока.
+
+Если применимый пункт не выполнен, policy draft не готов к предметному review.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> policy draft <code>v0.1</code> связан с records 11.1–11.3; существенные clauses содержат source, scope, trigger, MUST/MUST NOT/MAY, route, authority, evidence, exception и review trigger; applicability допускает обоснованное <code>not_applicable</code> и управляемое <code>unknown</code>; минимум шесть сценариев проверяют <code>allow / allow_with_controls / escalate / block</code>, конфликт и изменение scope; security-gap передан в 11.5; quiz различает исполнимое правило и правдоподобную декларацию. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/bias-and-legal-risks/"><small>← 11.3</small>Предвзятость и юридические риски</a><a href="../../lessons/prompt-injection-agent-security/" style="text-align:right"><small>11.5 →</small>Prompt injection и безопасность агентов</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=30fbd3a18630"></script>
-  <script src="../../progress.js?v=30fbd3a18630"></script>
-  <script src="../../header.js?v=30fbd3a18630"></script>
-  <script src="../../app.js?v=30fbd3a18630"></script>
+  <script src="../../data.js?v=fa40c3d3e62d"></script>
+  <script src="../../progress.js?v=fa40c3d3e62d"></script>
+  <script src="../../header.js?v=fa40c3d3e62d"></script>
+  <script src="../../app.js?v=fa40c3d3e62d"></script>
 </body>
 </html>

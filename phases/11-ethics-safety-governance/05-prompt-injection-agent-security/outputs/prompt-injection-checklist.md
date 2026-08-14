@@ -45,3 +45,22 @@ if not verdict["allowed"]:
 ## Важно
 
 Полного решения нет — это **свойство природы LLM** (LLM01). Цель — снизить вероятность и ограничить ущерб (least-privilege + человек), а не «выключить» риск. Сигнатурный детект обходится перефразировкой — он лишь один слой.
+
+## Handoff в AI usage policy 11.4
+
+Не закрывай `SEC-OPEN-01` самим наличием этого чек-листа. Передай в policy `v1.0` только проверенные решения:
+
+| Policy clause / gap | Control status (`verified / failed / open`) | Evidence ID | Обновлённое правило или ограничение | Owner | Review trigger |
+|---|---|---|---|---|---|
+| Untrusted sources | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| Tool allowlist / permissions | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| High-impact actions / HITL | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| External output / exfiltration channels | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| Adversarial tests / monitoring | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+
+- Policy version до изменения: `<0.1 / другое>`.
+- Clauses, которые изменены: `<...>`.
+- Оставшиеся gaps и временные ограничения: `<...>`.
+- Reviewer / approver новой версии: `<named roles>`.
+- Результат повторных scenario tests 11.4: `<...>`.
+- Итоговый статус: `<draft v1.0 / approved v1.0 / revise>`.
