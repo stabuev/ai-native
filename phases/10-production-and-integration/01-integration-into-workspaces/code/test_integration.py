@@ -33,6 +33,8 @@ def _run(boundary, **changes):
         "request_id": "req-001",
         "feature": "ticket_summary",
         "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
     }
     context.update(changes)
     return boundary.run("текст тикета", **context)
@@ -51,6 +53,8 @@ def test_valid_ai_output_uses_ai_route_and_emits_success():
             "request_id": "req-001",
             "feature": "ticket_summary",
             "task_class": "support_ticket",
+            "rollout_segment": "internal_support_pilot",
+            "rollout_id": "ticket-summary-r1",
             "status": "ok",
             "route": "ai",
             "trigger": None,
@@ -150,7 +154,10 @@ def test_validator_contract_error_is_not_misreported_as_bad_model_output():
     assert events[0]["failure"] == "ai_validation_error"
 
 
-@pytest.mark.parametrize("field", ["request_id", "feature", "task_class"])
+@pytest.mark.parametrize(
+    "field",
+    ["request_id", "feature", "task_class", "rollout_segment", "rollout_id"],
+)
 def test_operational_context_fields_are_required(field):
     boundary, events = _boundary()
 

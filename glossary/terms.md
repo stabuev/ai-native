@@ -272,12 +272,31 @@ Gate задают до просмотра результата и связыва
 Событие должно быть названо явно: первый токен, полный ответ или иной этап. p95 не равно
 среднему и не обещает максимум — оставшиеся 5% наблюдений могли быть медленнее (урок 9.2).
 
+## Rollout segment
+> Управляемая группа запросов, для которой AI-возможность можно независимо включить или откатить
+Segment создаётся trusted application или feature-flag context, а не моделью. Он не
+равен feature: pilot и control могут использовать одну feature, но должны попадать в
+разные monitoring windows и решения (уроки 10.1–10.4).
+
+## Rollout ID
+> Стабильный идентификатор конкретной версии пилота или rollout-конфигурации
+Rollout ID не даёт свежим и старым событиям одной feature смешаться в evidence. Вместе
+с feature и rollout segment он задаёт scope для monitoring, usage и trace; подробные
+условия model/prompt/code остаются в run manifest (уроки 10.1–10.4).
+
 ## Usage status
 > Степень известности потребления одного AI-вызова
 `reported` означает, что provider вернул измеренные billable units; `not_billed` — что
 отсутствие оплачиваемого вызова доказано; `unavailable` — что usage неизвестен и его
 нельзя подменять нулём. Статус usage не выводится автоматически из результата
 `ok/degraded/failed` (урок 10.3).
+
+## Usage line item
+> Запись расхода одного billable call или попытки внутри request
+Несколько line items разделяют `request_id`, но имеют собственный `line_item_id` и при
+возможности `span_id/attempt_id`, provider/model, usage status и rate card. Они нужны,
+когда retries или cascade нельзя доказательно оценить одним billing context (уроки
+9.3–10.4).
 
 ## Run manifest
 > Версионированная запись известных условий запуска и сравнения
@@ -307,7 +326,9 @@ Spans одного trace разделяют `trace_id`; каждый span име
 > Запись одной наблюдаемой операции внутри trace
 Span содержит operation, безопасные attributes, начало, конец, status и при ошибке —
 низкокардинальный `error_type`. Inclusive duration включает детей; exclusive duration
-показывает собственное время шага и лучше локализует внутренний bottleneck (урок 10.4).
+показывает собственное время шага и лучше локализует внутренний bottleneck. Статус span
+не заменяет итоговый request-status integration boundary: успешный root может содержать
+обработанный failed child (урок 10.4).
 
 ## Prompt injection
 > Перехват через данные

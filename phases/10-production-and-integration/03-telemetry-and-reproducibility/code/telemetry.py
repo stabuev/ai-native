@@ -18,6 +18,8 @@ REQUIRED_EVENT_FIELDS = {
     "request_id",
     "feature",
     "task_class",
+    "rollout_segment",
+    "rollout_id",
     "status",
     "route",
     "trigger",
@@ -219,7 +221,13 @@ def _validate_safe_event(event):
         raise ValueError("degraded events require trigger and no failure")
     if event["status"] == "failed" and event["failure"] is None:
         raise ValueError("failed events require failure")
-    for field in ("request_id", "feature", "task_class"):
+    for field in (
+        "request_id",
+        "feature",
+        "task_class",
+        "rollout_segment",
+        "rollout_id",
+    ):
         _non_empty_text(event[field], field)
 
 
@@ -311,15 +319,38 @@ class UsageLedger:
             "cost_by_currency": cost_by_currency,
         }
 
-    def summary(self, *, feature=None):
-        if feature is not None:
-            _non_empty_text(feature, "feature")
+    def summary(
+        self,
+        *,
+        feature=None,
+        rollout_segment=None,
+        rollout_id=None,
+    ):
+        for value, field in (
+            (feature, "feature"),
+            (rollout_segment, "rollout_segment"),
+            (rollout_id, "rollout_id"),
+        ):
+            if value is not None:
+                _non_empty_text(value, field)
         records = [
             record
             for record in self.records
-            if feature is None or record["feature"] == feature
+            if (feature is None or record["feature"] == feature)
+            and (
+                rollout_segment is None
+                or record["rollout_segment"] == rollout_segment
+            )
+            and (rollout_id is None or record["rollout_id"] == rollout_id)
         ]
-        return self._summary(records)
+        return {
+            "scope": {
+                "feature": feature,
+                "rollout_segment": rollout_segment,
+                "rollout_id": rollout_id,
+            },
+            **self._summary(records),
+        }
 
     def by_feature(self):
         features = sorted({record["feature"] for record in self.records})
@@ -334,6 +365,8 @@ def _event(request_id, *, status="ok", trigger=None, failure=None):
         "request_id": request_id,
         "feature": "ticket_summary",
         "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
         "status": status,
         "route": route,
         "trigger": trigger,
@@ -378,7 +411,14 @@ if __name__ == "__main__":
         rate_card=card,
     )
     print("records:", ledger.records)
-    print("summary:", ledger.summary(feature="ticket_summary"))
+    print(
+        "summary:",
+        ledger.summary(
+            feature="ticket_summary",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-summary-r1",
+        ),
+    )
 
     candidate = RunManifest(
         **{**manifest.payload(), "prompt_version": "summary-v4"}

@@ -22,6 +22,10 @@ def _fake_ids(*span_ids):
 def _tracer(clock_values, *span_ids):
     return Tracer(
         request_id="req-104",
+        feature="ticket_triage",
+        task_class="support_ticket",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-triage-r1",
         manifest_fingerprint=FINGERPRINT,
         clock=_fake_clock(clock_values),
         id_factory=_fake_ids(*span_ids),
@@ -40,6 +44,10 @@ def test_nested_spans_use_ids_and_keep_correlation():
     assert child["parent_span_id"] == root["span_id"]
     assert child["trace_id"] == root["trace_id"] == TRACE_ID
     assert {span["request_id"] for span in tracer.spans} == {"req-104"}
+    assert {span["rollout_segment"] for span in tracer.spans} == {
+        "internal_support_pilot"
+    }
+    assert {span["rollout_id"] for span in tracer.spans} == {"ticket-triage-r1"}
     assert {span["manifest_fingerprint"] for span in tracer.spans} == {FINGERPRINT}
 
 
@@ -174,7 +182,32 @@ def test_attribute_contract_validates_counts(key, value, message):
 )
 def test_invalid_correlation_contract_rejected(request_id, fingerprint):
     with pytest.raises(ValueError):
-        Tracer(request_id=request_id, manifest_fingerprint=fingerprint)
+        Tracer(
+            request_id=request_id,
+            feature="ticket_triage",
+            task_class="support_ticket",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-triage-r1",
+            manifest_fingerprint=fingerprint,
+        )
+
+
+@pytest.mark.parametrize(
+    "field", ["feature", "task_class", "rollout_segment", "rollout_id"]
+)
+def test_rollout_scope_is_required(field):
+    values = {
+        "request_id": "req-1",
+        "feature": "ticket_triage",
+        "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-triage-r1",
+        "manifest_fingerprint": FINGERPRINT,
+    }
+    values[field] = " "
+
+    with pytest.raises(ValueError, match=field):
+        Tracer(**values)
 
 
 def test_second_root_rejected():
@@ -190,6 +223,10 @@ def test_context_isolated_for_concurrent_tasks():
     async def scenario():
         tracer = Tracer(
             request_id="req-async",
+            feature="ticket_triage",
+            task_class="support_ticket",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-triage-r1",
             manifest_fingerprint=FINGERPRINT,
         )
         first_started = asyncio.Event()
@@ -240,7 +277,9 @@ def test_report_localizes_error_and_bottleneck():
             pass
 
     report = tracer.report()
-    assert report["status"] == "error"
+    assert report["root_status"] == "ok"
+    assert report["has_failed_spans"] is True
+    assert "status" not in report
     assert report["bottleneck"]["name"] == "chat model-v1"
     assert report["failed_spans"] == [
         {

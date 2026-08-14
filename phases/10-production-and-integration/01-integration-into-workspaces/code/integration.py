@@ -142,6 +142,8 @@ class AIBoundary:
         request_id,
         feature,
         task_class,
+        rollout_segment,
+        rollout_id,
         enabled=True,
     ):
         """Return a validated result or raise an explicit integration failure."""
@@ -152,6 +154,10 @@ class AIBoundary:
             "request_id": _non_empty_text(request_id, "request_id"),
             "feature": _non_empty_text(feature, "feature"),
             "task_class": _non_empty_text(task_class, "task_class"),
+            "rollout_segment": _non_empty_text(
+                rollout_segment, "rollout_segment"
+            ),
+            "rollout_id": _non_empty_text(rollout_id, "rollout_id"),
         }
 
         if not enabled:
@@ -220,6 +226,8 @@ if __name__ == "__main__":
     common = {
         "feature": "ticket_summary",
         "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
     }
     print(boundary.run("Обычный длинный тикет клиента", request_id="req-1", **common))
     print(boundary.run("Провайдер вернул таймаут", request_id="req-2", **common))

@@ -1,7 +1,7 @@
 # Артефакт: telemetry plan одной production-feature
 
 План связывает safe event урока 10.1 с provider usage, точным rate card и run manifest.
-Заполняйте его для **одной feature и одного task class**. Это не новый dashboard и не
+Заполняй его для **одной feature, одного task class, rollout segment и rollout ID**. Это не новый dashboard и не
 копия integration plan: здесь фиксируются источники денежного evidence, политика
 неизвестного usage и условия контролируемого сравнения.
 
@@ -13,6 +13,8 @@
 |---|---|
 | Feature | `<точное имя feature из 10.1>` |
 | Task class | `<тип задачи>` |
+| Rollout segment | `<точное trusted-значение из 10.1–10.2>` |
+| Rollout ID | `<точная версия пилота/config из 10.1–10.2>` |
 | Production owner | `<роль или команда>` |
 | Billing / FinOps owner | `<роль или команда>` |
 | Источник safe event | `<event sink integration boundary 10.1>` |
@@ -32,7 +34,7 @@ trace 10.4.
 
 | Источник | Обязательные поля | Проверка происхождения |
 |---|---|---|
-| Safe event 10.1 | `request_id`, feature, task class, status, route, trigger, failure, error type | `<валидатор / тест>` |
+| Safe event 10.1 | `request_id`, feature, task class, rollout segment/ID, status, route, trigger, failure, error type | `<валидатор / тест>` |
 | Provider usage | `<точные provider fields>` | `<response object / billing API>` |
 | Pricing registry | rate-card ID, model ID, currency, rates | `<авторитетный источник и дата>` |
 | Release/eval pipeline | run manifest и intended changes | `<manifest / CI artifact>` |
@@ -63,6 +65,26 @@ Raw prompt, response, пользовательский input, текст excepti
 | `unavailable` | `<timeout / adapter gap / missing billing link>` | `None` | `<owner, очередь сверки, срок>` |
 
 **Почему `unavailable` не заменяется нулём:** `<объяснение риска для своего процесса>`.
+
+### Cardinality: request aggregate или line items
+
+Выбери одну ветку и приложи evidence:
+
+| Ветка | Когда допустима | Ключ записи | Проверка |
+|---|---|---|---|
+| Один request aggregate | один model call либо все calls доказанно используют один provider/model/rate card и adapter точно суммирует все dimensions | уникальный `request_id` | `<почему retries/calls не потеряны>` |
+| Usage line items | есть retries, agent calls, cascade, несколько моделей/rate cards или нужен attempt-level reconciliation | уникальный `(request_id, line_item_id)`; `span_id/attempt_id` для correlation | `<сумма line items = request summary>` |
+
+Минимальная line-item схема:
+
+```text
+request_id, line_item_id, span_id/attempt_id,
+provider, model_id, usage_status,
+billing dimensions, rate_card_id, cost, currency
+```
+
+Не агрегируй разные модели, валюты или ставки до сохранения деталей. `unavailable`
+фиксируется на уровне конкретной попытки и делает request total неполным.
 
 ## 4. Rate card и денежный контракт
 
@@ -113,14 +135,17 @@ Fingerprint не заменяет manifest, не шифрует его и не �
 
 ```text
 request_id, feature, task_class,
+rollout_segment, rollout_id,
 status, route, trigger, failure, error_type,
 usage_status, input_tokens, output_tokens,
 cost, currency, rate_card_id,
 manifest_fingerprint, manifest
 ```
 
-Если реальный provider требует дополнительные billing dimensions, перечислите их здесь
-явно и добавьте reconciliation tests до production ingest.
+Это request-level схема учебного single-context ledger. Если выбрана line-item ветка,
+добавь схему выше и собирай request summary из сохранённых деталей. Если реальный
+provider требует дополнительные billing dimensions, перечисли их здесь явно и добавь
+reconciliation tests до production ingest.
 
 ## 7. Aggregation и reconciliation
 
@@ -131,6 +156,7 @@ manifest_fingerprint, manifest
 - input/output usage по поддержанным dimensions;
 - cost отдельно по валютам и rate-card versions;
 - breakdown по task class, status и manifest fingerprint;
+- фильтр по `rollout_segment` и `rollout_id`, совпадающий с monitoring window 10.2;
 - долю records, которые удалось связать с billing source.
 
 | Проверка | Scope | Допуск | Owner | Действие при расхождении |
@@ -139,7 +165,8 @@ manifest_fingerprint, manifest
 | Ledger usage vs provider billing | `<период/model>` | `<...>` | `<...>` | `<...>` |
 | Unknown usage rate | `<период/route>` | `<...>` | `<...>` | `<...>` |
 | Rate-card/model mismatch | каждый record | `0` | `<...>` | reject/quarantine |
-| Duplicate `request_id` | каждый record | `0` | `<...>` | reject/investigate |
+| Duplicate core `request_id` или duplicate `(request_id, line_item_id)` | каждый record | `0` | `<...>` | reject/investigate |
+| Request summary vs usage line items | multi-call requests | `<точный допуск>` | `<...>` | quarantine/reconcile |
 
 Не называйте видимую сумму полным actual cost, пока unknown usage превышает принятый
 порог или не выполнена сверка с provider billing.
@@ -174,7 +201,7 @@ protected slices и release gate, а не по fingerprint.
 |---|---|---|
 | Health-monitor 10.2 | тот же safe event и `request_id` | окно, rates, latency и rollout decision |
 | FinOps-review 9.4 | request attribution, usage, cost, currency, rate-card ID | actual vs plan, cost per outcome и budget action |
-| Tracing 10.4 | `request_id`, manifest fingerprint и trace correlation | spans, parent/child и локализация узкого места |
+| Tracing 10.4 | `request_id`, rollout scope, manifest fingerprint и при line-item схеме `span_id/attempt_id` | spans, parent/child и локализация узкого места |
 
 ## 10. Приёмочный прогон
 
@@ -188,19 +215,21 @@ protected slices и release gate, а не по fingerprint.
 | Wrong model rate card | rejected | `<test>` | `<pass/fail>` |
 | One intended manifest change | `controlled_context` | `<report>` | `<pass/fail>` |
 | Hidden grader/workload change | `confounded_context` | `<report>` | `<pass/fail>` |
+| Multi-call request, если применимо | все line items сохранены и сумма воспроизводима | `<records/reconciliation>` | `<pass/fail>` |
 | Period reconciliation | within declared tolerance | `<report>` | `<pass/fail>` |
 
 ## Критерии готовности
 
-- [ ] Scope совпадает с одной feature/task class из 10.1–10.2.
+- [ ] Scope совпадает с одной feature/task class/rollout segment/rollout ID из 10.1–10.2.
 - [ ] `request_id` проходит через event, usage и будущий trace без ретроспективной догадки.
 - [ ] Provider fields сопоставлены всем реально тарифицируемым dimensions.
+- [ ] Для retries/cascade явно выбраны request aggregate или line items; разные тарифы не свёрнуты в один выдуманный rate card.
 - [ ] `reported`, `not_billed` и `unavailable` имеют разные доказательства и действия.
 - [ ] Rate card версионирован, использует точный model ID, currency и Decimal rates.
 - [ ] Полный разрешённый manifest хранится вместе с fingerprint или доступен по нему.
 - [ ] Raw content, exception messages и secrets исключены из usage record.
 - [ ] Summary показывает missingness и не складывает валюты молча.
-- [ ] Ledger сверяется с safe events и provider billing за один scope/period.
+- [ ] Ledger сверяется с safe events и provider billing за один rollout scope/period.
 - [ ] Controlled и confounded comparisons воспроизведены на реальных manifest diffs.
 - [ ] Каждый разрыв имеет owner, срок и конкретное действие.
 

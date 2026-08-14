@@ -3,7 +3,16 @@ import pytest
 from monitoring import HealthMonitor, MonitoringPolicy, nearest_rank
 
 
-def event(request_id, status="ok", *, feature="ticket_summary", trigger=None, failure=None):
+def event(
+    request_id,
+    status="ok",
+    *,
+    feature="ticket_summary",
+    rollout_segment="internal_support_pilot",
+    rollout_id="ticket-summary-r1",
+    trigger=None,
+    failure=None,
+):
     route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
     if status == "failed" and failure is None:
         failure = "invalid_fallback_output"
@@ -11,6 +20,8 @@ def event(request_id, status="ok", *, feature="ticket_summary", trigger=None, fa
         "request_id": request_id,
         "feature": feature,
         "task_class": "support_ticket",
+        "rollout_segment": rollout_segment,
+        "rollout_id": rollout_id,
         "status": status,
         "route": route,
         "trigger": trigger,
@@ -72,9 +83,34 @@ def test_failed_latency_does_not_make_served_latency_look_slow():
 def test_snapshot_uses_time_window_and_feature_segment():
     monitor = populated_monitor()
     monitor.record(event("other", feature="other_feature"), observed_at=109, latency_ms=999)
+    monitor.record(
+        event("control", rollout_segment="control"),
+        observed_at=109,
+        latency_ms=999,
+    )
+    monitor.record(
+        event("old-rollout", rollout_id="ticket-summary-r0"),
+        observed_at=109,
+        latency_ms=999,
+    )
     monitor.record(event("old"), observed_at=80, latency_ms=999)
-    snapshot = monitor.snapshot(now=110, window_seconds=20, feature="ticket_summary")
+    snapshot = monitor.snapshot(
+        now=110,
+        window_seconds=20,
+        feature="ticket_summary",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-summary-r1",
+    )
     assert snapshot["total"] == 5
+    assert snapshot["scope"] == {
+        "feature": "ticket_summary",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
+    }
+    assert snapshot["window"] == {
+        "start_exclusive": 90.0,
+        "end_inclusive": 110.0,
+    }
 
 
 def test_low_sample_holds_rollout_even_when_all_requests_are_ok():
@@ -84,6 +120,25 @@ def test_low_sample_holds_rollout_even_when_all_requests_are_ok():
     result = monitor.evaluate(policy(min_requests=5), now=10, window_seconds=20)
     assert result["decision"] == "hold"
     assert result["reasons"] == ["insufficient_sample"]
+
+
+def test_hard_failure_rolls_back_before_minimum_sample():
+    monitor = HealthMonitor()
+    monitor.record(
+        event("req-critical", status="failed", failure="unexpected_ai_error"),
+        observed_at=1,
+        latency_ms=5,
+    )
+
+    result = monitor.evaluate(
+        policy(min_requests=50, rollback_on_any_failure=True),
+        now=10,
+        window_seconds=20,
+    )
+
+    assert result["decision"] == "rollback"
+    assert result["reasons"] == ["hard_failed_request"]
+    assert result["snapshot"]["failed_requests"] == 1
 
 
 def test_failed_rate_breach_rolls_back_with_evidence():
@@ -140,8 +195,13 @@ def test_invalid_operational_fields_are_rejected():
     inconsistent = {**event("req-4"), "route": "fallback"}
     with pytest.raises(ValueError, match="route does not match status"):
         HealthMonitor().record(inconsistent, observed_at=1, latency_ms=100)
+    missing_scope = {**event("req-5"), "rollout_segment": " "}
+    with pytest.raises(ValueError, match="rollout_segment"):
+        HealthMonitor().record(missing_scope, observed_at=1, latency_ms=100)
 
 
 def test_policy_rejects_impossible_thresholds():
     with pytest.raises(ValueError, match="max_failed_rate"):
         policy(max_failed_rate=1.1)
+    with pytest.raises(ValueError, match="rollback_on_any_failure"):
+        policy(rollback_on_any_failure="yes")

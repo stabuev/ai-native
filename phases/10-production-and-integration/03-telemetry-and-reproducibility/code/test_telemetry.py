@@ -12,7 +12,15 @@ from telemetry import (
 )
 
 
-def _event(request_id="req-001", *, status="ok", trigger=None, failure=None):
+def _event(
+    request_id="req-001",
+    *,
+    status="ok",
+    rollout_segment="internal_support_pilot",
+    rollout_id="ticket-summary-r1",
+    trigger=None,
+    failure=None,
+):
     route = {"ok": "ai", "degraded": "fallback", "failed": "none"}[status]
     if status == "failed" and failure is None:
         failure = "unexpected_ai_error"
@@ -20,6 +28,8 @@ def _event(request_id="req-001", *, status="ok", trigger=None, failure=None):
         "request_id": request_id,
         "feature": "ticket_summary",
         "task_class": "support_ticket",
+        "rollout_segment": rollout_segment,
+        "rollout_id": rollout_id,
         "status": status,
         "route": route,
         "trigger": trigger,
@@ -70,6 +80,8 @@ def test_reported_usage_is_joined_to_safe_request_and_evidence():
     record = _record(UsageLedger())
 
     assert record["request_id"] == "req-001"
+    assert record["rollout_segment"] == "internal_support_pilot"
+    assert record["rollout_id"] == "ticket-summary-r1"
     assert record["manifest_fingerprint"] == _manifest().fingerprint()
     assert record["rate_card_id"] == "example-usd-2026-08"
     assert record["cost"] == Decimal("0.0063")
@@ -89,6 +101,35 @@ def test_summary_aggregates_usage_by_feature_without_rounding_money():
     assert summary["input_tokens"] == 1201
     assert summary["output_tokens"] == 181
     assert summary["cost_by_currency"] == {"USD": Decimal("0.006318")}
+
+
+def test_summary_isolates_rollout_segment_and_rollout_id():
+    ledger = UsageLedger()
+    _record(ledger)
+    _record(
+        ledger,
+        event=_event("req-control", rollout_segment="control"),
+        usage=TokenUsage(10, 1),
+    )
+    _record(
+        ledger,
+        event=_event("req-old", rollout_id="ticket-summary-r0"),
+        usage=TokenUsage(20, 2),
+    )
+
+    summary = ledger.summary(
+        feature="ticket_summary",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-summary-r1",
+    )
+
+    assert summary["requests"] == 1
+    assert summary["input_tokens"] == 1200
+    assert summary["scope"] == {
+        "feature": "ticket_summary",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
+    }
 
 
 def test_by_feature_keeps_attribution_instead_of_only_a_grand_total():

@@ -15,6 +15,8 @@ REQUIRED_FIELDS = {
     "request_id",
     "feature",
     "task_class",
+    "rollout_segment",
+    "rollout_id",
     "status",
     "route",
     "trigger",
@@ -63,6 +65,7 @@ class MonitoringPolicy:
     max_degraded_rate: float
     max_failed_rate: float
     max_p95_latency_ms: float
+    rollback_on_any_failure: bool = False
 
     def __post_init__(self):
         if not isinstance(self.min_requests, int) or isinstance(self.min_requests, bool):
@@ -77,6 +80,8 @@ class MonitoringPolicy:
                 raise ValueError(f"{name} must be between 0 and 1")
         if not _is_number(self.max_p95_latency_ms) or self.max_p95_latency_ms < 0:
             raise ValueError("max_p95_latency_ms must be non-negative")
+        if not isinstance(self.rollback_on_any_failure, bool):
+            raise ValueError("rollback_on_any_failure must be boolean")
 
 
 class HealthMonitor:
@@ -108,7 +113,13 @@ class HealthMonitor:
             raise ValueError("degraded events require trigger and no failure")
         if event["status"] == "failed" and event["failure"] is None:
             raise ValueError("failed events require failure")
-        for field in ("request_id", "feature", "task_class"):
+        for field in (
+            "request_id",
+            "feature",
+            "task_class",
+            "rollout_segment",
+            "rollout_id",
+        ):
             if not isinstance(event[field], str) or not event[field].strip():
                 raise ValueError(f"{field} must be a non-empty string")
         if not _is_number(observed_at):
@@ -124,13 +135,28 @@ class HealthMonitor:
             }
         )
 
-    def _window(self, *, now, window_seconds, feature=None):
+    def _window(
+        self,
+        *,
+        now,
+        window_seconds,
+        feature=None,
+        rollout_segment=None,
+        rollout_id=None,
+    ):
         if not _is_number(now):
             raise ValueError("now must be a numeric timestamp")
         if not _is_number(window_seconds) or window_seconds <= 0:
             raise ValueError("window_seconds must be positive")
-        if feature is not None and (not isinstance(feature, str) or not feature.strip()):
-            raise ValueError("feature must be a non-empty string or None")
+        for value, field in (
+            (feature, "feature"),
+            (rollout_segment, "rollout_segment"),
+            (rollout_id, "rollout_id"),
+        ):
+            if value is not None and (
+                not isinstance(value, str) or not value.strip()
+            ):
+                raise ValueError(f"{field} must be a non-empty string or None")
 
         start = now - window_seconds
         return [
@@ -138,11 +164,30 @@ class HealthMonitor:
             for event in self.events
             if start < event["observed_at"] <= now
             and (feature is None or event["feature"] == feature)
+            and (
+                rollout_segment is None
+                or event["rollout_segment"] == rollout_segment
+            )
+            and (rollout_id is None or event["rollout_id"] == rollout_id)
         ]
 
-    def snapshot(self, *, now, window_seconds, feature=None):
-        """Calculate health signals for one recent window and optional feature."""
-        events = self._window(now=now, window_seconds=window_seconds, feature=feature)
+    def snapshot(
+        self,
+        *,
+        now,
+        window_seconds,
+        feature=None,
+        rollout_segment=None,
+        rollout_id=None,
+    ):
+        """Calculate health signals for one rollout scope and recent window."""
+        events = self._window(
+            now=now,
+            window_seconds=window_seconds,
+            feature=feature,
+            rollout_segment=rollout_segment,
+            rollout_id=rollout_id,
+        )
         total = len(events)
 
         def rate(status):
@@ -166,6 +211,8 @@ class HealthMonitor:
                 for key in (
                     "request_id",
                     "feature",
+                    "rollout_segment",
+                    "rollout_id",
                     "status",
                     "route",
                     "trigger",
@@ -179,21 +226,54 @@ class HealthMonitor:
         ][-5:]
 
         return {
+            "scope": {
+                "feature": feature,
+                "rollout_segment": rollout_segment,
+                "rollout_id": rollout_id,
+            },
+            "window": {
+                "start_exclusive": float(now - window_seconds),
+                "end_inclusive": float(now),
+            },
             "total": total,
             "ok_rate": rate("ok"),
             "degraded_rate": rate("degraded"),
             "failed_rate": rate("failed"),
+            "failed_requests": sum(
+                event["status"] == "failed" for event in events
+            ),
             "served_p95_latency_ms": nearest_rank(served_latencies, 95),
             "trigger_counts": trigger_counts,
             "recent_problems": recent_problems,
         }
 
-    def evaluate(self, policy, *, now, window_seconds, feature=None):
+    def evaluate(
+        self,
+        policy,
+        *,
+        now,
+        window_seconds,
+        feature=None,
+        rollout_segment=None,
+        rollout_id=None,
+    ):
         """Return ``continue``, ``hold`` or ``rollback`` with explicit evidence."""
         if not isinstance(policy, MonitoringPolicy):
             raise ValueError("policy must be a MonitoringPolicy")
 
-        snapshot = self.snapshot(now=now, window_seconds=window_seconds, feature=feature)
+        snapshot = self.snapshot(
+            now=now,
+            window_seconds=window_seconds,
+            feature=feature,
+            rollout_segment=rollout_segment,
+            rollout_id=rollout_id,
+        )
+        if policy.rollback_on_any_failure and snapshot["failed_requests"] > 0:
+            return {
+                "decision": "rollback",
+                "reasons": ["hard_failed_request"],
+                "snapshot": snapshot,
+            }
         if snapshot["total"] < policy.min_requests:
             return {
                 "decision": "hold",
@@ -225,6 +305,8 @@ def _event(request_id, status="ok", *, trigger=None, failure=None):
         "request_id": request_id,
         "feature": "ticket_summary",
         "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
         "status": status,
         "route": route,
         "trigger": trigger,
@@ -254,4 +336,13 @@ if __name__ == "__main__":
         max_failed_rate=0.02,
         max_p95_latency_ms=1000,
     )
-    print(monitor.evaluate(policy, now=120, window_seconds=60, feature="ticket_summary"))
+    print(
+        monitor.evaluate(
+            policy,
+            now=120,
+            window_seconds=60,
+            feature="ticket_summary",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-summary-r1",
+        )
+    )

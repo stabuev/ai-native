@@ -45,6 +45,17 @@
       "explanation": "Handled failure остаётся наблюдаемым фактом дочернего шага. Безопасный класс ошибки поддерживает группировку, а сырой message может содержать пользовательские данные или секреты. Итоговый parent при этом может завершиться успешно."
     },
     {
+      "question": "Root span завершился успешно, но внутри был обработанный failed child. Как trace report должен представить это без конфликта с request-status 10.1?",
+      "options": [
+        "Вернуть один status=error и считать весь request failed",
+        "Удалить failed child, чтобы root и дети выглядели одинаково",
+        "Вернуть root_status=ok и has_failed_spans=true, а итоговый ok/degraded/failed взять из safe event boundary",
+        "Вернуть status=degraded независимо от того, получил ли процесс fallback"
+      ],
+      "correct": 2,
+      "explanation": "Root, внутренние spans и бизнес-результат request отвечают на разные вопросы. Раздельные поля сохраняют handled failure, не переписывая успешный root и не подменяя статус integration boundary."
+    },
+    {
       "question": "SDK backend по умолчанию предлагает писать в span prompt, tool arguments и tool result. Что соответствует контракту урока?",
       "options": [
         "Включить всё: observability полезна только с полным содержимым",
@@ -75,7 +86,7 @@
         "Request ID; trace_id группирует spans, а fingerprint ссылается на условия запуска"
       ],
       "correct": 3,
-      "explanation": "Request ID сохраняет идентичность обслуживаемого запроса во всех operational signals. Trace ID решает внутреннюю задачу группировки spans, а fingerprint связывает запись с полным manifest условий запуска."
+      "explanation": "Request ID сохраняет идентичность обслуживаемого запроса во всех operational signals. Feature, rollout_segment и rollout_id изолируют правильный scope, trace ID группирует spans, а fingerprint связывает запись с полным manifest условий запуска."
     }
   ]
 }

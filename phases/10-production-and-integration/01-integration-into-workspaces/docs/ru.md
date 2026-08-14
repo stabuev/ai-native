@@ -61,6 +61,8 @@ usage, rate card и run manifest, а 10.4 развернёт его в trace и�
 | **Degraded result** | результат пригоден для продолжения процесса, но создан запасным путём и явно так помечен |
 | **Rollout** | постепенное включение AI для выбранных сегментов или доли запросов |
 | **Rollback** | возврат трафика на проверенный путь по заранее заданному сигналу |
+| **Rollout segment** | доверенно назначенная группа запросов, которую можно независимо включить или откатить |
+| **Rollout ID** | стабильный идентификатор конкретной версии пилота или rollout-конфигурации |
 | **Integration boundary** | небольшая программная граница, которая применяет эти правила к одному AI-шагу |
 
 Граница встраивания не обещает, что процесс **всегда** успешно завершится. Она обещает
@@ -159,6 +161,7 @@ Flag отвечает на вопрос «пробовать ли AI сейча�
 
 ```text
 request_id, feature, task_class,
+rollout_segment, rollout_id,
 status: ok | degraded | failed,
 route: ai | fallback | none,
 trigger, failure, error_type
@@ -170,9 +173,13 @@ trigger, failure, error_type
 достаточно безопасного имени класса ошибки; сырой exception message, prompt и response
 в событие не попадают.
 
-Поля `request_id`, `feature` и `task_class` продолжают контракт 9.4. В 10.2 события
-превратятся в error/degradation rates и алерты. Пока это обычный список в памяти: урок не
-делает вид, что уже построил надёжную production-телеметрию.
+Поля `request_id`, `feature` и `task_class` продолжают контракт 9.4.
+`rollout_segment` называет управляемую группу трафика, а `rollout_id` — конкретную
+версию пилота или конфигурации. Оба значения создаёт trusted application context. Без
+них контрольная группа с выключенным AI смешалась бы с пилотом и выглядела бы как рост
+обычных деградаций. В 10.2 события превратятся в error/degradation rates и алерты. Пока
+это обычный список в памяти: урок не делает вид, что уже построил надёжную
+production-телеметрию.
 
 ## Разбор четырёх маршрутов
 
@@ -220,7 +227,7 @@ trigger, failure, error_type
 ai_fn, fallback_fn, validate_fn, event_sink, recoverable_errors
 ```
 
-Метод `run(value, *, request_id, feature, task_class, enabled=True)` должен:
+Метод `run(value, *, request_id, feature, task_class, rollout_segment, rollout_id, enabled=True)` должен:
 
 1. проверить обязательный operational context и boolean-флаг;
 2. при выключенном flag не вызывать AI и проверить fallback;
@@ -234,7 +241,7 @@ ai_fn, fallback_fn, validate_fn, event_sink, recoverable_errors
 
 ### Что проверяют тесты
 
-12 behavioral checks покрывают:
+14 behavioral checks покрывают:
 
 - валидный AI-route и событие `ok`;
 - выключенный flag без вызова AI;
@@ -243,7 +250,7 @@ ai_fn, fallback_fn, validate_fn, event_sink, recoverable_errors
 - невалидный AI-output без исключения;
 - ошибку и невалидный output fallback;
 - сломанный контракт validator;
-- обязательные `request_id`, `feature`, `task_class`;
+- обязательные `request_id`, `feature`, `task_class`, `rollout_segment`, `rollout_id`;
 - строго boolean-решение feature flag;
 - отсутствие сырого exception message в событии.
 
@@ -268,7 +275,7 @@ python course-work/10.1/integration.py
 2. Запиши минимальный output contract до выбора модели или платформы.
 3. Выбери допустимый fallback и объясни, что пользователь потеряет при деградации.
 4. Назови только recoverable failures, для которых fallback действительно разрешён.
-5. Передай из trusted application context `request_id`, `feature`, `task_class` и решение feature flag; модель не должна создавать эти поля сама.
+5. Передай из trusted application context `request_id`, `feature`, `task_class`, `rollout_segment`, `rollout_id` и решение feature flag; модель не должна создавать эти поля сама.
 6. Прогони AI success, flag off, recoverable error, invalid output и fallback failure.
 7. Для rollout выбери малый безопасный сегмент и заранее задай rollback gate.
 
@@ -310,7 +317,7 @@ trusted context, rollout/rollback gates и события для 10.2. FinOps ta
 ## 4D и ответственность
 
 - **Delegation:** ИИ может предложить adapter, validator и негативные tests; выбор допустимого fallback и rollback gate остаётся у владельца процесса.
-- **Description:** передай точный input/output contract, recoverable errors, operational context и запрещённые side effects.
+- **Description:** передай точный input/output contract, recoverable errors, operational context, rollout segment/ID и запрещённые side effects.
 - **Discernment:** проверь не только отсутствие exception, но и валидность AI/fallback outputs и смысл degraded result для следующего шага.
 - **Diligence:** воспроизведи все маршруты, прочитай события, убедись, что raw content и error messages не утекли, и сохрани решение rollout вместе с evidence.
 
@@ -321,7 +328,7 @@ trusted context, rollout/rollback gates и события для 10.2. FinOps ta
 - **Не проверять fallback.** Старый путь, ручная очередь и шаблон тоже могут нарушить контракт или быть недоступны.
 - **Называть fallback автоматическим успехом.** `degraded` остаётся отдельным статусом; иначе monitoring и outcome-метрики будут завышены.
 - **Давать модели operational context.** `request_id`, permissions, feature flag и attribution tags приходят из trusted application boundary, а не из текста модели.
-- **Использовать один глобальный boolean как rollout.** Решение должно приниматься для конкретного request/segment и оставлять evidence.
+- **Использовать один глобальный boolean как rollout.** Решение должно приниматься для конкретного request/segment и оставлять `rollout_segment` и `rollout_id` в evidence.
 - **Выбирать платформу раньше задачи.** Сначала точка встраивания и контракт, потом M365, Workspace или собственный API.
 - **Автоматизировать необратимый side effect через обычный fallback.** Для него нужны authorization, HITL или явная остановка.
 
@@ -356,4 +363,4 @@ trusted context, rollout/rollback gates и события для 10.2. FinOps ta
 - [Stanford Digital Economy Lab — The Enterprise AI Playbook](https://digitaleconomy.stanford.edu/publication/enterprise-ai-playbook/) — выберите в отчёте один кейс, похожий на ваш процесс, и сопоставьте с ним владельца, изменение рабочего процесса, пилот и критерий ценности. Это ветка про организационные условия внедрения, а не про выбор модели или API.
 
 ---
-**Часы:** ~4 · **DoD:** 12 behavioral checks зелёные; AI и fallback проходят один output contract; expected degradation, unexpected defect и полный отказ различены; события продолжают request envelope 9.4 и готовы для 10.2; план содержит rollout/rollback decision с owner и evidence. ✅ **Урок готов**
+**Часы:** ~4 · **DoD:** 14 behavioral checks зелёные; AI и fallback проходят один output contract; expected degradation, unexpected defect и полный отказ различены; события продолжают request envelope 9.4, несут rollout segment/ID и готовы для 10.2; план содержит rollout/rollback decision с owner и evidence. ✅ **Урок готов**

@@ -10,6 +10,8 @@ feature из integration plan 10.1 и передай владельцу проц
 |---|---|
 | Feature | `<например, ticket_triage>` |
 | Task class | `<например, support_ticket>` |
+| Rollout segment | `<точное значение из 10.1–10.3>` |
+| Rollout ID | `<точная версия пилота/config из 10.1–10.3>` |
 | Диагностический вопрос | `<какое решение нельзя принять по агрегатам>` |
 | Root operation | `<invoke_agent / invoke_workflow>` |
 | Instrumented boundary | `<точная функция или сервис>` |
@@ -28,11 +30,12 @@ retrieval или найти tool, который породил handled failure.
 | Поле | Источник истины | Где сохраняется | Что связывает |
 |---|---|---|---|
 | `request_id` | boundary 10.1 | safe event, health observation, usage record, trace lookup | один обслуживаемый запрос во всех сигналах |
+| `feature`, `task_class` | boundary 10.1 | operational signals и trace correlation | тип процесса и задачи |
+| `rollout_segment`, `rollout_id` | trusted rollout context 10.1 | event, monitoring filter, usage record и trace | одну управляемую cohort и версию rollout без примеси control/старого release |
 | `trace_id` | tracing SDK при создании root | каждый span и backend index | одно причинное дерево spans |
 | `span_id` | tracing SDK при создании span | соответствующий span | уникальную операцию, включая retry с тем же именем |
 | `parent_span_id` | текущий execution context | дочерний span | непосредственную причинную вложенность |
 | `manifest_fingerprint` | manifest 10.3 | root span или trace-level metadata | trace с полными условиями запуска |
-| `feature` | boundary 10.1 | root span и operational signals | trace с rollout segment и owner |
 
 Правила:
 
@@ -48,10 +51,10 @@ spans увеличивает стоимость хранения и затруд
 
 | Operation | Когда начинается и заканчивается | Parent | Разрешённые attributes | Какой диагноз поддерживает |
 |---|---|---|---|---|
-| `invoke_agent` | `<граница полного run>` | root | `gen_ai.agent.name`, `gen_ai.agent.version`, feature, manifest fingerprint | полная latency и статус run |
+| `invoke_agent` | `<граница полного run>` | root | trace correlation fields + `gen_ai.agent.name`, `gen_ai.agent.version` | полная latency и статус run |
 | `plan` | `<если planning надёжно отделим>` | `invoke_agent` | `gen_ai.agent.name` | задержка или ошибка planning |
 | `retrieval` | `<граница запроса к источнику>` | `<...>` | `retrieval.top_k`, стабильный data source ID | медленный или пустой retrieval |
-| `chat` | `<от отправки до полного ответа/ошибки>` | `<...>` | provider, точный requested model, безопасный usage status | provider latency, retry, model mapping |
+| `chat` | `<от отправки до полного ответа/ошибки>` | `<...>` | provider, точный requested model, безопасный usage status; `span_id/attempt_id` связывает usage line item 10.3 | provider latency, retry, model и billing mapping |
 | `execute_tool` | `<один фактический tool execution>` | `<...>` | стабильные tool name/type, retry count | failed или медленный tool |
 
 Для каждой строки проверь:
@@ -63,6 +66,15 @@ spans увеличивает стоимость хранения и затруд
 - span завершается при success, error и cancellation.
 
 ## 4. Статус и безопасная ошибка
+
+Разведи три разных факта:
+
+- `root_status` — завершился ли root span;
+- `has_failed_spans` и список failed children — были ли внутренние ошибки, включая обработанные;
+- request `status=ok|degraded|failed` — получил ли следующий шаг допустимый результат по boundary 10.1.
+
+Не экспортируй один неоднозначный `status`, который смешивает эти уровни. Успешный root
+может содержать handled failed child; итоговый request status сверяется отдельно.
 
 | Сценарий | Span status | `error_type` | Что запрещено |
 |---|---|---|---|
@@ -162,6 +174,7 @@ Sampling меняет полноту доказательства. Если trac
 
 ```text
 request_id из обращения
+→ feature + rollout segment/ID
 → trace lookup
 → root duration и segment
 → internal spans по exclusive/self time
@@ -175,6 +188,7 @@ request_id из обращения
 ```text
 failed child span
 → error_type и retry/recovery sibling
+→ root_status и has_failed_spans
 → итоговый safe status 10.1
 → частота класса в окне 10.2
 → continue / fix / hold / rollback по существующей policy
@@ -190,6 +204,7 @@ Trace локализует evidence, но не отменяет rollout policy. 
 - [ ] trace находится по `request_id`;
 - [ ] ровно один root, все children связаны IDs;
 - [ ] report и backend согласны по root duration;
+- [ ] `root_status=ok`, `has_failed_spans=false`, а request status сверен с safe event;
 - [ ] raw content отсутствует в фактическом export.
 
 ### B. Handled failure
@@ -197,6 +212,7 @@ Trace локализует evidence, но не отменяет rollout policy. 
 - [ ] failed child имеет `status=error` и безопасный `error_type`;
 - [ ] exception message и payload отсутствуют;
 - [ ] recovery/retry получает новый `span_id`;
+- [ ] `root_status` не переписан в error только из-за handled child, а `has_failed_spans=true`;
 - [ ] итоговый статус request согласован с safe event 10.1.
 
 ### C. Concurrent branches
@@ -217,15 +233,34 @@ Trace локализует evidence, но не отменяет rollout policy. 
 | Retrieval/tool bottleneck | `<...>` | `<...>` | owner соответствующего сервиса | `<...>` |
 | Exporter failure | `<...>` | `<...>` | failure policy + alert | `<...>` |
 
-## 12. Handoff в Фазу 11
+## 12. Evidence bundle Фазы 10
 
-Передай в 11.1:
+Все четыре артефакта должны описывать одну feature, task class, rollout segment и
+rollout ID.
 
-- фактический список экспортируемых полей и примеры значений;
-- запрещённые content fields и точки redaction;
-- backend, регион хранения, retention, роли доступа и audit trail;
+| Evidence | Ссылка / ID | Проверка согласованности |
+|---|---|---|
+| Integration plan 10.1 | `<...>` | `<output/fallback contract, request envelope, gates>` |
+| Monitoring plan и snapshot 10.2 | `<...>` | `<scope, policy, decision, выполненное действие>` |
+| Telemetry plan и reconciliation 10.3 | `<...>` | `<records/line items, manifest, rate cards, missingness>` |
+| Tracing plan и sample export 10.4 | `<...>` | `<request lookup, spans, statuses, safe payload>` |
+
+Выбери один `request_id` из monitoring evidence и приложи ссылки на его safe event,
+usage record/line items, manifest и trace. Объясни, почему request status, root status и
+наличие failed child могут различаться. Зафиксируй итоговое решение
+`continue|hold|rollback`, owner, выполненное действие и следующую проверку.
+
+## 13. Handoff в Фазу 11
+
+Передай в 11.1 единый data inventory, а не только поля trace:
+
+- input/output, которые рабочий процесс передаёт модели или получает от неё;
+- safe event 10.1, monitoring snapshots/alerts 10.2, usage records/manifests 10.3 и фактический trace export 10.4;
+- для каждого слоя: фактические поля и примеры безопасных значений, цель, источник, получатель, backend/регион, retention, роли доступа и audit trail;
+- запрещённые content fields и точки redaction до отправки/хранения;
 - sampling rules и последствия для расследований;
 - owners обработки утечки и удаления данных.
 
-План считается завершённым только после проверки фактического payload и трёх сценариев,
-а не после создания dashboard или подключения SDK.
+План считается завершённым только после проверки фактического payload, трёх tracing
+сценариев и связанного evidence bundle, а не после создания dashboard или подключения
+SDK.

@@ -8,7 +8,8 @@
 точным rate card и условиями запуска; затем отличить контролируемое сравнение от
 сравнения, в котором одновременно изменилось несколько факторов.
 
-**Опоры:** safe event и `request_id` из 10.1, health-monitoring из 10.2, rate card из
+**Опоры:** safe event, `request_id`, `rollout_segment` и `rollout_id` из 10.1,
+health-monitoring из 10.2, rate card из
 9.1, FinOps-record из 9.4 и контролируемое сравнение из 2.5/7.5. Обязательная практика
 работает офлайн на Python 3 и `pytest`, без ключей и сети. Для переноса понадобится
 provider usage или billing API и одобренное хранилище телеметрии.
@@ -23,7 +24,7 @@ provider usage или billing API и одобренное хранилище т�
 
 ## Проблема: ноль, неизвестность и другой эксперимент выглядят одинаково
 
-Представьте три request одной feature:
+Представь три request одной feature:
 
 1. `req-001` успешно вызвал модель; провайдер вернул 1200 входных и 180 выходных токенов.
 2. `req-002` завершился таймаутом и ушёл в fallback; адаптер не получил usage, хотя провайдер мог успеть выполнить часть работы.
@@ -93,6 +94,8 @@ usage record сохраняются и fingerprint, и сами разрешён
     "request_id": "req-001",
     "feature": "ticket_summary",
     "task_class": "support_ticket",
+    "rollout_segment": "internal_support_pilot",
+    "rollout_id": "ticket-summary-r1",
     "status": "ok",             # ok | degraded | failed
     "route": "ai",              # ai | fallback | none
     "trigger": None,
@@ -117,7 +120,7 @@ usage record сохраняются и fingerprint, и сами разрешён
 | `not_billed` | адаптер знает, что оплачиваемого вызова не было | `None` | точный `0` |
 | `unavailable` | вызов мог потребить ресурсы, но evidence не получена | `None` | `None`, а не ноль |
 
-Не выводите `usage_status` только из `status`. Например, `degraded` после невалидного
+Не выводи `usage_status` только из `status`. Например, `degraded` после невалидного
 ответа модели может иметь `reported` usage: токены потрачены, хотя пользователю вернулся
 fallback. А таймаут может оставить usage неизвестным.
 
@@ -146,6 +149,29 @@ cost = input_tokens  × input_per_million  / 1 000 000
 Учебный `RateCard` содержит только input/output. Реальные провайдеры могут отдельно
 тарифицировать cache read/write, audio, reasoning, batch или инструменты. Adapter должен
 добавить подтверждённые billing dimensions, а не прятать их в «примерную цену токена».
+
+### Граница учебного ledger: один billing context
+
+`UsageLedger.record(...)` намеренно создаёт одну request-level запись с одним
+`TokenUsage`, одним manifest и одним rate card и отклоняет повторный `request_id`. Это
+достаточный учебный контракт для одного model call или для точного adapter-агрегата,
+если все внутренние calls используют одинаковые provider, model, currency и ставки.
+
+Agent, retry или cascade может породить несколько billable calls, в том числе к разным
+моделям. Такие данные нельзя заранее свернуть в один `TokenUsage` и оценить одним rate
+card. Production-схема хранит несколько **usage line items** под одним `request_id`:
+
+```text
+request_id, line_item_id, span_id/attempt_id,
+provider, model_id, usage_status, billing dimensions,
+rate_card_id, cost, currency
+```
+
+Уникален line item, а не весь `request_id`. Request summary считается после сохранения
+деталей; `unavailable` остаётся видимым для конкретной попытки. `span_id` из 10.4 может
+связать model-call с соответствующей строкой расхода. Учебный код не реализует это
+расширение, но план переноса обязан выбрать: доказанный single-call/однотарифный
+aggregate или line-item ledger.
 
 ### 4. Manifest делает изменения видимыми
 
@@ -187,7 +213,7 @@ fingerprints различаются, но контекст контролиру�
 
 ## Разбор трёх requests
 
-До чтения результата попробуйте предсказать две колонки: `usage_status` и `cost`.
+До чтения результата попробуй предсказать две колонки: `usage_status` и `cost`.
 
 | Request | Что произошло | Правильная запись |
 |---|---|---|
@@ -195,10 +221,15 @@ fingerprints различаются, но контекст контролиру�
 | `req-002` | timeout → fallback, usage не получен | `unavailable`, `cost=None` |
 | `req-003` | feature flag выключен до вызова | `not_billed`, `cost=0` |
 
-После трёх записей summary должен показать одновременно:
+После трёх записей вызов `summary(feature="ticket_summary", rollout_segment="internal_support_pilot", rollout_id="ticket-summary-r1")` должен показать одновременно:
 
 ```python
 {
+    "scope": {
+        "feature": "ticket_summary",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-summary-r1",
+    },
     "requests": 3,
     "reported_usage_requests": 1,
     "not_billed_requests": 1,
@@ -219,9 +250,9 @@ fingerprints различаются, но контекст контролиру�
 различить ноль и отсутствие evidence, сохранить сквозную связь по `request_id` и
 диагностировать незаявленное изменение условий.
 
-Работайте в собственной папке `course-work/10.3/`; репозиторий курса клонировать не
-нужно. Со страницы урока скопируйте только `code/test_telemetry.py`. Первый запуск
-закончится ошибкой импорта — это ожидаемая красная точка. Затем создайте рядом
+Работай в собственной папке `course-work/10.3/`; репозиторий курса клонировать не
+нужно. Со страницы урока скопируй только `code/test_telemetry.py`. Первый запуск
+закончится ошибкой импорта — это ожидаемая красная точка. Затем создай рядом
 `telemetry.py`.
 
 ### 1. `TokenUsage`
@@ -250,7 +281,7 @@ Dataclass с `input_tokens` и `output_tokens`. Оба значения — це
 - решение `controlled_context` только когда оба списка пусты, иначе `confounded_context`;
 - fingerprints обоих manifest.
 
-Не вычисляйте здесь score и не объявляйте candidate лучше: эта функция проверяет только
+Не вычисляй здесь score и не объявляй candidate лучше: эта функция проверяет только
 условия, а оценка результата остаётся eval-harness 2.5/7.5.
 
 ### 5. `UsageLedger.record(...)`
@@ -262,14 +293,16 @@ Dataclass с `input_tokens` и `output_tokens`. Оба значения — це
 - отклонить повторный `request_id` до двойного счёта;
 - проверить соответствие provider/model в manifest и rate card;
 - различить `reported`, `not_billed` и `unavailable`;
-- сохранить request attribution, токены, точный cost, currency, `rate_card_id`, fingerprint и разрешённый manifest.
+- сохранить request attribution, включая rollout segment/ID, токены, точный cost, currency, `rate_card_id`, fingerprint и разрешённый manifest.
 
-### 6. `summary(feature=None)` и `by_feature()`
+### 6. `summary(feature=None, rollout_segment=None, rollout_id=None)` и `by_feature()`
 
-Summary считает requests каждого usage-status, известные токены и cost отдельно по
-валютам. `by_feature()` не позволяет общему счёту скрыть, какая feature создала расход.
+Summary сохраняет применённый rollout scope в evidence, считает requests каждого
+usage-status, известные токены и cost отдельно по валютам и позволяет изолировать тот
+же scope, что монитор 10.2. `by_feature()`
+не позволяет общему счёту скрыть, какая feature создала расход.
 
-**Готово, когда** 18 behavioral checks зелёные. Они проверяют точную стоимость и
+**Готово, когда** 19 behavioral checks зелёные. Они проверяют точную стоимость и
 агрегацию, attribution по feature, неизвестный и подтверждённо нулевой usage, дубликат
 `request_id`, raw content, статусный контракт 10.1, типы токенов и ставок, соответствие
 rate card, стабильность fingerprint и оба решения comparison check.
@@ -280,7 +313,7 @@ python course-work/10.3/telemetry.py
 ```
 
 Внизу, в [«Исходниках урока»](#lesson-files), доступны тесты и эталон. При любом из трёх
-путей — самостоятельная реализация, сверка с решением или делегирование ИИ — объясните,
+путей — самостоятельная реализация, сверка с решением или делегирование ИИ — объясни,
 почему `unavailable` не равен нулю и почему разные fingerprints могут образовать
 контролируемое сравнение.
 
@@ -291,8 +324,8 @@ python course-work/10.3/telemetry.py
 
 | Источник | Что он добавляет |
 |---|---|
-| integration boundary 10.1 | `request_id`, feature, task class, status, route и безопасную причину |
-| provider adapter | нормализованный usage или явный статус его отсутствия |
+| integration boundary 10.1 | `request_id`, feature, task class, rollout segment/ID, status, route и безопасную причину |
+| provider adapter | нормализованный request aggregate либо line items каждого billable call; явный статус отсутствия usage |
 | pricing registry | версионированный rate card и валюту |
 | release/eval pipeline | manifest и заранее названное intended change |
 
@@ -301,16 +334,17 @@ python course-work/10.3/telemetry.py
 Связь сохраняется через `request_id`; не нужно смешивать все поля в один неуправляемый
 лог.
 
-Для собственного процесса выполните перенос:
+Для собственного процесса выполни перенос:
 
-1. Возьмите одну feature и task class из integration plan 10.1.
-2. Найдите авторитетный источник usage и зафиксируйте mapping каждого billing dimension.
-3. Опишите, когда adapter ставит `reported`, `not_billed` и `unavailable`.
-4. Зафиксируйте rate-card ID, валюту, единицу ставок и правило смены версии.
-5. Назовите manifest fields и источник каждой версии; не включайте рабочий контент.
-6. Проведите один повтор без изменений и одно контролируемое изменение.
-7. Сверьте usage totals с provider billing за тот же scope и период.
-8. Передайте request-level records в FinOps-review 9.4, не выдавая видимую сумму за полную, пока есть `unavailable`.
+1. Возьми одну feature, task class, rollout segment и rollout ID из integration plan 10.1.
+2. Определи cardinality: один billable context на request или несколько calls/retries/models.
+3. Найди авторитетный источник usage и зафиксируй mapping каждого billing dimension.
+4. Опиши, когда adapter ставит `reported`, `not_billed` и `unavailable` для request или каждого line item.
+5. Зафиксируй rate-card ID, валюту, единицу ставок и правило смены версии.
+6. Назови manifest fields и источник каждой версии; не включай рабочий контент.
+7. Проведи один повтор без изменений и одно контролируемое изменение.
+8. Сверь usage totals с provider billing за тот же scope и период.
+9. Передай request summaries и, если они нужны, line items в FinOps-review 9.4, не выдавая видимую сумму за полную, пока есть `unavailable`.
 
 ## SHIP IT: telemetry plan
 
@@ -324,6 +358,7 @@ boundary 10.1, а rollout управляется планом 10.2. Новый �
 План принят, когда другой человек может без чтения учебного кода:
 
 - проследить одну запись от `request_id` до provider usage и тарифа;
+- объяснить, почему выбран один request aggregate либо несколько line items, и не потерять retries/cascade;
 - отличить подтверждённый ноль от неизвестного расхода;
 - пересчитать cost и понять, почему валюты не сложены;
 - открыть manifest по fingerprint и увидеть все изменения;
@@ -333,17 +368,18 @@ boundary 10.1, а rollout управляется планом 10.2. Новый �
 ## 4D и ответственность
 
 - **Delegation:** ИИ может написать adapter или запрос агрегации; владелец процесса определяет источники истины, допустимые поля, тариф и причинное утверждение сравнения.
-- **Description:** передайте точные схемы safe event, provider usage, rate card и manifest, а также три состояния missingness и ожидаемые инварианты.
-- **Discernment:** проверьте, не превращены ли unknown costs в нули, не потеряны ли cache/batch dimensions и не изменился ли незаявленный workload или grader.
-- **Diligence:** сверьте sample requests с billing, воспроизведите duplicate/raw-content rejection и сохраните comparison report вместе с метриками результата.
+- **Description:** передай точные схемы safe event, provider usage, line-item cardinality, rate card и manifest, а также три состояния missingness и ожидаемые инварианты.
+- **Discernment:** проверь, не превращены ли unknown costs в нули, не потеряны ли retries/cache/batch dimensions и не изменился ли незаявленный workload или grader.
+- **Diligence:** сверь sample requests с billing, воспроизведи duplicate/raw-content rejection и сохрани comparison report вместе с метриками результата.
 
 ## Частые ошибки
 
 - **Записать `cost=0`, когда usage не пришёл.** Ноль означает доказанное отсутствие billable call; неизвестность должна остаться `None` и отдельным счётчиком.
 - **Передавать готовую стоимость float-числом.** Без ставок, валюты и версии rate card сумму нельзя проверить, а преждевременное округление накапливает ошибку.
-- **Считать только общий счёт.** Без `request_id`, feature и task class невозможно связать перерасход с рабочим процессом и outcome.
+- **Считать только общий счёт.** Без `request_id`, feature, task class и rollout scope невозможно связать перерасход с рабочим процессом и outcome.
 - **Смешать валюты или billing dimensions.** USD и EUR нельзя складывать без отдельного правила конвертации; cached и uncached tokens нельзя оценивать одной выдуманной ставкой.
-- **Хранить только fingerprint.** Hash показывает совпадение записанного payload, но не объясняет различия; сохраняйте и разрешённый manifest.
+- **Хранить только fingerprint.** Hash показывает совпадение записанного payload, но не объясняет различия; сохраняй и разрешённый manifest.
+- **Свернуть cascade в один тариф.** Если calls используют разные модели или rate cards, сначала сохрани line items; один request-level total без деталей нельзя независимо пересчитать.
 - **Считать разные fingerprints запретом на сравнение.** В контролируемом эксперименте fingerprint обязан измениться вместе с заявленным фактором. Опасны незаявленные изменения, а не сам факт различия.
 - **Считать одинаковый fingerprint гарантией одинакового ответа.** Модель и внешняя среда могут оставаться недетерминированными; manifest также не содержит raw input.
 - **Поменять prompt и grader одновременно.** Рост score нельзя приписать prompt, если линейка измерения тоже стала другой.
@@ -382,7 +418,8 @@ boundary 10.1, а rollout управляется планом 10.2. Новый �
 - [Thinking Machines — Defeating Nondeterminism in LLM Inference](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/) — прочитайте **How do we make kernels batch-invariant?** и **Experiments → How nondeterministic are completions?** Материал объясняет, как нагрузка сервера, размер batch и численные reduction-операции могут менять вывод даже при одинаковом manifest — и почему «контекст совпал» не означает «ответ повторится бит-в-бит».
 
 ---
-**Часы:** ~4 · **DoD:** 18 behavioral checks зелёные; ledger связывает safe event,
-три состояния usage, точный rate card и полный manifest; comparison report отличает
+**Часы:** ~4 · **DoD:** 19 behavioral checks зелёные; ledger связывает точный rollout scope,
+три состояния usage, точный rate card и полный manifest; production plan явно выбирает
+single-context aggregate или multi-call line items; comparison report отличает
 заявленное изменение от confounded context; telemetry plan содержит источники, сверки,
 owners и действия. ✅ **Урок готов**

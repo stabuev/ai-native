@@ -110,6 +110,8 @@ TypeError        — нет: вероятен defect contract/integration
 | `request_id` | application runtime | уникален в периоде |
 | `feature` | deployment config | `ticket_summary` |
 | `task_class` | trusted routing policy | `support_ticket` |
+| `rollout_segment` | trusted targeting / feature-flag context | стабильное имя управляемой cohort, например `internal_support_pilot` |
+| `rollout_id` | deployment / rollout configuration | стабильная версия пилота, например `ticket-summary-r1` |
 | `enabled` | feature-flag decision для request/segment | строго `bool`, не ответ модели |
 | actor / permissions | authenticated application context | AI не расширяет доступ |
 | input data | текущий тикет | только разрешённые поля |
@@ -134,7 +136,7 @@ configuration и подтверждение владельца данных.
 
 | Этап | Сегмент | Длительность / sample | Что сравниваем | Решение принимает |
 |---|---|---|---|---|
-| Offline | записанный fixture | 12 behavioral checks + Eval ID | все маршруты и contract | engineer |
+| Offline | записанный fixture | 14 behavioral checks + Eval ID | все маршруты и contract | engineer |
 | Pilot | внутренняя support-группа | `<период / N>` | AI vs fallback по одному outcome contract | product + support owner |
 | Expand | `<доля / сегменты>` | `<...>` | quality, degradation, latency, cost | `<owner>` |
 | Default | `<eligible scope>` | постоянный review | те же guards, flag остаётся | `<owner>` |
@@ -148,7 +150,7 @@ Rollout не расширяется только потому, что «ошиб
 |---|---:|---:|---|
 | valid AI output rate | `≥ <...>` | `< <...>` | boundary events + 10.2 |
 | degradation rate | `≤ <...>` | `> <...>` | boundary events + 10.2 |
-| failed requests | `0` для protected slice | `> 0` | boundary events + 10.2 |
+| failed requests | `0` для protected slice | `> 0`; в 10.2 задаётся `rollback_on_any_failure=True` | boundary events + 10.2 |
 | outcome quality | не хуже baseline | critical regression | eval / human review |
 | p95 latency | `≤ <...>` | `> <...>` | 10.2 |
 | actual vs budget | в пределах plan/warning | `over_limit` action | 9.4 + 10.3 |
@@ -167,6 +169,8 @@ Rollout не расширяется только потому, что «ошиб
   "request_id": "req-001",
   "feature": "ticket_summary",
   "task_class": "support_ticket",
+  "rollout_segment": "internal_support_pilot",
+  "rollout_id": "ticket-summary-r1",
   "status": "ok | degraded | failed",
   "route": "ai | fallback | none",
   "trigger": "feature_disabled | recoverable_ai_error | invalid_ai_output | null",
@@ -183,7 +187,7 @@ Rollout не расширяется только потому, что «ошиб
 
 | Поле / решение 9.4 | Где сохраняется в интеграции |
 |---|---|
-| `request_id`, `feature`, `task_class` | event + usage/outcome envelope |
+| `request_id`, `feature`, `task_class`, `rollout_segment`, `rollout_id` | event + usage/outcome envelope |
 | budget owner | rollout/rollback owner и alert routing |
 | warning / hard limit | decision gates выше |
 | действие при `over_limit` | `<ограничить scope / review / иной согласованный путь>` |
@@ -199,11 +203,11 @@ Rollout не расширяется только потому, что «ошиб
 - [ ] Input/output contracts проверяемы и одинаково применяются к AI и fallback.
 - [ ] Fallback приводит к допустимому, явно degraded исходу; его отказ не скрывается.
 - [ ] Recoverable errors перечислены, неожиданный defect не маскируется.
-- [ ] `request_id`, feature flag, permissions и attribution приходят из trusted context.
+- [ ] `request_id`, `rollout_segment`, `rollout_id`, feature flag, permissions и attribution приходят из trusted context.
 - [ ] Событие различает `ok`, `degraded`, `failed` и не содержит raw content/errors.
 - [ ] Pilot имеет сегмент, outcome gate, rollback trigger, owner и срок реакции.
 - [ ] FinOps fields и действие при warning/`over_limit` продолжают review 9.4.
-- [ ] Все 12 behavioral checks зелёные, а собственный сценарий прогнан по каждому route.
+- [ ] Все 14 behavioral checks зелёные, а собственный сценарий прогнан по каждому route.
 
 План готов к передаче, когда инженер может реализовать boundary без догадок, а владелец
 процесса — принять решение о rollout по evidence, не читая исходный код.

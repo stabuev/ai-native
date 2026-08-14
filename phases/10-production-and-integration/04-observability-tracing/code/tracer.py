@@ -1,10 +1,10 @@
 """A correlation-aware, metadata-only tracer for lesson 10.4.
 
 One ``Tracer`` instance represents one request and one trace.  It connects the
-request envelope from 10.1 with the run-manifest fingerprint from 10.3, assigns
-unique span IDs, records safe error classes, and diagnoses bottlenecks using
-exclusive rather than inclusive duration.  Raw prompts, responses, tool arguments,
-results, and exception messages are deliberately outside the contract.
+rollout-scoped request envelope from 10.1 with the run-manifest fingerprint from
+10.3, assigns unique span IDs, records safe error classes, and diagnoses bottlenecks
+using exclusive rather than inclusive duration.  Raw prompts, responses, tool
+arguments, results, and exception messages are deliberately outside the contract.
 """
 
 from contextlib import contextmanager
@@ -122,11 +122,21 @@ class Tracer:
         self,
         *,
         request_id,
+        feature,
+        task_class,
+        rollout_segment,
+        rollout_id,
         manifest_fingerprint,
         clock=None,
         id_factory=None,
     ):
         self.request_id = _non_empty_text(request_id, "request_id")
+        self.feature = _non_empty_text(feature, "feature")
+        self.task_class = _non_empty_text(task_class, "task_class")
+        self.rollout_segment = _non_empty_text(
+            rollout_segment, "rollout_segment"
+        )
+        self.rollout_id = _non_empty_text(rollout_id, "rollout_id")
         fingerprint = _non_empty_text(
             manifest_fingerprint, "manifest_fingerprint"
         )
@@ -189,6 +199,10 @@ class Tracer:
             "span_id": span_id,
             "parent_span_id": parent["span_id"] if parent else None,
             "request_id": self.request_id,
+            "feature": self.feature,
+            "task_class": self.task_class,
+            "rollout_segment": self.rollout_segment,
+            "rollout_id": self.rollout_id,
             "manifest_fingerprint": self.manifest_fingerprint,
             "name": self._span_name(operation, safe_attributes),
             "operation": operation,
@@ -271,8 +285,13 @@ class Tracer:
         return {
             "request_id": self.request_id,
             "trace_id": self.trace_id,
+            "feature": self.feature,
+            "task_class": self.task_class,
+            "rollout_segment": self.rollout_segment,
+            "rollout_id": self.rollout_id,
             "manifest_fingerprint": self.manifest_fingerprint,
-            "status": "error" if failed else ("ok" if root else "running"),
+            "root_status": root["status"] if root else "running",
+            "has_failed_spans": bool(failed),
             "duration": root["duration"] if root else None,
             "bottleneck": (
                 {
@@ -297,6 +316,10 @@ class Tracer:
 if __name__ == "__main__":
     tracer = Tracer(
         request_id="req-104-demo",
+        feature="ticket_triage",
+        task_class="support_ticket",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-triage-r1",
         manifest_fingerprint="a1b2c3d4e5f60718",
     )
     with tracer.span(

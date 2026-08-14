@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=41971b7f5087">
+  <link rel="stylesheet" href="../../style.css?v=26a84fc48490">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,19 +31,20 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.4 · Трейс AI-запроса: причинный путь и безопасная диагностика</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> встроить ИИ в рабочий инструмент и доказательно управлять rollout, расходом и диагностикой отдельного запроса.</p><p><strong>Результат урока:</strong> для одного безопасного <code>request_id</code> построить связанный <strong>trace</strong> — причинное дерево выполнения — с уникальными идентификаторами его шагов (<strong>spans</strong>), разрешёнными metadata и наблюдаемым статусом ошибки; по этому дереву локализовать failed step и реальное узкое место, а затем описать перенос того же контракта в выбранную систему наблюдаемости.</p><p><strong>Опоры:</strong> structured trace и диагностика agent run из 7.4, trajectory eval из 7.5, safe event и <code>request_id</code> из 10.1, health-сигналы из 10.2, usage ledger и <code>manifest_fingerprint</code> из 10.3. Обязательная практика работает офлайн на Python 3 и <code>pytest</code>, без ключей и сети. Реальный backend нужен только для необязательного переноса.</p><p><strong>Это финал Фазы 10.</strong> В 7.4 ты получал готовый trace и искал первое доказуемое нарушение инварианта. Теперь решим предшествующую production-задачу: как породить trace, которому можно доверять, связать его с остальными evidence запроса и не превратить диагностику в новую утечку данных.</p><blockquote><strong>Главная мысль.</strong> Trace полезен не потому, что содержит всё, а потому, что сохраняет причинный путь, безопасные признаки и связь с конкретным запросом.</blockquote><h2>От агрегата к одному запросу</h2><p>Представь rollout функции <code>ticket_triage</code>. Монитор 10.2 показывает:</p><pre><code>served p95 = 4.2 s
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 10.4 · Трейс AI-запроса: причинный путь и безопасная диагностика</h1><p><strong>Фаза 10 — Production и интеграция</strong> · <strong>Результат фазы:</strong> встроить ИИ в рабочий инструмент и доказательно управлять rollout, расходом и диагностикой отдельного запроса.</p><p><strong>Результат урока:</strong> для одного безопасного rollout-scoped <code>request_id</code> построить связанный <strong>trace</strong> — причинное дерево выполнения — с уникальными идентификаторами его шагов (<strong>spans</strong>), разрешёнными metadata и наблюдаемым статусом ошибки; по этому дереву локализовать failed step и реальное узкое место, а затем описать перенос того же контракта в выбранную систему наблюдаемости.</p><p><strong>Опоры:</strong> structured trace и диагностика agent run из 7.4, trajectory eval из 7.5, safe event, <code>request_id</code>, <code>rollout_segment</code> и <code>rollout_id</code> из 10.1, health-сигналы из 10.2, usage ledger и <code>manifest_fingerprint</code> из 10.3. Обязательная практика работает офлайн на Python 3 и <code>pytest</code>, без ключей и сети. Реальный backend нужен только для необязательного переноса.</p><p><strong>Это финал Фазы 10.</strong> В 7.4 ты получал готовый trace и искал первое доказуемое нарушение инварианта. Теперь решим предшествующую production-задачу: как породить trace, которому можно доверять, связать его с остальными evidence запроса и не превратить диагностику в новую утечку данных.</p><blockquote><strong>Главная мысль.</strong> Trace полезен не потому, что содержит всё, а потому, что сохраняет причинный путь, безопасные признаки и связь с конкретным запросом.</blockquote><h2>От агрегата к одному запросу</h2><p>Представь rollout функции <code>ticket_triage</code>. Монитор 10.2 показывает:</p><pre><code>served p95 = 4.2 s
 failed rate = 0.3%
 decision = continue</code></pre><p>Usage ledger 10.3 показывает допустимый cost per request. Но пользователь сообщает: «Запрос <code>req-8421</code> отвечал девять секунд, а агент дважды сходил в один tool». По агрегату нельзя восстановить путь именно этого запроса. Среднее и percentile описывают группу; они намеренно скрывают детали отдельных выполнений.</p><p>Для <code>req-8421</code> нужен другой вид evidence:</p><pre><code>request req-8421
 └─ invoke_agent ticket_triage           9.0 s от начала до конца
    ├─ retrieval                         1.2 s собственного времени
    ├─ execute_tool search_kb            0.5 s собственного времени · error=TimeoutError
    ├─ execute_tool search_kb            0.6 s собственного времени · retry
-   └─ chat example-model-v1             6.1 s собственного времени</code></pre><p>Теперь видно не только «долго», но и причинный путь: какой шаг был дочерним, где произошла ошибка, был ли retry и какой внутренний шаг занял больше всего собственного времени. Это <strong>trace</strong>, или трасса одного выполнения.</p><p>Trace не раскрывает скрытое рассуждение модели и сам по себе не доказывает качество ответа. Он делает наблюдаемыми операции приложения: вызов модели, retrieval, tool, retry, status и время. Качество результата по-прежнему проверяет eval из 7.5.</p><h2>Четыре сигнала — четыре разных вопроса</h2><p><strong>Observability</strong>, или наблюдаемость, — способность исследовать поведение системы по сигналам, которые она создаёт во время работы. Это не название одного dashboard и не синоним логирования.</p><table><thead><tr><th>Evidence</th><th>Единица наблюдения</th><th>На какой вопрос отвечает</th></tr></thead><tbody><tr><td>Safe event 10.1</td><td>один request</td><td>Чем завершилось обслуживание: AI, fallback или failure?</td></tr><tr><td>Health metrics 10.2</td><td>окно запросов</td><td>Rollout здоров в выбранном segment или пора hold/rollback?</td></tr><tr><td>Usage record 10.3</td><td>один request + сводка</td><td>Сколько измерено и рассчитано, при каких условиях запуска?</td></tr><tr><td>Trace 10.4</td><td>причинное дерево одного request</td><td>На каком внутреннем шаге ушло время или возникла ошибка?</td></tr></tbody></table><p>Ни один сигнал не заменяет остальные. Из длительности span нельзя восстановить точную стоимость, из счёта — место отказа, а из trace одного запроса — частоту проблемы во всём окне.</p><p>Связующим ключом остаётся <code>request_id</code>:</p><pre><code>safe event ───────────┐
+   └─ chat example-model-v1             6.1 s собственного времени</code></pre><p>Теперь видно не только «долго», но и причинный путь: какой шаг был дочерним, где произошла ошибка, был ли retry и какой внутренний шаг занял больше всего собственного времени. Это <strong>trace</strong>, или трасса одного выполнения.</p><p>Trace не раскрывает скрытое рассуждение модели и сам по себе не доказывает качество ответа. Он делает наблюдаемыми операции приложения: вызов модели, retrieval, tool, retry, status и время. Качество результата по-прежнему проверяет eval из 7.5.</p><h2>Четыре сигнала — четыре разных вопроса</h2><p><strong>Observability</strong>, или наблюдаемость, — способность исследовать поведение системы по сигналам, которые она создаёт во время работы. Это не название одного dashboard и не синоним логирования.</p><table><thead><tr><th>Evidence</th><th>Единица наблюдения</th><th>На какой вопрос отвечает</th></tr></thead><tbody><tr><td>Safe event 10.1</td><td>один request в rollout scope</td><td>Чем завершилось обслуживание: AI, fallback или failure?</td></tr><tr><td>Health metrics 10.2</td><td>окно запросов</td><td>Rollout здоров в выбранном segment или пора hold/rollback?</td></tr><tr><td>Usage record 10.3</td><td>один request + сводка</td><td>Сколько измерено и рассчитано, при каких условиях запуска?</td></tr><tr><td>Trace 10.4</td><td>причинное дерево одного request</td><td>На каком внутреннем шаге ушло время или возникла ошибка?</td></tr></tbody></table><p>Ни один сигнал не заменяет остальные. Из длительности span нельзя восстановить точную стоимость, из счёта — место отказа, а из trace одного запроса — частоту проблемы во всём окне.</p><p>Связующим ключом остаётся <code>request_id</code>:</p><pre><code>safe event ───────────┐
 health observation ──┤
 usage record ─────────┼─ request_id=req-8421
 trace report ─────────┘
        │
-       └─ manifest_fingerprint → условия запуска из 10.3</code></pre><p><code>trace_id</code> решает другую задачу: объединяет spans одного причинного дерева. Не заменяй им <code>request_id</code>; один бизнес-запрос может пройти через несколько процессов и traces, а один conversation — включать много запросов.</p><h2>Из чего состоит причинное дерево</h2><h3>Trace ID, span ID и parent span ID</h3><p><strong>Span</strong> — запись одной наблюдаемой операции. В учебном контракте у неё есть:</p><ul><li><code>trace_id</code> — общий 32-символьный hex ID всего trace;</li><li><code>span_id</code> — уникальный 16-символьный hex ID конкретного шага;</li><li><code>parent_span_id</code> — ID непосредственного родителя или <code>None</code> у корня;</li><li><code>operation</code> и безопасные attributes;</li><li>начало, конец, длительность, <code>status</code> и безопасный <code>error_type</code>;</li><li><code>request_id</code> и <code>manifest_fingerprint</code> для связи с 10.1–10.3.</li></ul><p>Родителем служит ID, а не имя. Два последовательных <code>execute_tool search_kb</code> имеют одинаковое человекочитаемое имя, но разные <code>span_id</code>. Иначе retry невозможно отличить от первого вызова, а дерево становится неоднозначным.</p><pre><code>span_id=1111  invoke_agent       parent=None
+       ├─ rollout_segment + rollout_id → точный scope 10.1–10.2
+       └─ manifest_fingerprint → условия запуска из 10.3</code></pre><p><code>trace_id</code> решает другую задачу: объединяет spans одного причинного дерева. Не заменяй им <code>request_id</code>; один бизнес-запрос может пройти через несколько процессов и traces, а один conversation — включать много запросов.</p><h2>Из чего состоит причинное дерево</h2><h3>Trace ID, span ID и parent span ID</h3><p><strong>Span</strong> — запись одной наблюдаемой операции. В учебном контракте у неё есть:</p><ul><li><code>trace_id</code> — общий 32-символьный hex ID всего trace;</li><li><code>span_id</code> — уникальный 16-символьный hex ID конкретного шага;</li><li><code>parent_span_id</code> — ID непосредственного родителя или <code>None</code> у корня;</li><li><code>operation</code> и безопасные attributes;</li><li>начало, конец, длительность, <code>status</code> и безопасный <code>error_type</code>;</li><li><code>request_id</code>, <code>feature</code>, <code>task_class</code>, <code>rollout_segment</code>, <code>rollout_id</code> и <code>manifest_fingerprint</code> для связи с 10.1–10.3.</li></ul><p>Родителем служит ID, а не имя. Два последовательных <code>execute_tool search_kb</code> имеют одинаковое человекочитаемое имя, но разные <code>span_id</code>. Иначе retry невозможно отличить от первого вызова, а дерево становится неоднозначным.</p><pre><code>span_id=1111  invoke_agent       parent=None
 span_id=2222  execute_tool       parent=1111
 span_id=3333  execute_tool       parent=1111   ← то же имя, другой шаг</code></pre><p>Вложенность означает причинную связь, а не просто близость времени: дочерняя операция запущена в контексте родительской. В production этот контекст может пересекать функции, асинхронные задачи и сетевые границы. Учебный tracer реализует execution-local контекст в одном Python-процессе; настоящий OpenTelemetry backend дополнительно распространяет его между сервисами.</p><h3>Operation и attributes — разные вещи</h3><p><code>operation</code> — низкокардинальный тип шага: например, <code>invoke_agent</code>, <code>plan</code>, <code>retrieval</code>, <code>chat</code> или <code>execute_tool</code>. Значений мало, поэтому по ним можно строить устойчивые фильтры.</p><p>Attributes уточняют шаг:</p><pre><code>{
     "gen_ai.provider.name": "example_provider",
@@ -57,8 +58,8 @@ span_id=3333  execute_tool       parent=1111   ← то же имя, друго�
 вход retrieval    → [invoke_agent, retrieval]
 выход retrieval   → [invoke_agent]</code></pre><p>Но агент способен запустить два tools параллельно. Если обе задачи изменяют один общий список, второй tool может случайно стать ребёнком первого. Получится ложная причинность.</p><p><code>ContextVar</code> хранит текущий неизменяемый tuple spans отдельно для каждого execution context. Асинхронные задачи наследуют родительский <code>invoke_agent</code>, но изменения одной ветки не становятся стеком другой:</p><pre><code>invoke_agent
 ├─ execute_tool search_a
-└─ execute_tool search_b</code></pre><p>Учебный tracer не реализует передачу заголовков между процессами, <strong>sampling</strong> — выбор подмножества traces для хранения — или <strong>exporter</strong>, который отправляет записи в backend. При переносе это отдаётся SDK и <strong>collector</strong> — промежуточному компоненту, который принимает и маршрутизирует телеметрию; смысл идентификаторов, status и data policy сохраняется.</p><h2>BUILD IT: correlation-aware tracer</h2><p>Скопируй со страницы <code>tracer.py</code> и <code>test_tracer.py</code> в свою папку <code>course-work/10.4/</code> либо реализуй контракт самостоятельно. Нужны только Python 3 и <code>pytest</code>.</p><h3>1. <code>Tracer(...)</code></h3><p>Конструктор принимает:</p><ul><li>обязательные <code>request_id</code> и 16-символьный <code>manifest_fingerprint</code> из 10.3;</li><li>подменяемые <code>clock</code> и <code>id_factory</code> для детерминированной проверки;</li><li>один экземпляр соответствует одному request, одному <code>trace_id</code> и одному root span.</li></ul><h3>2. <code>span(operation, attributes=None)</code></h3><p>Контекст-менеджер должен:</p><ul><li>принять только известную operation и attributes из safe allowlist;</li><li>выдать уникальный <code>span_id</code>, унаследовать <code>trace_id</code> и найти <code>parent_span_id</code> из текущего <code>ContextVar</code>;</li><li>всегда записать <code>end</code> и <code>duration</code>;</li><li>при исключении записать <code>status="error"</code> и только имя класса в <code>error_type</code>, затем пробросить исключение дальше;</li><li>не допустить второго root span в том же tracer.</li></ul><h3>3. <code>exclusive_duration(span)</code> и <code>bottleneck()</code></h3><p><code>exclusive_duration</code> вычитает объединённые интервалы прямых детей. <code>bottleneck()</code> рассматривает завершённые внутренние spans, но не root envelope.</p><h3>4. <code>report()</code></h3><p>Report возвращает correlation fields, полную длительность root, локализованный bottleneck и список failed spans с безопасными <code>error_type</code>. Он не копирует raw content, не рассчитывает стоимость и не объявляет ответ качественным.</p><p><strong>Готово, когда</strong> 19 behavioral checks зелёные. Они проверяют IDs и parenthood, повторяющиеся имена, correlation с 10.1/10.3, inclusive/exclusive time, error status, восстановление контекста, запрет raw content и неизвестных attributes, числовые инварианты, один root и две параллельные ветки.</p><pre><code>python -m pytest course-work/10.4/test_tracer.py -q
-python course-work/10.4/tracer.py</code></pre><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тесты и эталон. При любом из трёх путей — самостоятельная реализация, сверка с решением или делегирование ИИ — объясни, почему два одинаковых имени не означают один span и почему inclusive duration корня не локализует bottleneck.</p><h2>Перенос в observability-backend</h2><p>Не начинай перенос со списка платформ. Сначала зафиксируй контракт одной feature:</p><ol><li>Выбери feature и <code>request_id</code>, которые уже проходят через boundary 10.1.</li><li>Назови root operation и 3–6 внутренних операций, меняющих диагностическое решение.</li><li>Для каждой operation сопоставь имя и attributes со схемой выбранного SDK.</li><li>Передай <code>request_id</code> как correlation field, а <code>manifest_fingerprint</code> — как ссылку на условия запуска 10.3.</li><li>Оставь raw input/output, tool arguments/results и exception message выключенными, пока для них нет отдельной цели, redaction, доступа и retention.</li><li>Проведи успешный запрос, перехваченную ошибку и параллельные ветки.</li><li>Убедись, что trace находится по <code>request_id</code>, failed span виден, а usage/cost сверяется через ledger, а не вычисляется из duration.</li></ol><p>Phoenix, LangSmith, Langfuse и другие продукты отличаются SDK, хранением, evals и интерфейсом. Это ветки реализации, а не разные определения trace. Если инструмент автоматически пишет prompts или tool payloads, сначала измени настройки сбора, а не принимай defaults как политику данных.</p><h2>SHIP IT: tracing plan</h2><p><strong>Артефакт:</strong> <a href="#f-phases-10-production-and-integration-04-observability-tracing-outputs-tracing-plan-md"><code>outputs/tracing-plan.md</code></a></p><p>План заменяет старый skill, который просто копировал учебный tracer и быстро разошёлся с исходником. Новый артефакт нужен не агенту-команде, а команде эксплуатации: он фиксирует, какие spans и поля будут создаваться, как найти trace, что намеренно не собирается и какое действие следует из диагноза.</p><p>План принят, когда другой человек может без чтения учебного кода:</p><ul><li>найти trace по <code>request_id</code> и связать его с safe event, usage record и manifest;</li><li>отличить повтор operation от повторного span по IDs;</li><li>увидеть failed step без доступа к тексту исключения;</li><li>проверить вычисление bottleneck и не выбрать root только из-за inclusive time;</li><li>назвать sampling, retention, доступ, owner и поведение при отказе exporter;</li><li>воспроизвести success, handled failure и concurrent branches;</li><li>передать перечень trace-данных в классификацию и политику хранения урока 11.1.</li></ul><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может предложить instrumentation mapping и код adapter; владелец процесса определяет диагностический вопрос, обязательные spans и допустимые данные.</li><li><strong>Description:</strong> передай AI точный correlation contract, allowlist, правила parenthood, error status, inclusive/exclusive time и acceptance scenarios.</li><li><strong>Discernment:</strong> проверь, не стал ли root ложным bottleneck, не перепутаны ли одинаковые имена, не потерян ли context в параллельной ветке и не попал ли raw content.</li><li><strong>Diligence:</strong> воспроизведи success и failure, сверь trace с safe event и ledger, зафиксируй mapping версии стандарта, sampling, retention, доступ и владельца.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Заменить metrics traces.</strong> Trace одного request локализует путь, но не показывает частоту проблемы в rollout window.</li><li><strong>Использовать имя как parent.</strong> Повторные <code>chat</code> и <code>execute_tool</code> становятся неразличимыми; нужны уникальные IDs.</li><li><strong>Объявить root bottleneck.</strong> Его inclusive time включает детей; сравнивай внутренние spans по exclusive time или анализируй critical path.</li><li><strong>Закрыть span, но не записать failure.</strong> <code>finally</code> сохраняет длительность, однако без status и error type упавший tool выглядит успешным.</li><li><strong>Сохранить exception message или tool payload.</strong> Для группировки достаточно безопасного класса и metadata; содержимое требует отдельной data policy.</li><li><strong>Считать общий mutable stack контекстом.</strong> Параллельные ветки загрязняют parenthood друг друга; нужен execution-local context и propagation между сервисами.</li><li><strong>Скопировать все defaults backend.</strong> Автоматическая instrumentation может включать opt-in content; проверяй фактический payload exporter.</li><li><strong>Считать trace объяснением мышления модели.</strong> Он показывает наблюдаемые операции приложения, а не скрытое reasoning и не качество ответа.</li><li><strong>Вычислять cost из duration.</strong> Точное usage и rate card принадлежат ledger 10.3; duration отвечает на другой вопрос.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют диагностику, correlation и data policy, а не названия методов.</p><div class="quiz-section" data-lesson="10.4"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже необязательны. Сначала выберите один источник про стандарт, затем — только ветку своего backend или отдельную задачу про sampling и privacy. Читать весь список не нужно.</p><h3>Если уточняете переносимый tracing-контракт</h3><ul><li><a href="https://opentelemetry.io/docs/specs/otel/trace/api/" target="_blank" rel="noopener">OpenTelemetry — Tracing API</a> — откройте <strong>SpanContext</strong>, <strong>Span Creation</strong> и <strong>Span operations</strong>. Сопоставьте правила для <code>trace_id</code>, <code>span_id</code>, parent/root и завершения span с учебным tracer; отдельно запишите, за что отвечает SDK, а за что — код приложения.</li><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md" target="_blank" rel="noopener">OpenTelemetry — Semantic Conventions for GenAI agent and framework spans</a> — сравните <strong>Invoke agent internal span</strong>, <strong>Plan span</strong> и <strong>Execute tool span</strong> с операциями своего runtime. Спецификация пока имеет статус Development, поэтому зафиксируйте выбранную версию или commit в tracing plan, а не считайте текущие имена вечным контрактом.</li></ul><h3>Если проектируете data policy и sampling</h3><ul><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md" target="_blank" rel="noopener">OpenTelemetry — Semantic Conventions for GenAI client spans</a> — разберите <strong>Capturing instructions, inputs, and outputs</strong> и предупреждения для input/output, system instructions и tool definitions. Сопоставьте opt-in поля со своей allowlist и письменно укажите, какие поля останутся выключенными и почему.</li><li><a href="https://opentelemetry.io/docs/demo/sample-configurations/tail-sampling-service-criticality/" target="_blank" rel="noopener">OpenTelemetry Demo — Tail Sampling by Service Criticality</a> — изучите <strong>Collector Configuration</strong> и <strong>How It Works</strong>. Адаптируйте пример так, чтобы сохранять ошибки и медленные критичные traces, а затем опишите, как sampling меняет полноту данных; это пример политики, а не универсальная настройка.</li></ul><h3>Если переносите контракт в конкретный backend</h3><p>Выберите только один backend и проверяйте фактически экспортируемый payload: учебная allowlist важнее полей, которые автоматически собирает tutorial или SDK.</p><ul><li><a href="https://arize.com/docs/phoenix/tracing/tutorial/your-first-traces" target="_blank" rel="noopener">Phoenix — Your First Traces</a> — начните с <strong>Grouping Operations with Parent Spans</strong> и воспроизведите root/child-структуру урока. До отправки рабочих данных перехватите экспорт и проверьте каждый attribute по своей allowlist, особенно inputs и outputs.</li><li><a href="https://docs.langchain.com/langsmith/observability-quickstart" target="_blank" rel="noopener">LangSmith — Observability quickstart</a> и <a href="https://docs.langchain.com/langsmith/mask-inputs-outputs" target="_blank" rel="noopener">Prevent logging of sensitive data</a> — сначала воспроизведите вложенные runs, затем примените <strong>Hide inputs and outputs</strong>, <strong>Hide metadata</strong> или <strong>Custom transformation</strong> до сетевой отправки. Результат должен сохранить структуру trace, но не содержимое запроса.</li><li><a href="https://langfuse.com/docs/observability/best-practices" target="_blank" rel="noopener">Langfuse — What does a good trace look like?</a> и <a href="https://langfuse.com/docs/observability/features/masking" target="_blank" rel="noopener">Masking sensitive LLM data</a> — сравните границы trace/request/session и глубину вложенности, затем настройте <strong>Configure masking</strong>. Если используете несколько exporters, проверьте каждый: masking одного клиента не изменяет копию span, которую получил другой exporter.</li></ul><h3>Если хотите понять архитектурные компромиссы</h3><ul><li><a href="https://research.google/pubs/dapper-a-large-scale-distributed-systems-tracing-infrastructure/" target="_blank" rel="noopener">Sigelman et al., 2010 — Dapper (Google)</a> — прочитайте §2 <strong>Distributed Tracing in Dapper</strong> и §4 <strong>Managing Tracing Overhead</strong>; при работе с чувствительными данными добавьте §8 <strong>Security and Privacy Considerations</strong>. Сравните повсеместную инструментализацию и sampling Dapper с узкой allowlist урока и отметьте ограничения, которые актуальны для вашего сервиса.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-04-observability-tracing-code-test-tracer-py" open data-test="1"><summary><span class="fname">code/test_tracer.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import asyncio
+└─ execute_tool search_b</code></pre><p>Учебный tracer не реализует передачу заголовков между процессами, <strong>sampling</strong> — выбор подмножества traces для хранения — или <strong>exporter</strong>, который отправляет записи в backend. При переносе это отдаётся SDK и <strong>collector</strong> — промежуточному компоненту, который принимает и маршрутизирует телеметрию; смысл идентификаторов, status и data policy сохраняется.</p><h2>BUILD IT: correlation-aware tracer</h2><p>Скопируй со страницы <code>tracer.py</code> и <code>test_tracer.py</code> в свою папку <code>course-work/10.4/</code> либо реализуй контракт самостоятельно. Нужны только Python 3 и <code>pytest</code>.</p><h3>1. <code>Tracer(...)</code></h3><p>Конструктор принимает:</p><ul><li>обязательный request envelope: <code>request_id</code>, <code>feature</code>, <code>task_class</code>, <code>rollout_segment</code>, <code>rollout_id</code>;</li><li>16-символьный <code>manifest_fingerprint</code> из 10.3;</li><li>подменяемые <code>clock</code> и <code>id_factory</code> для детерминированной проверки;</li><li>один экземпляр соответствует одному request, одному <code>trace_id</code> и одному root span.</li></ul><h3>2. <code>span(operation, attributes=None)</code></h3><p>Контекст-менеджер должен:</p><ul><li>принять только известную operation и attributes из safe allowlist;</li><li>выдать уникальный <code>span_id</code>, унаследовать <code>trace_id</code> и найти <code>parent_span_id</code> из текущего <code>ContextVar</code>;</li><li>всегда записать <code>end</code> и <code>duration</code>;</li><li>при исключении записать <code>status="error"</code> и только имя класса в <code>error_type</code>, затем пробросить исключение дальше;</li><li>не допустить второго root span в том же tracer.</li></ul><h3>3. <code>exclusive_duration(span)</code> и <code>bottleneck()</code></h3><p><code>exclusive_duration</code> вычитает объединённые интервалы прямых детей. <code>bottleneck()</code> рассматривает завершённые внутренние spans, но не root envelope.</p><h3>4. <code>report()</code></h3><p>Report возвращает correlation fields, <code>root_status</code>, отдельный признак <code>has_failed_spans</code>, полную длительность root, локализованный bottleneck и список failed spans с безопасными <code>error_type</code>. Generic <code>status</code> намеренно отсутствует: успешный root может содержать обработанный failed child, а request-status <code>ok/degraded/failed</code> остаётся истиной integration boundary 10.1. Report не копирует raw content, не рассчитывает стоимость и не объявляет ответ качественным.</p><p><strong>Готово, когда</strong> 23 behavioral checks зелёные. Они проверяют IDs и parenthood, повторяющиеся имена, rollout-scoped correlation с 10.1/10.3, разделение root/child и request status, inclusive/exclusive time, error status, восстановление контекста, запрет raw content и неизвестных attributes, числовые инварианты, один root и две параллельные ветки.</p><pre><code>python -m pytest course-work/10.4/test_tracer.py -q
+python course-work/10.4/tracer.py</code></pre><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, доступны тесты и эталон. При любом из трёх путей — самостоятельная реализация, сверка с решением или делегирование ИИ — объясни, почему два одинаковых имени не означают один span и почему inclusive duration корня не локализует bottleneck.</p><h2>Перенос в observability-backend</h2><p>Не начинай перенос со списка платформ. Сначала зафиксируй контракт одной feature:</p><ol><li>Выбери feature, rollout segment/ID и <code>request_id</code>, которые уже проходят через boundary 10.1.</li><li>Назови root operation и 3–6 внутренних операций, меняющих диагностическое решение.</li><li>Для каждой operation сопоставь имя и attributes со схемой выбранного SDK.</li><li>Передай request envelope как correlation metadata, а <code>manifest_fingerprint</code> — как ссылку на условия запуска 10.3.</li><li>Если один request содержит несколько model calls, свяжи каждый usage line item 10.3 с <code>span_id</code> или отдельным <code>attempt_id</code>; не вычисляй стоимость из duration.</li><li>Оставь raw input/output, tool arguments/results и exception message выключенными, пока для них нет отдельной цели, redaction, доступа и retention.</li><li>Проведи успешный запрос, перехваченную ошибку и параллельные ветки.</li><li>Убедись, что trace находится по <code>request_id</code> внутри правильного rollout scope, failed span виден, а usage/cost сверяется через ledger, а не вычисляется из duration.</li></ol><p>Phoenix, LangSmith, Langfuse и другие продукты отличаются SDK, хранением, evals и интерфейсом. Это ветки реализации, а не разные определения trace. Если инструмент автоматически пишет prompts или tool payloads, сначала измени настройки сбора, а не принимай defaults как политику данных.</p><h2>SHIP IT: tracing plan</h2><p><strong>Артефакт:</strong> <a href="#f-phases-10-production-and-integration-04-observability-tracing-outputs-tracing-plan-md"><code>outputs/tracing-plan.md</code></a></p><p>План заменяет старый skill, который просто копировал учебный tracer и быстро разошёлся с исходником. Новый артефакт нужен не агенту-команде, а команде эксплуатации: он фиксирует, какие spans и поля будут создаваться, как найти trace, что намеренно не собирается и какое действие следует из диагноза.</p><p>План принят, когда другой человек может без чтения учебного кода:</p><ul><li>найти trace по <code>request_id</code> и связать его с safe event, usage record и manifest;</li><li>отличить повтор operation от повторного span по IDs;</li><li>увидеть failed step без доступа к тексту исключения;</li><li>проверить вычисление bottleneck и не выбрать root только из-за inclusive time;</li><li>назвать sampling, retention, доступ, owner и поведение при отказе exporter;</li><li>воспроизвести success, handled failure и concurrent branches;</li><li>передать перечень trace-данных в классификацию и политику хранения урока 11.1.</li></ul><h2>PHASE CHECKPOINT: собери evidence bundle Фазы 10</h2><p>Trace завершает диагностический слой, но сам по себе не доказывает результат фазы. Для <strong>одной и той же</strong> feature, task class, rollout segment и rollout ID собери четыре связанных evidence:</p><table><thead><tr><th>Слой</th><th>Артефакт</th><th>Что должно совпасть</th></tr></thead><tbody><tr><td>Integration</td><td><code>outputs/integration-plan.md</code> 10.1</td><td>output/fallback contract, request envelope и rollback gates</td></tr><tr><td>Monitoring</td><td><code>outputs/monitoring-plan.md</code> 10.2</td><td>тот же rollout scope, окно, policy, snapshot и выполненное decision</td></tr><tr><td>Usage</td><td><code>outputs/telemetry-plan.md</code> 10.3</td><td>тот же scope, request records/line items, rate cards, manifest и reconciliation</td></tr><tr><td>Trace</td><td><code>outputs/tracing-plan.md</code> 10.4</td><td>request lookup, spans, safe export и связь с manifest/usage</td></tr></tbody></table><p>Bundle принят, когда можно выбрать один <code>request_id</code> из monitoring snapshot, найти его safe event, usage evidence и trace; объяснить различие их статусов; показать фактически выполненное <code>continue</code>, <code>hold</code> или <code>rollback</code>; передать единый перечень собираемых, передаваемых и хранимых данных в 11.1. Отдельные заполненные шаблоны без общей feature и scope не закрывают результат фазы.</p><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ может предложить instrumentation mapping и код adapter; владелец процесса определяет диагностический вопрос, обязательные spans и допустимые данные.</li><li><strong>Description:</strong> передай AI точный rollout-scoped correlation contract, allowlist, правила parenthood, root/child status, inclusive/exclusive time и acceptance scenarios.</li><li><strong>Discernment:</strong> проверь, не стал ли root ложным bottleneck, не перепутаны ли одинаковые имена, не потерян ли context в параллельной ветке и не попал ли raw content.</li><li><strong>Diligence:</strong> воспроизведи success и failure, сверь trace с safe event и ledger, зафиксируй mapping версии стандарта, sampling, retention, доступ и владельца.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Заменить metrics traces.</strong> Trace одного request локализует путь, но не показывает частоту проблемы в rollout window.</li><li><strong>Использовать имя как parent.</strong> Повторные <code>chat</code> и <code>execute_tool</code> становятся неразличимыми; нужны уникальные IDs.</li><li><strong>Объявить root bottleneck.</strong> Его inclusive time включает детей; сравнивай внутренние spans по exclusive time или анализируй critical path.</li><li><strong>Закрыть span, но не записать failure.</strong> <code>finally</code> сохраняет длительность, однако без status и error type упавший tool выглядит успешным.</li><li><strong>Назвать любой failed child статусом request.</strong> Обработанная ошибка остаётся в <code>failed_spans</code>, но итоговый <code>ok/degraded/failed</code> определяет boundary 10.1, а не trace report.</li><li><strong>Сохранить exception message или tool payload.</strong> Для группировки достаточно безопасного класса и metadata; содержимое требует отдельной data policy.</li><li><strong>Считать общий mutable stack контекстом.</strong> Параллельные ветки загрязняют parenthood друг друга; нужен execution-local context и propagation между сервисами.</li><li><strong>Скопировать все defaults backend.</strong> Автоматическая instrumentation может включать opt-in content; проверяй фактический payload exporter.</li><li><strong>Считать trace объяснением мышления модели.</strong> Он показывает наблюдаемые операции приложения, а не скрытое reasoning и не качество ответа.</li><li><strong>Вычислять cost из duration.</strong> Точное usage и rate card принадлежат ledger 10.3; duration отвечает на другой вопрос.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют диагностику, correlation и data policy, а не названия методов.</p><div class="quiz-section" data-lesson="10.4"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже необязательны. Сначала выберите один источник про стандарт, затем — только ветку своего backend или отдельную задачу про sampling и privacy. Читать весь список не нужно.</p><h3>Если уточняете переносимый tracing-контракт</h3><ul><li><a href="https://opentelemetry.io/docs/specs/otel/trace/api/" target="_blank" rel="noopener">OpenTelemetry — Tracing API</a> — откройте <strong>SpanContext</strong>, <strong>Span Creation</strong> и <strong>Span operations</strong>. Сопоставьте правила для <code>trace_id</code>, <code>span_id</code>, parent/root и завершения span с учебным tracer; отдельно запишите, за что отвечает SDK, а за что — код приложения.</li><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-agent-spans.md" target="_blank" rel="noopener">OpenTelemetry — Semantic Conventions for GenAI agent and framework spans</a> — сравните <strong>Invoke agent internal span</strong>, <strong>Plan span</strong> и <strong>Execute tool span</strong> с операциями своего runtime. Спецификация пока имеет статус Development, поэтому зафиксируйте выбранную версию или commit в tracing plan, а не считайте текущие имена вечным контрактом.</li></ul><h3>Если проектируете data policy и sampling</h3><ul><li><a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-spans.md" target="_blank" rel="noopener">OpenTelemetry — Semantic Conventions for GenAI client spans</a> — разберите <strong>Capturing instructions, inputs, and outputs</strong> и предупреждения для input/output, system instructions и tool definitions. Сопоставьте opt-in поля со своей allowlist и письменно укажите, какие поля останутся выключенными и почему.</li><li><a href="https://opentelemetry.io/docs/demo/sample-configurations/tail-sampling-service-criticality/" target="_blank" rel="noopener">OpenTelemetry Demo — Tail Sampling by Service Criticality</a> — изучите <strong>Collector Configuration</strong> и <strong>How It Works</strong>. Адаптируйте пример так, чтобы сохранять ошибки и медленные критичные traces, а затем опишите, как sampling меняет полноту данных; это пример политики, а не универсальная настройка.</li></ul><h3>Если переносите контракт в конкретный backend</h3><p>Выберите только один backend и проверяйте фактически экспортируемый payload: учебная allowlist важнее полей, которые автоматически собирает tutorial или SDK.</p><ul><li><a href="https://arize.com/docs/phoenix/tracing/tutorial/your-first-traces" target="_blank" rel="noopener">Phoenix — Your First Traces</a> — начните с <strong>Grouping Operations with Parent Spans</strong> и воспроизведите root/child-структуру урока. До отправки рабочих данных перехватите экспорт и проверьте каждый attribute по своей allowlist, особенно inputs и outputs.</li><li><a href="https://docs.langchain.com/langsmith/observability-quickstart" target="_blank" rel="noopener">LangSmith — Observability quickstart</a> и <a href="https://docs.langchain.com/langsmith/mask-inputs-outputs" target="_blank" rel="noopener">Prevent logging of sensitive data</a> — сначала воспроизведите вложенные runs, затем примените <strong>Hide inputs and outputs</strong>, <strong>Hide metadata</strong> или <strong>Custom transformation</strong> до сетевой отправки. Результат должен сохранить структуру trace, но не содержимое запроса.</li><li><a href="https://langfuse.com/docs/observability/best-practices" target="_blank" rel="noopener">Langfuse — What does a good trace look like?</a> и <a href="https://langfuse.com/docs/observability/features/masking" target="_blank" rel="noopener">Masking sensitive LLM data</a> — сравните границы trace/request/session и глубину вложенности, затем настройте <strong>Configure masking</strong>. Если используете несколько exporters, проверьте каждый: masking одного клиента не изменяет копию span, которую получил другой exporter.</li></ul><h3>Если хотите понять архитектурные компромиссы</h3><ul><li><a href="https://research.google/pubs/dapper-a-large-scale-distributed-systems-tracing-infrastructure/" target="_blank" rel="noopener">Sigelman et al., 2010 — Dapper (Google)</a> — прочитайте §2 <strong>Distributed Tracing in Dapper</strong> и §4 <strong>Managing Tracing Overhead</strong>; при работе с чувствительными данными добавьте §8 <strong>Security and Privacy Considerations</strong>. Сравните повсеместную инструментализацию и sampling Dapper с узкой allowlist урока и отметьте ограничения, которые актуальны для вашего сервиса.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-10-production-and-integration-04-observability-tracing-code-test-tracer-py" open data-test="1"><summary><span class="fname">code/test_tracer.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import asyncio
 
 import pytest
 
@@ -82,6 +83,10 @@ def _fake_ids(*span_ids):
 def _tracer(clock_values, *span_ids):
     return Tracer(
         request_id="req-104",
+        feature="ticket_triage",
+        task_class="support_ticket",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-triage-r1",
         manifest_fingerprint=FINGERPRINT,
         clock=_fake_clock(clock_values),
         id_factory=_fake_ids(*span_ids),
@@ -100,6 +105,10 @@ def test_nested_spans_use_ids_and_keep_correlation():
     assert child["parent_span_id"] == root["span_id"]
     assert child["trace_id"] == root["trace_id"] == TRACE_ID
     assert {span["request_id"] for span in tracer.spans} == {"req-104"}
+    assert {span["rollout_segment"] for span in tracer.spans} == {
+        "internal_support_pilot"
+    }
+    assert {span["rollout_id"] for span in tracer.spans} == {"ticket-triage-r1"}
     assert {span["manifest_fingerprint"] for span in tracer.spans} == {FINGERPRINT}
 
 
@@ -234,7 +243,32 @@ def test_attribute_contract_validates_counts(key, value, message):
 )
 def test_invalid_correlation_contract_rejected(request_id, fingerprint):
     with pytest.raises(ValueError):
-        Tracer(request_id=request_id, manifest_fingerprint=fingerprint)
+        Tracer(
+            request_id=request_id,
+            feature="ticket_triage",
+            task_class="support_ticket",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-triage-r1",
+            manifest_fingerprint=fingerprint,
+        )
+
+
+@pytest.mark.parametrize(
+    "field", ["feature", "task_class", "rollout_segment", "rollout_id"]
+)
+def test_rollout_scope_is_required(field):
+    values = {
+        "request_id": "req-1",
+        "feature": "ticket_triage",
+        "task_class": "support_ticket",
+        "rollout_segment": "internal_support_pilot",
+        "rollout_id": "ticket-triage-r1",
+        "manifest_fingerprint": FINGERPRINT,
+    }
+    values[field] = " "
+
+    with pytest.raises(ValueError, match=field):
+        Tracer(**values)
 
 
 def test_second_root_rejected():
@@ -250,6 +284,10 @@ def test_context_isolated_for_concurrent_tasks():
     async def scenario():
         tracer = Tracer(
             request_id="req-async",
+            feature="ticket_triage",
+            task_class="support_ticket",
+            rollout_segment="internal_support_pilot",
+            rollout_id="ticket-triage-r1",
             manifest_fingerprint=FINGERPRINT,
         )
         first_started = asyncio.Event()
@@ -300,7 +338,9 @@ def test_report_localizes_error_and_bottleneck():
             pass
 
     report = tracer.report()
-    assert report["status"] == "error"
+    assert report["root_status"] == "ok"
+    assert report["has_failed_spans"] is True
+    assert "status" not in report
     assert report["bottleneck"]["name"] == "chat model-v1"
     assert report["failed_spans"] == [
         {
@@ -312,10 +352,10 @@ def test_report_localizes_error_and_bottleneck():
 </code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-10-production-and-integration-04-observability-tracing-code-tracer-py"><summary><span class="fname">code/tracer.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""A correlation-aware, metadata-only tracer for lesson 10.4.
 
 One ``Tracer`` instance represents one request and one trace.  It connects the
-request envelope from 10.1 with the run-manifest fingerprint from 10.3, assigns
-unique span IDs, records safe error classes, and diagnoses bottlenecks using
-exclusive rather than inclusive duration.  Raw prompts, responses, tool arguments,
-results, and exception messages are deliberately outside the contract.
+rollout-scoped request envelope from 10.1 with the run-manifest fingerprint from
+10.3, assigns unique span IDs, records safe error classes, and diagnoses bottlenecks
+using exclusive rather than inclusive duration.  Raw prompts, responses, tool
+arguments, results, and exception messages are deliberately outside the contract.
 """
 
 from contextlib import contextmanager
@@ -433,11 +473,21 @@ class Tracer:
         self,
         *,
         request_id,
+        feature,
+        task_class,
+        rollout_segment,
+        rollout_id,
         manifest_fingerprint,
         clock=None,
         id_factory=None,
     ):
         self.request_id = _non_empty_text(request_id, "request_id")
+        self.feature = _non_empty_text(feature, "feature")
+        self.task_class = _non_empty_text(task_class, "task_class")
+        self.rollout_segment = _non_empty_text(
+            rollout_segment, "rollout_segment"
+        )
+        self.rollout_id = _non_empty_text(rollout_id, "rollout_id")
         fingerprint = _non_empty_text(
             manifest_fingerprint, "manifest_fingerprint"
         )
@@ -500,6 +550,10 @@ class Tracer:
             "span_id": span_id,
             "parent_span_id": parent["span_id"] if parent else None,
             "request_id": self.request_id,
+            "feature": self.feature,
+            "task_class": self.task_class,
+            "rollout_segment": self.rollout_segment,
+            "rollout_id": self.rollout_id,
             "manifest_fingerprint": self.manifest_fingerprint,
             "name": self._span_name(operation, safe_attributes),
             "operation": operation,
@@ -582,8 +636,13 @@ class Tracer:
         return {
             "request_id": self.request_id,
             "trace_id": self.trace_id,
+            "feature": self.feature,
+            "task_class": self.task_class,
+            "rollout_segment": self.rollout_segment,
+            "rollout_id": self.rollout_id,
             "manifest_fingerprint": self.manifest_fingerprint,
-            "status": "error" if failed else ("ok" if root else "running"),
+            "root_status": root["status"] if root else "running",
+            "has_failed_spans": bool(failed),
             "duration": root["duration"] if root else None,
             "bottleneck": (
                 {
@@ -608,6 +667,10 @@ class Tracer:
 if __name__ == "__main__":
     tracer = Tracer(
         request_id="req-104-demo",
+        feature="ticket_triage",
+        task_class="support_ticket",
+        rollout_segment="internal_support_pilot",
+        rollout_id="ticket-triage-r1",
         manifest_fingerprint="a1b2c3d4e5f60718",
     )
     with tracer.span(
@@ -637,6 +700,8 @@ feature из integration plan 10.1 и передай владельцу проц
 |---|---|
 | Feature | `&lt;например, ticket_triage&gt;` |
 | Task class | `&lt;например, support_ticket&gt;` |
+| Rollout segment | `&lt;точное значение из 10.1–10.3&gt;` |
+| Rollout ID | `&lt;точная версия пилота/config из 10.1–10.3&gt;` |
 | Диагностический вопрос | `&lt;какое решение нельзя принять по агрегатам&gt;` |
 | Root operation | `&lt;invoke_agent / invoke_workflow&gt;` |
 | Instrumented boundary | `&lt;точная функция или сервис&gt;` |
@@ -655,11 +720,12 @@ retrieval или найти tool, который породил handled failure.
 | Поле | Источник истины | Где сохраняется | Что связывает |
 |---|---|---|---|
 | `request_id` | boundary 10.1 | safe event, health observation, usage record, trace lookup | один обслуживаемый запрос во всех сигналах |
+| `feature`, `task_class` | boundary 10.1 | operational signals и trace correlation | тип процесса и задачи |
+| `rollout_segment`, `rollout_id` | trusted rollout context 10.1 | event, monitoring filter, usage record и trace | одну управляемую cohort и версию rollout без примеси control/старого release |
 | `trace_id` | tracing SDK при создании root | каждый span и backend index | одно причинное дерево spans |
 | `span_id` | tracing SDK при создании span | соответствующий span | уникальную операцию, включая retry с тем же именем |
 | `parent_span_id` | текущий execution context | дочерний span | непосредственную причинную вложенность |
 | `manifest_fingerprint` | manifest 10.3 | root span или trace-level metadata | trace с полными условиями запуска |
-| `feature` | boundary 10.1 | root span и operational signals | trace с rollout segment и owner |
 
 Правила:
 
@@ -675,10 +741,10 @@ spans увеличивает стоимость хранения и затруд
 
 | Operation | Когда начинается и заканчивается | Parent | Разрешённые attributes | Какой диагноз поддерживает |
 |---|---|---|---|---|
-| `invoke_agent` | `&lt;граница полного run&gt;` | root | `gen_ai.agent.name`, `gen_ai.agent.version`, feature, manifest fingerprint | полная latency и статус run |
+| `invoke_agent` | `&lt;граница полного run&gt;` | root | trace correlation fields + `gen_ai.agent.name`, `gen_ai.agent.version` | полная latency и статус run |
 | `plan` | `&lt;если planning надёжно отделим&gt;` | `invoke_agent` | `gen_ai.agent.name` | задержка или ошибка planning |
 | `retrieval` | `&lt;граница запроса к источнику&gt;` | `&lt;...&gt;` | `retrieval.top_k`, стабильный data source ID | медленный или пустой retrieval |
-| `chat` | `&lt;от отправки до полного ответа/ошибки&gt;` | `&lt;...&gt;` | provider, точный requested model, безопасный usage status | provider latency, retry, model mapping |
+| `chat` | `&lt;от отправки до полного ответа/ошибки&gt;` | `&lt;...&gt;` | provider, точный requested model, безопасный usage status; `span_id/attempt_id` связывает usage line item 10.3 | provider latency, retry, model и billing mapping |
 | `execute_tool` | `&lt;один фактический tool execution&gt;` | `&lt;...&gt;` | стабильные tool name/type, retry count | failed или медленный tool |
 
 Для каждой строки проверь:
@@ -690,6 +756,15 @@ spans увеличивает стоимость хранения и затруд
 - span завершается при success, error и cancellation.
 
 ## 4. Статус и безопасная ошибка
+
+Разведи три разных факта:
+
+- `root_status` — завершился ли root span;
+- `has_failed_spans` и список failed children — были ли внутренние ошибки, включая обработанные;
+- request `status=ok|degraded|failed` — получил ли следующий шаг допустимый результат по boundary 10.1.
+
+Не экспортируй один неоднозначный `status`, который смешивает эти уровни. Успешный root
+может содержать handled failed child; итоговый request status сверяется отдельно.
 
 | Сценарий | Span status | `error_type` | Что запрещено |
 |---|---|---|---|
@@ -789,6 +864,7 @@ Sampling меняет полноту доказательства. Если trac
 
 ```text
 request_id из обращения
+→ feature + rollout segment/ID
 → trace lookup
 → root duration и segment
 → internal spans по exclusive/self time
@@ -802,6 +878,7 @@ request_id из обращения
 ```text
 failed child span
 → error_type и retry/recovery sibling
+→ root_status и has_failed_spans
 → итоговый safe status 10.1
 → частота класса в окне 10.2
 → continue / fix / hold / rollback по существующей policy
@@ -817,6 +894,7 @@ Trace локализует evidence, но не отменяет rollout policy. 
 - [ ] trace находится по `request_id`;
 - [ ] ровно один root, все children связаны IDs;
 - [ ] report и backend согласны по root duration;
+- [ ] `root_status=ok`, `has_failed_spans=false`, а request status сверен с safe event;
 - [ ] raw content отсутствует в фактическом export.
 
 ### B. Handled failure
@@ -824,6 +902,7 @@ Trace локализует evidence, но не отменяет rollout policy. 
 - [ ] failed child имеет `status=error` и безопасный `error_type`;
 - [ ] exception message и payload отсутствуют;
 - [ ] recovery/retry получает новый `span_id`;
+- [ ] `root_status` не переписан в error только из-за handled child, а `has_failed_spans=true`;
 - [ ] итоговый статус request согласован с safe event 10.1.
 
 ### C. Concurrent branches
@@ -844,28 +923,47 @@ Trace локализует evidence, но не отменяет rollout policy. 
 | Retrieval/tool bottleneck | `&lt;...&gt;` | `&lt;...&gt;` | owner соответствующего сервиса | `&lt;...&gt;` |
 | Exporter failure | `&lt;...&gt;` | `&lt;...&gt;` | failure policy + alert | `&lt;...&gt;` |
 
-## 12. Handoff в Фазу 11
+## 12. Evidence bundle Фазы 10
 
-Передай в 11.1:
+Все четыре артефакта должны описывать одну feature, task class, rollout segment и
+rollout ID.
 
-- фактический список экспортируемых полей и примеры значений;
-- запрещённые content fields и точки redaction;
-- backend, регион хранения, retention, роли доступа и audit trail;
+| Evidence | Ссылка / ID | Проверка согласованности |
+|---|---|---|
+| Integration plan 10.1 | `&lt;...&gt;` | `&lt;output/fallback contract, request envelope, gates&gt;` |
+| Monitoring plan и snapshot 10.2 | `&lt;...&gt;` | `&lt;scope, policy, decision, выполненное действие&gt;` |
+| Telemetry plan и reconciliation 10.3 | `&lt;...&gt;` | `&lt;records/line items, manifest, rate cards, missingness&gt;` |
+| Tracing plan и sample export 10.4 | `&lt;...&gt;` | `&lt;request lookup, spans, statuses, safe payload&gt;` |
+
+Выбери один `request_id` из monitoring evidence и приложи ссылки на его safe event,
+usage record/line items, manifest и trace. Объясни, почему request status, root status и
+наличие failed child могут различаться. Зафиксируй итоговое решение
+`continue|hold|rollback`, owner, выполненное действие и следующую проверку.
+
+## 13. Handoff в Фазу 11
+
+Передай в 11.1 единый data inventory, а не только поля trace:
+
+- input/output, которые рабочий процесс передаёт модели или получает от неё;
+- safe event 10.1, monitoring snapshots/alerts 10.2, usage records/manifests 10.3 и фактический trace export 10.4;
+- для каждого слоя: фактические поля и примеры безопасных значений, цель, источник, получатель, backend/регион, retention, роли доступа и audit trail;
+- запрещённые content fields и точки redaction до отправки/хранения;
 - sampling rules и последствия для расследований;
 - owners обработки утечки и удаления данных.
 
-План считается завершённым только после проверки фактического payload и трёх сценариев,
-а не после создания dashboard или подключения SDK.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 19 behavioral checks зелёные; trace связан с request и manifest, spans имеют уникальные IDs и безопасный error status; bottleneck считается по exclusive time; tracing plan фиксирует mapping, data policy, sampling, retention, owners и три приёмочных сценария. ✅ <strong>Урок готов</strong></p></article>
+План считается завершённым только после проверки фактического payload, трёх tracing
+сценариев и связанного evidence bundle, а не после создания dashboard или подключения
+SDK.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~4 · <strong>DoD:</strong> 23 behavioral checks зелёные; trace связан с rollout-scoped request и manifest; root status отделён от failed children и request status; spans имеют уникальные IDs и безопасный error status; bottleneck считается по exclusive time; tracing plan фиксирует mapping, data policy, sampling, retention, owners, три приёмочных сценария и phase evidence bundle. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/telemetry-and-reproducibility/"><small>← 10.3</small>Usage-телеметрия и сравнимость прогонов</a><a href="../../lessons/privacy-and-corporate-data/" style="text-align:right"><small>11.1 →</small>Конфиденциальность и корпоративные данные</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=41971b7f5087"></script>
-  <script src="../../progress.js?v=41971b7f5087"></script>
-  <script src="../../header.js?v=41971b7f5087"></script>
-  <script src="../../app.js?v=41971b7f5087"></script>
+  <script src="../../data.js?v=26a84fc48490"></script>
+  <script src="../../progress.js?v=26a84fc48490"></script>
+  <script src="../../header.js?v=26a84fc48490"></script>
+  <script src="../../app.js?v=26a84fc48490"></script>
 </body>
 </html>

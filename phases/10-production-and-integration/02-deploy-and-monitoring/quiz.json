@@ -12,6 +12,28 @@
       "explanation": "Зелёные показатели на 12 запросах ещё не дают предусмотренного policy evidence. Hold честно означает «данных недостаточно»: rollout не расширяется, но и поломка не объявляется."
     },
     {
+      "question": "В protected slice выполнен один request, и он завершился failed. Минимальная выборка равна 50, а policy задаёт rollback_on_any_failure=true. Какое решение корректно?",
+      "options": [
+        "Hold: min_requests всегда проверяется раньше любых рисков",
+        "Continue: один request статистически незначим",
+        "Rollback с причиной hard_failed_request: hard gate действует до проверки размера выборки",
+        "Удалить событие из окна и дождаться ещё 49 запросов"
+      ],
+      "correct": 2,
+      "explanation": "Минимальная выборка не позволяет расширять rollout по случайно зелёному окну, но не отменяет заранее согласованное критическое условие остановки. Hard gate проверяется первым."
+    },
+    {
+      "question": "Pilot и control используют одну feature и task_class. У control feature flag выключен, поэтому его события ожидаемо degraded. Как не исказить degraded_rate пилота?",
+      "options": [
+        "Считать оба потока вместе: одинаковой feature достаточно",
+        "Удалять все feature_disabled события до хранения",
+        "Фильтровать окно по trusted rollout_segment и rollout_id наряду с feature",
+        "Заменить degraded на ok у control-группы"
+      ],
+      "correct": 2,
+      "explanation": "Feature называет возможность, но не управляемую cohort и версию rollout. Trusted rollout_segment и rollout_id не дают ожидаемым fallback control-группы попасть в показатели пилота."
+    },
+    {
       "question": "За окно получено 80 ok, 15 degraded и 5 failed. Почему нельзя заменить эти статусы одним success=True/False?",
       "options": [
         "Можно: достаточно считать ok + degraded успешными и получить success rate 95%",

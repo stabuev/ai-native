@@ -13,8 +13,8 @@ segment**. Числа в угловых скобках — не готовые �
 |---|---|
 | Feature | `<точное имя feature из плана 10.1>` |
 | Task class | `<тип задачи>` |
-| Rollout segment / cohort | `<кто получает AI-шаг и как сегмент определяется>` |
-| Версия изменения | `<release/config/prompt version, если уже доступна>` |
+| `rollout_segment` | `<точное trusted-значение из события 10.1: кто получает AI-шаг>` |
+| `rollout_id` | `<точное trusted-значение версии пилота/config>` |
 | Владелец rollout | `<роль или команда>` |
 | Следующее расширение | `<какой scope откроется после continue>` |
 | Rollback action | `<как выключить feature именно для этого scope>` |
@@ -34,6 +34,8 @@ segment**. Числа в угловых скобках — не готовые �
   "request_id": "req-001",
   "feature": "ticket_summary",
   "task_class": "support_ticket",
+  "rollout_segment": "internal_support_pilot",
+  "rollout_id": "ticket-summary-r1",
   "status": "ok | degraded | failed",
   "route": "ai | fallback | none",
   "trigger": "feature_disabled | recoverable_ai_error | invalid_ai_output | null",
@@ -48,7 +50,7 @@ segment**. Числа в угловых скобках — не готовые �
 
 | Поле | Кто создаёт | Почему источнику можно доверять |
 |---|---|---|
-| `request_id`, `feature`, `task_class` | `<trusted application boundary>` | `<проверка>` |
+| `request_id`, `feature`, `task_class`, `rollout_segment`, `rollout_id` | `<trusted application boundary>` | `<проверка>` |
 | `status`, `route`, `trigger`, `failure` | `<валидатор и control flow 10.1>` | `<проверка>` |
 | `observed_at` | `<event sink / clock>` | `<проверка>` |
 | `latency_ms` | `<таймер вокруг boundary>` | `<проверка>` |
@@ -72,10 +74,10 @@ segment**. Числа в угловых скобках — не готовые �
 
 | Сигнал | Определение | Сегмент | Окно |
 |---|---|---|---|
-| `ok_rate` | `count(status=ok) / count(all completed requests)` | `<feature/cohort>` | `<...>` |
-| `degraded_rate` | `count(status=degraded) / count(all completed requests)` | `<feature/cohort>` | `<...>` |
-| `failed_rate` | `count(status=failed) / count(all completed requests)` | `<feature/cohort>` | `<...>` |
-| `served_p95_latency_ms` | nearest-rank p95 по `latency_ms` только для `ok + degraded` | `<feature/cohort>` | `<...>` |
+| `ok_rate` | `count(status=ok) / count(all completed requests)` | `<feature + rollout_segment + rollout_id>` | `<...>` |
+| `degraded_rate` | `count(status=degraded) / count(all completed requests)` | `<feature + rollout_segment + rollout_id>` | `<...>` |
+| `failed_rate` | `count(status=failed) / count(all completed requests)` | `<feature + rollout_segment + rollout_id>` | `<...>` |
+| `served_p95_latency_ms` | nearest-rank p95 по `latency_ms` только для `ok + degraded` | `<feature + rollout_segment + rollout_id>` | `<...>` |
 
 **Почему failed latency не входит в served p95:** `<как быстрые failures могли бы
 исказить показатель полученного результата>`.
@@ -90,14 +92,16 @@ segment**. Числа в угловых скобках — не готовые �
 
 | Gate | Условие | Evidence порога | Решение | Владелец и действие |
 |---|---|---|---|---|
+| Hard failure protected slice | `rollback_on_any_failure=True AND failed_requests > 0` | `<почему один полный отказ недопустим>` | `rollback` до проверки sample | `<scope feature-off + escalation>` |
 | Достаточность выборки | `total < <min_requests>` | `<ожидаемый traffic / размер pilot>` | `hold` | `<кто ждёт и когда пересматривает>` |
 | Деградация | `degraded_rate > <...>` | `<baseline / допустимая потеря capability>` | `rollback` | `<scope feature-off>` |
 | Полный отказ | `failed_rate > <...>` | `<SLO / допустимый риск>` | `rollback` | `<scope feature-off + escalation>` |
 | Latency обслуженных | `served_p95_latency_ms > <...>` | `<baseline / user expectation>` | `rollback` | `<scope feature-off / capacity action>` |
 | Все gates пройдены | выборки достаточно, нарушений нет | snapshot текущего окна | `continue` | `<какой scope открыть дальше>` |
 
-**Порядок при конфликте:** `rollback` важнее `continue`; `hold` используется только до
-достаточной выборки. `<Если процесс требует другой порядок — обоснуй>`.
+**Порядок при конфликте:** hard failure проверяется первым; при его отсутствии малая
+выборка даёт `hold`; статистические breaches оцениваются после `min_requests`.
+`<Если процесс требует другой порядок — обоснуй>`.
 
 ## 5. Контракт алерта и runbook
 
@@ -109,7 +113,7 @@ segment**. Числа в угловых скобках — не готовые �
 | Куда приходит alert | `<существующий канал / incident system>` |
 | Кто обязан подтвердить получение | `<роль / on-call>` |
 | Максимальное время реакции | `<...>` |
-| Какая evidence прикладывается | `snapshot, reasons, feature, window, recent request_ids` |
+| Какая evidence прикладывается | `snapshot, reasons, feature, rollout_segment, rollout_id, window, recent request_ids` |
 | Ссылка на rollback procedure | `<команда / флаг / runbook>` |
 | Что происходит с новыми requests после rollback | `<fallback / manual queue / stop>` |
 | Когда возможен повторный rollout | `<какой тест и сколько здорового traffic>` |
@@ -137,6 +141,7 @@ Alert считается рабочим только после тестовой
 |---|---|---|---|---|
 | Healthy window, выборки достаточно | `continue` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
 | Healthy, но выборки мало | `hold` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
+| Один failed до `min_requests`, hard gate включён | `rollback / hard_failed_request` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
 | Слишком много `degraded` | `rollback` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
 | Есть breach `failed_rate` | `rollback` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
 | Есть breach served p95 | `rollback` | `<...>` | `<путь/ссылка>` | `<pass/fail>` |
@@ -145,7 +150,7 @@ Alert считается рабочим только после тестовой
 ## 8. Решение по текущему rollout
 
 - **Decision:** `<continue | hold | rollback>`.
-- **Окно и segment:** `<...>`.
+- **Окно, feature, rollout segment и rollout ID:** `<...>`.
 - **Snapshot:** `<total, rates, served p95, top triggers>`.
 - **Причины:** `<список нарушенных gates или insufficient_sample>`.
 - **Owner и время решения:** `<...>`.
@@ -154,11 +159,12 @@ Alert считается рабочим только после тестовой
 
 ## Критерии приёмки
 
-- [ ] План относится к одной feature и управляемому rollout segment.
+- [ ] План относится к одной feature, одному управляемому rollout segment и одному rollout ID.
 - [ ] Единица request и происхождение каждого обязательного поля определены.
 - [ ] `ok`, `degraded`, `failed` не сведены к boolean.
 - [ ] Для каждого сигнала записаны denominator, окно и фильтр.
 - [ ] `min_requests` не позволяет расширять rollout по случайно малой выборке.
+- [ ] Hard failure, если он задан, приводит к rollback до проверки `min_requests`.
 - [ ] Каждый порог имеет evidence, знак сравнения и действие.
 - [ ] Alert имеет owner, маршрут, время реакции и проверенный rollback procedure.
 - [ ] Raw content и тексты исключений не попадают в событие по умолчанию.
