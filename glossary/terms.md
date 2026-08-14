@@ -374,8 +374,20 @@ ZDR проверяют для точного продукта, endpoint, сог�
 exporters, backups, доступы и минимизацию перед отправкой (урок 11.1).
 
 ## Prompt injection
-> Перехват через данные
-Скрытая инструкция в данных/RAG (OWASP LLM01). Защита: allowlist, sanitize, человек (урок 11.5).
+> Вход, который непредусмотренно меняет поведение или вывод модели
+Direct prompt injection приходит через пользовательский input; indirect — через внешний
+контент вроде письма, файла, веб-страницы, retrieved chunk или tool result. Jailbreak —
+частный случай обхода safety-ограничений, а не синоним любой инъекции. Detector и
+разделители снижают риск, но отсутствие сигнала не создаёт доверие: model proposal
+проверяют внешними action/object/data/destination controls (урок 11.5).
+
+## Effect gate
+> Детерминированная проверка перед побочным эффектом агента
+Effect gate получает нормализованное предложение модели и trusted context приложения,
+проверяет capability, permission, exact object, data class, destination, provenance и
+bound approval, затем возвращает `allow`, `approval_required` или `block`. При последних
+двух решениях executor не вызывается; сама модель не может назначить себе доверие или
+полномочия (урок 11.5).
 
 ## AI Fluency
 > Навык эффективно, этично и безопасно работать с ИИ

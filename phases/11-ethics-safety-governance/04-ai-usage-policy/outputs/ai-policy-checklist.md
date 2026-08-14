@@ -221,10 +221,10 @@
 
 | Поверхность | Что уже известно | Требование policy | Текущий status | Ограничение до 11.5 | Owner | Evidence, которое должен дать 11.5 |
 |---|---|---|---|---|---|---|
-| Untrusted web / email / RAG sources | `<...>` | `<...>` | `<open / planned / verified>` | `<...>` | `<...>` | `<...>` |
-| Tool allowlist / permissions | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| Untrusted web / email / RAG / tool-result sources | `<...>` | `<...>` | `<open / planned / verified>` | `<...>` | `<...>` | `<source provenance + adversarial evidence>` |
+| Capability / permission / exact object | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<deny-before-effect evidence>` |
 | High-impact / irreversible actions | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
-| External output / exfiltration channels | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
+| Data class / external output / renderer / destination | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<egress and destination evidence>` |
 | Adversarial tests / monitoring | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` | `<...>` |
 
 План обновления до `v1.0` после 11.5: `<какие clauses и records изменятся, кто review/approve>`.

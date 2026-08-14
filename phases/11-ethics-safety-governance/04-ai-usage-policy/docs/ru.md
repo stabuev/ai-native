@@ -252,11 +252,12 @@ Policy уже может требовать, чтобы недоверенный
 ```text
 SEC-OPEN-01
 status: open control
-до проверки 11.5: только read-only tools, no autonomous external send,
-новый untrusted source или write-tool → escalate Security owner
+до проверки 11.5: capability, exact object, data class и destination ограничены;
+no autonomous external effect; новый untrusted source, capability или output channel
+→ escalate Security owner
 ```
 
-Это лучше фиктивного «security выполнена». В 11.5 студент построит threat model и проверит controls, затем обновит clause и evidence в `v1.0`.
+Read-only само по себе не считается безопасным: чтение может раскрыть модели защищённый объект, а renderer или финальный ответ — вывести данные наружу. Это лучше фиктивного «security выполнена». В 11.5 студент построит attack path, проверит effect boundaries и только затем обновит clause и evidence в `v1.0`.
 
 ## Проверка policy сценариями
 

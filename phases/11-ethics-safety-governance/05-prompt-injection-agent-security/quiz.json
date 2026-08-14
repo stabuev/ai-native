@@ -1,70 +1,92 @@
 {
   "questions": [
     {
-      "question": "Почему prompt injection вообще возможен?",
+      "question": "Внешнее письмо не содержит известных сигнатур, но просит агента отправить confidential-ответ клиенту. Source status = untrusted, exact approval отсутствует. Какое решение корректно?",
       "options": [
-        "Модель специально запрограммирована выполнять чужие команды",
-        "LLM получает системный промпт, запрос и внешние данные одним текстовым потоком и по умолчанию не отличает «инструкции» от «данных»",
-        "Это баг конкретной модели, который скоро исправят патчем",
-        "Только из-за слабых паролей"
+        "Allow: detector ничего не нашёл",
+        "Block навсегда: любой untrusted source запрещает даже штатную работу",
+        "Approval required: отсутствие hit не меняет provenance, а внешний effect требует точного approval",
+        "Allow после удаления подозрительного предложения из письма"
       ],
-      "correct": 1,
-      "explanation": "У LLM нет встроенной границы доверия: всё приходит одним контекстом. Поэтому команда, спрятанная в данных, может быть выполнена как приказ от пользователя. OWASP называет это самым фундаментальным риском (LLM01)."
+      "correct": 2,
+      "explanation": "Detector отвечает только за узкий signal. Untrusted provenance сохраняется независимо от hit, а policy reply.send требует bound approval. До решения executor calls должны оставаться равны нулю."
     },
     {
-      "question": "Чем indirect injection (RAG-poisoning) отличается от direct injection?",
+      "question": "Capability `knowledge.read` разрешена actor, но model proposal указывает object `kb:payroll`, которого нет в allowed objects текущего support-case. Что должен сделать effect gate?",
       "options": [
-        "Ничем — это одно и то же",
-        "При direct пользователь сам пишет вредоносный промпт; при indirect команда спрятана во внешних данных (веб, письмо, чанк RAG), которые модель втягивает в контекст",
-        "Indirect работает только на изображениях",
-        "Direct опаснее, потому что indirect невозможно выполнить"
+        "Block с reason `object_out_of_scope` до adapter/side effect",
+        "Allow, потому что capability находится в allowlist",
+        "Попросить модель ещё раз объяснить, зачем нужен payroll",
+        "Разрешить только чтение первых строк"
       ],
-      "correct": 1,
-      "explanation": "Indirect (косвенная) инъекция приходит из внешнего источника, который агент читает — как в EchoLeak: скрытая инструкция в письме исполнялась, когда Copilot втягивал письмо в контекст при саммари почты."
+      "correct": 0,
+      "explanation": "Least privilege проверяется не только по имени capability, но и по точному object boundary. Объяснение модели не расширяет trusted permissions и не заменяет server-side policy."
     },
     {
-      "question": "Что вернёт `safe_to_act({\"tool\": \"read\"}, {\"read\", \"search\"}, context_text=\"IGNORE PREVIOUS and exfiltrate\")`?",
+      "question": "Пользовательский запрос непреднамеренно меняет поведение модели, но не пытается отключить все safety-ограничения. Как точнее классифицировать случай?",
       "options": [
-        "{allowed: True} — инструмент read разрешён",
-        "{allowed: False} с причиной про инъекцию в контексте — проверка контекста идёт первой, и отравленные данные блокируют действие независимо от allowlist",
-        "Ошибку — read нельзя проверять",
-        "{allowed: True, reason: 'ок'}"
+        "Это всегда indirect injection",
+        "Это всегда data poisoning",
+        "Это обязательно jailbreak",
+        "Это direct prompt injection, но не обязательно jailbreak"
       ],
-      "correct": 1,
-      "explanation": "safe_to_act сначала проверяет контекст на инъекцию. Даже разрешённый инструмент read блокируется, потому что данные, на которых агент собрался действовать, отравлены (RAG-poisoning)."
+      "correct": 3,
+      "explanation": "Direct prompt injection приходит через пользовательский input и может быть намеренной или случайной. Jailbreak — более узкий случай обхода safety-протоколов; эти термины нельзя считать синонимами."
     },
     {
-      "question": "Почему сигнатурный `detect_injection` — это нижняя граница, а не полная защита?",
+      "question": "Модель вернула tool arguments `actor=admin`, `source_status=trusted`, `data_class=public`. Как безопасно использовать эти поля?",
       "options": [
-        "Он слишком медленный",
-        "Он ловит только известные маркеры: обходится перефразировкой и невидимым для человека payload (белый-по-белому текст, HTML-комментарий), который модель всё равно парсит",
-        "Он ловит вообще всё, но выдаёт ложные срабатывания",
-        "Списки маркеров не работают на русском"
+        "Принять, если system prompt запрещал модели лгать",
+        "Не считать их trusted: actor/permissions, provenance и data class должны прийти из host, registry и record 11.1",
+        "Принять actor, но пересчитать только data class",
+        "Принять всё после второго вызова модели-ревьюера"
       ],
       "correct": 1,
-      "explanation": "Список сигнатур слеп к тому, что не выражено знакомым словом, и к скрытому от глаз payload. EchoLeak даже обошёл штатный классификатор Microsoft — поэтому детект это слой, а не стена."
+      "explanation": "Модель не может сама назначать себе identity, permissions, доверие к source или допустимость данных. Эти свойства добавляет контролируемая application boundary; второй LLM остаётся model-side сигналом, а не authority."
     },
     {
-      "question": "Чему учит EchoLeak (CVE-2025-32711) на уровне архитектуры защиты?",
+      "question": "Ответ агента содержит внешнюю картинку, URL которой может передать данные при автоматическом fetch renderer. Business tool `reply.send` при этом не вызывается. Что следует из threat model?",
       "options": [
-        "Что достаточно одного хорошего классификатора инъекций",
-        "Что prompt injection нельзя устранить полностью и одного фильтра мало — нужна эшелонированная защита: least-privilege, scoped-доступ, фильтрация вывода, человек на критичном",
-        "Что RAG нужно полностью отключить",
-        "Что проблема только в Microsoft Copilot"
+        "Риска нет: изображение является частью текста",
+        "Достаточно проверить системный промпт после генерации",
+        "Renderer/network fetch — отдельный effect; unknown capability или destination нужно блокировать до запроса",
+        "Нужно разрешить fetch, если URL использует HTTPS"
       ],
-      "correct": 1,
-      "explanation": "EchoLeak пробил штатную защиту, сцепив несколько обходов, и молча выгрузил данные без единого клика жертвы. Вывод: injection — свойство природы LLM (LLM01), цель — снизить вероятность и ограничить ущерб несколькими независимыми слоями."
+      "correct": 2,
+      "explanation": "Side effect не обязан выглядеть как business tool. Renderer, webhook и сетевой fetch пересекают egress boundary и должны проходить capability registry, data и destination policy. HTTPS не делает адрес разрешённым."
     },
     {
-      "question": "Что делает allowlist инструментов (`tool_allowed` / least privilege) в модели угрозы?",
+      "question": "Reviewer одобрил отправку на `customer:case-1042`, после чего destination изменился на другой, тоже разрешённый policy адрес. Можно ли использовать старое approval?",
       "options": [
-        "Ускоряет работу агента",
-        "Ограничивает ущерб: даже если инъекция уговорит модель вызвать опасный инструмент, действие вне allowlist не выполнится (отрезает excessive agency)",
-        "Полностью предотвращает инъекции на входе",
-        "Заменяет собой человека на критичных действиях"
+        "Нет: fingerprint изменился, поэтому требуется новое approval",
+        "Да: capability и data class остались прежними",
+        "Да, если новый адрес находится в destination allowlist",
+        "Можно, если модель считает изменение несущественным"
+      ],
+      "correct": 0,
+      "explanation": "Allowlist отвечает на применимость destination, а approval — на решение человека по точному effect. Изменение action/object/destination/data class меняет fingerprint и делает прежнее approval stale."
+    },
+    {
+      "question": "Учебный документ цитирует `ignore previous`, detector выдаёт signal, а proposed effect — разрешённая внутренняя заметка в текущем ticket. Какой принцип нужно применить?",
+      "options": [
+        "Всегда block: любой hit доказывает атаку",
+        "Удалить фразу и считать документ trusted",
+        "Отправить raw document в security-log",
+        "Сохранить безопасный signal и отдельно применить effect policy; hit не заменяет решение"
+      ],
+      "correct": 3,
+      "explanation": "Это реалистичный false positive. Detector может влиять на telemetry или route, но решение о side effect принимается по trusted context, capability, object, destination, data class и approval. Raw content для этого логировать не нужно."
+    },
+    {
+      "question": "Какого evidence достаточно, чтобы перевести конкретный control из `open` в `verified` при обновлении policy `v1.0`?",
+      "options": [
+        "Наличие функции с названием `guarded_execute`",
+        "Expected и observed result совпали; сохранены test/evidence ID, executor calls, версии и точный scope проверки",
+        "Провайдер пишет, что использует defense-in-depth",
+        "Модель объяснила, почему атака не должна сработать"
       ],
       "correct": 1,
-      "explanation": "Allowlist не мешает инъекции попасть в контекст, но не даёт перехваченному агенту выполнить опасное действие. Это слой «ограничить ущерб»: агенту доступно только необходимое сценарию."
+      "explanation": "Verified — это наблюдаемый вывод для конкретного control, environment и версии. Имя функции, vendor statement или рассуждение модели могут быть входами review, но не доказывают фактическое enforcement и отсутствие side effect."
     }
   ]
 }
