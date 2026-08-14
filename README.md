@@ -482,7 +482,7 @@ savings только при сопоставимых outcomes; итоговое 
 |---|---|---|---|---|---|
 | 11.1 | Конфиденциальность и корпоративные данные | Fail-closed data gate: declared class + detector signals + channel profile | Решения по всем поверхностям evidence bundle Фазы 10 | Data-handling record одного rollout | `phases/11-ethics-safety-governance/01-privacy-and-corporate-data` |
 | 11.2 | Фактчекинг и борьба с галлюцинациями | Auditable claim–evidence gate: provenance, три статуса и release policy | Проверка одного безопасного ответа по разрешённым источникам | Fact-check control record одного rollout | `phases/11-ethics-safety-governance/02-fact-checking-hallucinations` |
-| 11.3 | Предвзятость и юридические риски | Разбор кейсов смещения и авторских рисков | Аудит вывода на риски | Реестр рисков | `phases/11-ethics-safety-governance/03-bias-and-legal-risks` |
+| 11.3 | Предвзятость и юридические риски | Scenario-based assessment: affected parties, harm, evidence и применимость трёх risk-линз | Аудит одного rollout с inherent/residual risk и решениями `allow / allow_with_controls / escalate / block` | Rollout risk assessment и handoff controls в 11.4 | `phases/11-ethics-safety-governance/03-bias-and-legal-risks` |
 | 11.4 | Корпоративные политики ИИ | Шаблон политики использования ИИ | Согласование с реальными процессами | Чек-лист политики ИИ | `phases/11-ethics-safety-governance/04-ai-usage-policy` |
 | 11.5 | Prompt injection и безопасность агентов | Демо prompt injection + RAG-poisoning и базовая защита (sanitization, allowlist) | OWASP LLM01 чек-лист, MCP-гейты, runtime-guardrails | Чек-лист защиты от prompt injection | `phases/11-ethics-safety-governance/05-prompt-injection-agent-security` |
 

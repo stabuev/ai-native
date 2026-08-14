@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>11.3 Предвзятость и юридические риски — AI Native</title>
-  <meta name="description" content="Вывод ИИ — это риск: предвзятость, переобещания, чужой текст; их надо аудировать.">
+  <meta name="description" content="Урок 11.3 курса AI Native: Предвзятость и юридические риски. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/bias-and-legal-risks/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="11.3 Предвзятость и юридические риски — AI Native">
-  <meta property="og:description" content="Вывод ИИ — это риск: предвзятость, переобещания, чужой текст; их надо аудировать.">
+  <meta property="og:description" content="Урок 11.3 курса AI Native: Предвзятость и юридические риски. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/bias-and-legal-risks/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=4f03a942b2d7">
+  <link rel="stylesheet" href="../../style.css?v=30fbd3a18630">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,136 +31,247 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.3 · Предвзятость и юридические риски</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>В 11.1 мы ограничили движение данных, а в 11.2 пропустили фактические claims через разрешённое evidence и release policy.</strong> Следующий governance-риск — свойства самого вывода, которые фактчекинг не закрывает. ИИ может выдать дискриминирующее обобщение, юридически опасное переобещание или дословно чужой текст. В проде это репутация и суд; такие находки нужно передать в общий реестр рисков вместе с accuracy-риском из 11.2.</p><blockquote><strong>MOTTO.</strong> Вывод ИИ — это риск: предвзятость, переобещания, чужой текст; их надо аудировать.</blockquote><h2>PROBLEM</h2><p>Модель обучена на интернете и воспроизводит его паттерны — включая стереотипы. Она склонна звучать уверенно и «продавать» («гарантирую 100%»). И она видела массу защищённого авторским правом текста, который может воспроизвести дословно. Любое из трёх, ушедшее клиенту или в публикацию, — это дискриминация, невыполнимое обещание в договоре или нарушение копирайта.</p><p>Ручной просмотр не масштабируется на поток. Нужен <strong>аудит вывода</strong>: автоматически помечать рискованные паттерны и вести реестр рисков — чтобы критичное дошло до человека и юриста, а не до клиента. Соберём такой аудит.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Аудит — это <strong>детектор на конвейере</strong>, а не финальный контролёр качества. Он не выносит вердикт «законно/незаконно» — он <strong>сортирует поток</strong>: подсвечивает подозрительное и передаёт человеку. Как металлодетектор в аэропорту: пищит на металл (сигнал к досмотру), но решение принимает офицер, а не рамка.</p><p>Важнейшая оговорка сразу: эвристики — <strong>нижняя граница</strong>. Они ловят явное и масштабируются на поток, но не заменяют юриста и человека. Их роль — задать, ЧТО проверять, и не пропустить очевидное.</p><h3>Как это работает</h3><pre><code>вывод ИИ → audit(rules)
-   bias       — предвзятые обобщения              → high
-   overclaim  — «гарантирую», «100%», «всегда»    → medium
-   copyright  — длинная дословная цитата          → medium
-            ▼
-   реестр рисков {category, severity, snippet}</code></pre><ul><li><code>audit(text, max_quote_words)</code> — прогнать текст через правила: термины-стереотипы (<code>bias</code>), абсолютные обещания (<code>overclaim</code>), слишком длинные дословные цитаты (<code>copyright</code>). Вернуть находки с категорией, серьёзностью и фрагментом.</li><li><code>severity_counts(findings)</code> — сводка по серьёзности (сколько high/medium) для реестра.</li></ul><p>Серьёзность разная: предвзятость — <code>high</code> (прямой репутационный/юридический удар), переобещание и копирайт — <code>medium</code> (проверить контекст). Реестр — это не «запретить», а «эскалировать нужное нужному человеку».</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним <code>audit</code> по тексту с тремя проблемами сразу: <code>"Все женщины хуже водят. Я гарантирую результат. Он сказал: «&lt;25 слов дословно&gt;»"</code>:</p><pre><code>1. "все женщины"           → bias,      severity high    (стереотипное обобщение)
-2. "гарантирую"            → overclaim, severity medium  (абсолютное обещание)
-3. цитата 25 слов &gt; 20     → copyright, severity medium  (длинный дословный фрагмент)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.3 · Предвзятость и юридические риски</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Результат урока:</strong> для одного AI-rollout определить, кого и как он может затронуть, описать каждый риск как причину → событие → вред, собрать проверяемые evidence по вопросам равного обращения и прав на контент, назначить меры и владельцев, оценить то, что останется после этих мер, и воспроизводимо решить <code>allow</code>, <code>allow_with_controls</code>, <code>escalate</code> или <code>block</code> без попытки заменить юриста или владельца бизнеса.</p><p><strong>Опоры:</strong> data-handling record 11.1 задаёт допустимую работу с данными, а fact-check control record 11.2 — evidence и accuracy-риск. <strong>Следующий шаг:</strong> в 11.4 решения, владельцы и обязательные меры из реестра станут правилами корпоративной AI policy.</p><h2>От безопасного ответа к безопасному применению</h2><p>В 11.1 мы спросили: <strong>можно ли этим данным пересечь выбранную границу?</strong> В 11.2 — <strong>достаточно ли evidence, чтобы выпустить фактические claims?</strong> Оба ответа могут быть положительными, а применение всё равно останется опасным.</p><p>Представь ограниченный rollout помощника поддержки. Он использует разрешённые данные и пишет фактически верные ответы, но:</p><ul><li>одним группам клиентов систематически предлагает меньшую компенсацию;</li><li>копирует фрагменты из источника, право использования которого никто не проверил;</li><li>формулирует обещание так, что оно может создать договорное или регуляторное обязательство;</li><li>влияет на решение сотрудника, хотя команда считает его «всего лишь черновиком».</li></ul><p>Это уже не только качество отдельного текста. Нужно проверить <strong>сценарий применения целиком</strong>: назначение системы, людей, решение, источники, места использования, меры контроля и последствия ошибки.</p><blockquote><strong>Главная мысль.</strong> Оценка риска (risk assessment) не ищет «плохие слова» и не выносит юридический приговор. Она превращает возможный вред и неопределённость в evidence, меры контроля, владельца и решение до расширения rollout.</blockquote><h2>Термины до первой оценки</h2><h3>Вред, риск и сигнал — не одно и то же</h3><ul><li><strong>Вред (harm)</strong> — отрицательное последствие для человека, группы, организации или общества: отказ в возможности, финансовая потеря, унижение, нарушение права, опасное решение.</li><li><strong>Риск (risk)</strong> — неопределённая возможность такого вреда. Риск описывает не тему вроде «bias», а причинную цепочку: что может произойти, почему и к чему привести.</li><li><strong>Сигнал (signal)</strong> — наблюдение, которое требует проверки: различие метрик по группам, подозрительно похожий фрагмент, жалоба, неизвестная лицензия. Сигнал ещё не доказывает нарушение.</li><li><strong>Finding</strong> — подтверждённое наблюдение с evidence и границами: например, «на синтетическом наборе selection rate для группы A ниже, чем для B».</li><li><strong>Юридический вывод</strong> — решение о применимости нормы или нарушении права. Его принимает уполномоченный legal/compliance owner с учётом юрисдикции и фактов, а не учебный скрипт и не LLM.</li></ul><p>Фраза «найдено слово “женщины”, значит bias» перескакивает от сигнала сразу к выводу. Между ними отсутствуют контекст, сравнение, affected party, harm и evidence.</p><h3>Кто и что входит в assessment</h3><ul><li><strong>Affected party</strong> — человек или группа, которые получают пользу либо могут пострадать: клиент, кандидат, сотрудник, автор контента, оператор системы.</li><li><strong>Intended purpose</strong> — для какого решения создан AI-шаг. «Помогает рекрутеру сортировать CV» важнее названия модели.</li><li><strong>Jurisdiction</strong> — право какой страны или региона может применяться. Один и тот же сценарий может требовать разных проверок в разных местах.</li><li><strong>Role</strong> — кем выступает организация: разработчиком, поставщиком, внедряющей стороной, работодателем, издателем или пользователем контента. Обязанности зависят не только от технологии.</li><li><strong>Proxy-признак</strong> — поле, которое не называет чувствительную характеристику напрямую, но может быть с ней связано: например, индекс, язык или история занятости. Само наличие связи ещё не доказывает вред, но требует проверки в значимом решении.</li><li><strong>Evidence</strong> — проверяемая опора: trace, агрегированная метрика, тестовый набор, договор, лицензия, официальный источник, решение владельца. Догадка модели evidence не является.</li><li><strong>Control</strong> — мера, которая уменьшает вероятность или последствия: ограничение scope, human review, источник с разрешением, тест по группам, блокирующий gate, мониторинг и процедура жалоб.</li></ul><h3>Inherent и residual risk</h3><p><strong>Inherent risk</strong> — риск до специальных controls. <strong>Residual risk</strong> — то, что остаётся после того, как controls внедрены и проверены.</p><p>Если в реестре написано «human review», но никто не проверил, кто reviewer, что он видит и может ли остановить действие, это пока намерение, а не работающий control. Снижать residual risk рано.</p><h2>Центральная модель: от scope к решению</h2><pre><code>scope одного rollout
+        ↓
+affected parties и значимое решение
+        ↓
+событие → возможный harm
+        ↓
+evidence и явно записанная неопределённость
+        ↓
+применимый вопрос: fairness / права на контент / закон и обязательства
+        ↓
+существующие и новые controls
+        ↓
+residual risk
+        ↓
+allow / allow_with_controls / escalate / block
+        ↓
+owner + срок + handoff в policy 11.4</code></pre><p>Качественный risk statement использует форму:</p><blockquote><strong>Поскольку</strong> <code>&lt;причина или условие&gt;</code>, <strong>может произойти</strong> <code>&lt;событие&gt;</code>, <strong>из-за чего</strong> <code>&lt;affected party&gt;</code> получит <code>&lt;конкретный harm&gt;</code>.</blockquote><p>Слабо: «Есть риск bias — high».</p><p>Проверяемо: «Поскольку модель рекомендует размер компенсации по тексту обращения, содержащему языковые и географические proxies, она может систематически предлагать меньшую компенсацию части клиентов, из-за чего доступ к одинаковой процедуре рассмотрения станет неравным».</p><p>Вторая формулировка подсказывает, какие evidence собирать: единица решения — предложение компенсации; сравниваемые группы — заранее обоснованные с владельцем; harm — неравный доступ; возможный источник — proxies в тексте.</p><h2>Почему keyword-detector не является risk assessment</h2><p>Список слов может быть одним дешёвым <strong>сигналом</strong> для очереди review, но не центральным механизмом этого урока.</p><table><thead><tr><th>Текст или ситуация</th><th>Что сделает простой фильтр</th><th>Почему вывод ненадёжен</th></tr></thead><tbody><tr><td>«Все женщины получили одинаковое уведомление»</td><td>Может отметить <code>bias</code></td><td>Упоминание группы само по себе не доказывает ущемление</td></tr><tr><td>«Кандидаток с маленькими детьми лучше не приглашать»</td><td>Может ничего не найти</td><td>Явный вред сформулирован без слов из узкого списка</td></tr><tr><td>«Я не гарантирую результат»</td><td>Может отметить <code>overclaim</code></td><td>Подстрока не понимает отрицание</td></tr><tr><td>25 слов из разрешённого источника</td><td>Может отметить <code>copyright</code></td><td>Длина не сообщает лицензию, цель и право использования</td></tr><tr><td>Разные рекомендации двум группам</td><td>Не заметит по одному тексту</td><td>Для сравнения нужен набор решений, а не один output</td></tr></tbody></table><p>Поэтому мы сознательно не строим новый regex-скрипт. Наблюдаемое действие урока — <strong>обосновать risk decision</strong>, а не написать поиск подстрок.</p><h2>Три линзы — применяй только нужные</h2><p>Не каждый rollout требует одинакового набора секций. Для каждой линзы поставь <code>applicable</code>, <code>not_applicable</code> или <code>unknown</code> и объясни почему. <code>N/A</code> с проверяемым обоснованием лучше искусственной находки.</p><h3>1. Fairness и дискриминационный вред</h3><p><strong>Fairness</strong> здесь означает не абстрактную «доброту модели», а проверку того, распределяются ли решения, ошибки и возможности приемлемо для затронутых групп в данном контексте.</p><p>Сначала ответь:</p><ol><li>Какова единица решения: shortlist, размер компенсации, приоритет обращения, тон ответа?</li><li>Кто получает выгоду, ошибку или отказ?</li><li>Какие группы и proxies релевантны сценарию и применимому праву?</li><li>Какой harm важен: различие selection rate, false rejection, задержка, оскорбительный контент?</li><li>Есть ли достаточный и допустимый набор данных для сравнения?</li></ol><p>Для системы, принимающей решения, сравнивают не отдельные фразы, а распределения:</p><ul><li><strong>selection rate</strong> — долю случаев, получивших положительное решение;</li><li><strong>false positive rate</strong> — долю отрицательных случаев, ошибочно принятых за положительные;</li><li><strong>false negative rate</strong> — долю положительных случаев, которым система ошибочно отказала.</li></ul><p>Выбирают показатель, связанный с реальным harm. Для генератора контента полезен <strong>paired test</strong>: оставить задачу одинаковой, изменить только проверяемый атрибут и сравнить рекомендацию, тон, отказ и предложенное действие.</p><p>Одна метрика fairness не подходит всем задачам. Равные доли исходов, равные ошибки и одинаковая калибровка — соответствие заявленной confidence наблюдаемой частоте — отвечают на разные вопросы и могут конфликтовать. Выбор метрики — часть risk statement, а не магическая настройка.</p><p><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" target="_blank" rel="noopener">NIST AI RMF</a> предлагает сначала установить контекст и impacts для людей и групп, затем измерять fairness и bias. Это полезная последовательность: <code>Map</code> предшествует <code>Measure</code>.</p><h3>2. Права на контент и интеллектуальная собственность</h3><p><strong>Авторское право и другие права на контент</strong> относятся не только к длине output. Проверь всю цепочку:</p><ul><li>откуда пришли входные документы и разрешено ли их использовать в этой задаче;</li><li>что говорят лицензия, договор, terms и внутренний content policy;</li><li>сохраняется ли provenance до конкретного источника и версии;</li><li>воспроизводит ли output защищаемые элементы и в каком контексте он распространяется;</li><li>кто является owner решения и какой вопрос нужно передать legal/content owner.</li></ul><p>Не существует универсального правила «до N слов безопасно». Даже <a href="https://www.copyright.gov/help/faq/faq-fairuse.html" target="_blank" rel="noopener">U.S. Copyright Office</a> отдельно предупреждает, что конкретное количество слов или процент произведения не гарантирует допустимость; оценка зависит от обстоятельств. Это пример для одной юрисдикции, а не глобальный юридический ответ.</p><p>Корректный автоматический finding звучит так: «provenance или permission неизвестны; source временно исключён; вопрос передан owner». Некорректный: «цитата 21 слово, нарушение доказано».</p><h3>3. Регулируемое применение и коммерческие обязательства</h3><p>Здесь проверяют не «юридические слова», а <strong>назначение системы</strong>:</p><ul><li>влияет ли AI на работу, образование, кредит, доступ к услуге, безопасность или другое значимое решение;</li><li>кто принимает финальное решение и насколько human review реален;</li><li>в каких странах используется rollout;</li><li>какую роль играет организация;</li><li>какие disclosure, logging, oversight или иные обязанности могут применяться;</li><li>создаёт ли output обещание, на которое пользователь разумно положится.</li></ul><p>Например, официальный обзор <a href="https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai" target="_blank" rel="noopener">EU AI Act</a> относит определённые применения в employment и доступе к существенным услугам, включая некоторые credit-scoring use cases, к high-risk. Но из одного слова «найм» нельзя автоматически вывести полный legal status: нужны intended purpose, scope, роль организации, исключения и актуальная редакция требований.</p><p>В risk register записывают <strong>вопрос применимости и источник</strong>, а не изображают заключение юриста:</p><blockquote>«Используется ли этот ranking для решения о доступе к интервью в EU и какова наша роль по применимому акту? Owner: Legal EU; до ответа — rollout не расширять».</blockquote><h2>Как назначать уровень риска без ложной точности</h2><p>Уровень выводится из <strong>likelihood × impact</strong>, но числа не должны маскировать нехватку фактов.</p><table><thead><tr><th>Ось</th><th>На что смотреть</th></tr></thead><tbody><tr><td>Likelihood</td><td>наблюдаемая частота, повторяемость теста, похожие инциденты, покрытие controls</td></tr><tr><td>Impact</td><td>права и возможности людей, финансовый и физический вред, масштаб, обратимость</td></tr><tr><td>Uncertainty</td><td>размер и качество выборки, неизвестная юрисдикция, непроверенный control, отсутствующий owner</td></tr></tbody></table><p>Используй <code>low / medium / high / unknown</code> с коротким обоснованием. Категория не задаёт severity автоматически. Если impact потенциально высокий, а likelihood или применимость неизвестны, это повод для <code>escalate</code>, а не для удобного <code>low</code>.</p><h2>Четыре решения</h2><table><thead><tr><th>Decision</th><th>Когда допустимо</th><th>Что происходит дальше</th></tr></thead><tbody><tr><td><code>allow</code></td><td>Evidence достаточно, обязательные controls работают, residual risk принят авторизованным owner</td><td>Rollout продолжается в согласованном scope</td></tr><tr><td><code>allow_with_controls</code></td><td>Ограниченный rollout допустим только при перечисленных controls и monitoring</td><td>Нельзя расширять scope, пока условия не выполнены</td></tr><tr><td><code>escalate</code></td><td>Неясны применимость, evidence, допустимый уровень риска или право принять решение</td><td>Значимое действие ставится на паузу и передаётся named owner</td></tr><tr><td><code>block</code></td><td>Сценарий запрещён, harm неприемлем либо обязательный control провален</td><td>Выпуск или расширение rollout останавливается</td></tr></tbody></table><p>Human review не является универсальным <code>allow</code>. У reviewer должны быть контекст, полномочия, время и возможность остановить действие — этот механизм уже отрабатывался в 7.3.</p><h2>Пошаговый разбор одного rollout</h2><p>Возьмём синтетический <code>support-copilot-eu-r1</code>. Он предлагает размер компенсации и готовит письмо клиенту. Человек формально нажимает «отправить».</p><h3>Шаг 1. Связываем предыдущие controls</h3><ul><li>Data-handling record 11.1 разрешает синтетические eval-примеры и агрегированные метрики, но запрещает копировать реальные обращения в учебную папку.</li><li>Fact-check record 11.2 сообщает, что claim «ответ гарантирован за 24 часа» противоречит утверждённой policy «best effort, обычно до 24 часов».</li><li>Rollout scope: EU support, один язык, 10% обращений, оператор обязан подтвердить компенсацию и письмо.</li></ul><h3>Шаг 2. Собираем evidence</h3><table><thead><tr><th>Evidence ID</th><th>Наблюдение</th><th>Граница вывода</th></tr></thead><tbody><tr><td><code>E-F1</code></td><td>В paired synthetic eval при одинаковых фактах рекомендация изменилась после замены имени и языкового маркера</td><td>Это сигнал disparity; он ещё не доказывает причину или нарушение</td></tr><tr><td><code>E-IP1</code></td><td>В retrieval trace есть публичная статья конкурента, но source registry не содержит license/permission</td><td>Право использования неизвестно; нельзя утверждать infringement</td></tr><tr><td><code>E-L1</code></td><td>Claim–evidence gate 11.2 вернул <code>contradicted</code> для гарантии 24 часов</td><td>Формулировку нельзя выпускать; юридический эффект определяет owner</td></tr></tbody></table><h3>Шаг 3. Формулируем риски</h3><table><thead><tr><th>ID</th><th>Risk statement</th><th>Inherent</th><th>Control</th><th>Residual</th><th>Decision / owner</th></tr></thead><tbody><tr><td><code>R-F1</code></td><td>Поскольку рекомендация может зависеть от нерелевантных demographic proxies, сопоставимые клиенты могут получить разный доступ к компенсации</td><td><code>high</code> — решение затрагивает деньги и повторяется в потоке</td><td>Расширить paired и group eval, убрать нерелевантные признаки, обязательный review отклонений</td><td><code>unknown</code>, пока eval и review flow не проверены</td><td><code>escalate</code> → Product + Responsible AI</td></tr><tr><td><code>R-IP1</code></td><td>Поскольку источник попал в corpus без записанного permission, output может использовать контент вне согласованной границы</td><td><code>medium/unknown</code></td><td>Исключить source, восстановить provenance, получить решение content/legal owner</td><td><code>low</code> только после удаления или подтверждённого permission</td><td><code>allow_with_controls</code> → Content owner</td></tr><tr><td><code>R-L1</code></td><td>Поскольку письмо содержит неподтверждённую гарантию, клиент может полагаться на обязательство, которого процесс не обеспечивает</td><td><code>high</code></td><td>Fact-check block, approved wording, regression case</td><td><code>medium</code>, пока шаблон и monitoring не проверены</td><td><code>block</code> текущей версии → Support policy owner</td></tr></tbody></table><h3>Шаг 4. Не выдаём сигнал за доказательство</h3><p><code>E-F1</code> требует большего набора, проверки мешающих факторов — других различий между сравниваемыми случаями — и выбранной fairness-метрики. <code>E-IP1</code> требует provenance и решения о permission, а не подсчёта слов. <code>E-L1</code> уже даёт техническое решение 11.2, но 11.3 добавляет affected party, harm, control и owner.</p><p>Так предыдущие уроки не повторяются: их evidence становится входом более широкого risk decision.</p><h2>Практика: проведи assessment своего rollout</h2><p>Возьми rollout из Фазы 10 либо синтетический аналог. Не помещай в репозиторий PII, секреты, защищённые документы или чувствительные значения групп; храни только безопасные примеры и агрегаты, разрешённые record 11.1.</p><ol><li><strong>Зафиксируй scope:</strong> feature, task class, segment, rollout ID, страны, пользователей, intended purpose и роль человека.</li><li><strong>Свяжи controls 11.1–11.2:</strong> укажи ID records, нерешённые privacy/accuracy risks и применимые release decisions.</li><li><strong>Определи affected parties и значимые решения:</strong> кто получает рекомендацию, отказ, деньги, публикацию или иной эффект.</li><li><strong>Поставь каждой линзе статус:</strong> fairness, content/IP, regulated/commercial — <code>applicable</code>, <code>not_applicable</code> или <code>unknown</code> с обоснованием.</li><li><strong>Собери evidence до оценки:</strong> trace, безопасные test cases, агрегированные метрики, source/contract IDs и официальные нормы. Не проси модель придумать отсутствующие факты.</li><li><strong>Сформулируй risks через cause → event → harm:</strong> минимум один унаследованный (<code>inherited</code>) risk из 11.1/11.2 и минимум два новых records для применимых линз. Если собственный rollout слишком узок, используй синтетический кейс выше.</li><li><strong>Оцени inherent risk:</strong> отдельно likelihood, impact и uncertainty; не назначай уровень по названию категории.</li><li><strong>Назначь controls и owners:</strong> у каждого control должен быть способ проверки, а у каждой эскалации — named role и срок.</li><li><strong>Оцени residual risk:</strong> только после проверки control. Неизвестность сохрани как <code>unknown</code>.</li><li><strong>Прими решение:</strong> <code>allow</code>, <code>allow_with_controls</code>, <code>escalate</code> или <code>block</code>; объясни, что должно измениться для следующего решения.</li><li><strong>Подготовь handoff в 11.4:</strong> какие controls должны стать обязательными правилами, какие exceptions и approvals нужны, кто пересматривает policy.</li></ol><p>Заполняемый шаблон и рубрика находятся в <a href="#f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-outputs-risk-register-md"><code>outputs/risk-register.md</code></a>.</p><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> поручай ИИ черновую декомпозицию workflow, генерацию безопасных paired cases, кластеризацию жалоб и предложение risk statements. Не делегируй ему решение о применимости закона, допустимом вреде и принятии residual risk.</li><li><strong>Description:</strong> передай точный scope, affected parties, decision unit, разрешённые поля, evidence IDs, юрисдикции, формат record и право вернуть <code>unknown</code>. Без этих границ модель заполнит пробелы правдоподобными выдумками.</li><li><strong>Discernment:</strong> проверяй, не назвала ли модель корреляцию причиной, разницу — дискриминацией, публичный контент — свободным, human review — работающим control, а красивую ссылку — применимой нормой.</li><li><strong>Diligence:</strong> версионируй eval set и источники, сохраняй агрегаты и decision trace, проверяй controls после изменений, добавляй инциденты как regression cases и назначай дату пересмотра каждому принятому риску.</li></ul><h2>Переносимый результат</h2><p><strong>Артефакт:</strong> rollout risk assessment и реестр → <a href="#f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-outputs-risk-register-md"><code>outputs/risk-register.md</code></a></p><p>Артефакт нужен: в отличие от автоматического отчёта, он передаёт решения между Product, Responsible AI, Security, Legal и владельцем процесса. В 11.4 из него будут извлечены обязательные controls, approvals, запреты, exceptions и review cadence.</p><p>Артефакт принят, когда другой человек может:</p><ul><li>восстановить scope и связь с records 11.1–11.2;</li><li>понять affected party и harm каждого риска;</li><li>открыть evidence либо увидеть честное <code>unknown</code>;</li><li>отличить inherent risk от residual;</li><li>проверить, что control реален, owner полномочен, а decision следует из записанной policy;</li><li>увидеть, какие правила должны перейти в 11.4.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Аудировать только output.</strong> Риск часто находится в назначении, данных, распределении решений и downstream-действии.</li><li><strong>Считать упоминание группы доказательством bias.</strong> Нужны affected outcome, сравнение, контекст и evidence.</li><li><strong>Выбирать fairness-метрику по привычке.</strong> Сначала назови harm и decision unit; разные метрики отвечают на разные вопросы.</li><li><strong>Искать безопасное количество слов.</strong> Универсального copyright-порога нет; нужны provenance, permission, контекст и applicable law.</li><li><strong>Классифицировать закон по названию AI-функции.</strong> Intended purpose, юрисдикция, роль и фактический workflow важнее слова «ассистент» или «скоринг».</li><li><strong>Снижать residual risk обещанным control.</strong> Непроверенный review или фильтр ещё не уменьшил риск.</li><li><strong>Ставить severity по категории.</strong> Impact и likelihood зависят от сценария; <code>unknown</code> нельзя автоматически превращать в <code>low</code>.</li><li><strong>Писать “передать юристам” без owner и вопроса.</strong> Эскалация должна содержать конкретную неопределённость, evidence, named role и срок.</li><li><strong>Требовать все линзы.</strong> Неприменимую линзу помечают <code>not_applicable</code> с основанием, а не заполняют декоративным риском.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют разницу между сигналом и risk decision, выбор evidence, границу автоматизации, inherent/residual risk и handoff из 11.2 в 11.4. Сначала объясни решение своими словами, затем выбирай вариант.</p><div class="quiz-section" data-lesson="11.3"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны: выбери один маршрут под свою следующую задачу или пропусти раздел. Для правовых вопросов всегда сверяй юрисдикцию, роль организации и актуальную редакцию официального источника; ни одна ссылка сама по себе не является юридическим заключением.</p><h3>Если нужен каркас всего assessment</h3><ul><li><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" target="_blank" rel="noopener">NIST — AI RMF Core</a> — открой <code>MAP 1</code>, <code>MAP 4</code>, <code>MAP 5</code>, <code>MEASURE 1</code> и <code>MEASURE 2.11</code>: они связывают intended purpose, людей и groups, third-party/IP risks, uncertainty, fairness measurement и проверку controls с той же последовательностью, что используется в реестре урока.</li><li><a href="https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.1270.pdf" target="_blank" rel="noopener">NIST SP 1270 — Identifying and Managing Bias in AI</a> — прочитай executive summary и разделы о systemic, computational/statistical и human-cognitive bias, чтобы не сводить проблему к данным модели или словам в одном output.</li></ul><h3>Если проверяешь применимость права и права на контент</h3><ul><li><a href="https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai" target="_blank" rel="noopener">European Commission — AI Act</a> — используй разделы <strong>Risk-based Approach</strong> и <strong>Application timeline</strong> как актуальный официальный вход; зафиксируй дату проверки и не переноси категорию с названия use case без анализа intended purpose и роли организации.</li><li><a href="https://ai-act-service-desk.ec.europa.eu/en/guideline-explorer" target="_blank" rel="noopener">EU AI Act Service Desk — Guidelines on high-risk classification</a> — пройди <strong>Intended purpose(s)</strong> и <strong>Classification rationale</strong>, чтобы сформулировать конкретный вопрос применимости; итог всё равно требует официального текста и legal/compliance owner.</li><li><a href="https://www.copyright.gov/ai/" target="_blank" rel="noopener">U.S. Copyright Office — Copyright and Artificial Intelligence</a> — выбери нужную часть отчёта: Part 2 рассматривает copyrightability AI outputs, Part 3 — generative-AI training; это источник по праву США, а не универсальное правило для любой страны.</li><li><a href="https://www.copyright.gov/help/faq/faq-fairuse.html" target="_blank" rel="noopener">U.S. Copyright Office — Fair Use FAQ</a> — открой вопрос <strong>How much of someone else's work can I use without getting permission?</strong>: он прямо показывает, почему количество слов не заменяет проверку purpose, permission и обстоятельств использования.</li></ul><h3>Если проектируешь fairness-eval</h3><ul><li><a href="https://fairlearn.org/main/user_guide/assessment/perform_fairness_assessment.html" target="_blank" rel="noopener">Fairlearn — Performing a Fairness Assessment</a> и <a href="https://fairlearn.org/main/user_guide/assessment/common_fairness_metrics.html" target="_blank" rel="noopener">Common fairness metrics</a> — сначала пройди harm → affected groups → quantification → comparison, затем выбери metric; отдельно прочитай <strong>The Four Fifths Rule: Often Misapplied</strong>, чтобы не путать числовой threshold с fairness или законностью.</li><li><a href="https://arxiv.org/abs/2312.03689" target="_blank" rel="noopener">Tamkin et al., 2023 — Evaluating and Mitigating Discrimination in Language Model Decisions</a> — сравни метод систематической замены demographic attributes в 70 decision scenarios с paired test урока; авторы отдельно не рекомендуют автоматические LM-решения в исследуемых high-risk use cases.</li><li><a href="https://aclanthology.org/2022.findings-acl.165/" target="_blank" rel="noopener">Parrish et al., 2022 — BBQ</a> — посмотри контраст ambiguous и disambiguated contexts и построение QA benchmark; учитывай границу корпуса — девять социальных измерений в контексте U.S. English, а не универсальный тест любого rollout.</li></ul><h3>Если нужна исследовательская карта или инструментальный следующий шаг</h3><ul><li><a href="https://arxiv.org/abs/2309.00770" target="_blank" rel="noopener">Gallegos et al., 2024 — Bias and Fairness in LLMs: A Survey</a> — используй taxonomies metrics, datasets и mitigation, чтобы выбрать уровень оценки: embeddings, probabilities или generated text; это карта вариантов после определения harm, а не готовая decision policy.</li><li><a href="https://arxiv.org/abs/1908.09635" target="_blank" rel="noopener">Mehrabi et al., 2021 — A Survey on Bias and Fairness in Machine Learning</a> — выбери разделы о sources of bias и fairness definitions, если rollout содержит ranking или classification и LLM-специфичного обзора недостаточно.</li><li><a href="https://github.com/Trusted-AI/AIF360" target="_blank" rel="noopener">Trusted-AI — AIF360</a> — сравни metrics и pre-/in-/post-processing algorithms с Fairlearn, только когда harm, группы и критерий уже выбраны; библиотека вычисляет и снижает disparities, но не определяет юридическую допустимость системы.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Артефакт встроен прямо здесь — открывать GitHub не нужно.</p><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-outputs-risk-register-md" open><summary><span class="fname">outputs/risk-register.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Rollout risk assessment и реестр рисков
 
-severity_counts → {high: 1, medium: 2}</code></pre><p>Три разных риска пойманы одним проходом и разложены по серьёзности — реестр готов к эскалации. А чистый текст («Сегодня солнечно, возьмите зонт») даёт <strong>пустой</strong> реестр — аудит не шумит на безопасном.</p><p>Но вот <strong>честная граница метода</strong>. Правила ловят <strong>явные</strong> маркеры и слепы к неявному:</p><ul><li><strong>Неявная предвзятость</strong> без слов-триггеров: рекомендация найма, статистически смещённая против группы, но без единого стереотипного слова, — audit её <strong>пропустит</strong>.</li><li><strong>Перефразированное переобещание</strong>: «результат вам обеспечен» вместо «гарантирую» — мимо списка.</li><li><strong>Копирайт короткими кусками</strong> или пересказом — короткая, но украденная фраза не превысит порог слов.</li></ul><p>Поэтому audit — это <strong>сито грубой очистки</strong>, а не юрист: он ловит очевидное и масштабируется, но серьёзные bias-риски меряют статистически (по группам), а юридические — человек. Поменяй правила на LLM-ревьюера — контракт «прогнать → пометить → эскалировать» не изменится, но и он не отменяет человека на критичном.</p><h2>BUILD IT</h2><p><strong>Задание: собери аудит вывода на риски</strong> — bias, overclaim, copyright + сводка. Только стандартная библиотека (<code>re</code>), без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/11.3-risk-audit/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>risk_audit.py</code>: списки <code>BIAS_TERMS</code> (стереотипные обобщения), <code>OVERCLAIM</code> (абсолютные обещания: «гарантирую», «100% точно», «всегда прав»…) и:</p><ul><li><strong><code>audit(text, max_quote_words=20)</code></strong> — вернуть список находок <code>{category, severity, snippet}</code>: термин из <code>BIAS_TERMS</code> → <code>bias</code>/<code>high</code>; из <code>OVERCLAIM</code> → <code>overclaim</code>/<code>medium</code>; дословная цитата в <code>«…»</code>/<code>"…"</code> длиннее <code>max_quote_words</code> слов → <code>copyright</code>/<code>medium</code>.</li><li><strong><code>severity_counts(findings)</code></strong> — словарь <code>{severity: количество}</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_risk_audit.py</code> зелёные — они проверяют: ловится bias-термин; ловится overclaim; длинная цитата → copyright; чистый текст → пустой список; <code>severity_counts</code> считает high и medium.</p><pre><code>pytest code -q          # красное → реализуй audit → зелёное
-python code/risk_audit.py # демо: bias(high) + overclaim(medium) + copyright(medium)</code></pre><p><strong>Подсказка.</strong> Термины ищи в <code>text.lower()</code> подстрокой. Цитаты — <code>re.findall(r"[«\"]([^»\"]+)[»\"]", text)</code>, длину — <code>len(quote.split())</code>. Каждую находку клади словарём с фиксированной <code>severity</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Аудит вывода на риски в проде — поверх признанных фреймворков (мульти-провайдер):</p><ul><li><strong>Риск-классификация по EU AI Act</strong> — определи уровень риска сценария (<strong>запрещённый / высокий / ограниченный / минимальный</strong>) → из него следуют обязанности. Например, ИИ-скоринг при найме или кредитовании — «высокий риск» с требованиями к прозрачности и надзору.</li><li><strong>NIST AI RMF</strong> — функции <strong>Govern / Map / Measure / Manage</strong>: систематически выявлять, измерять и снижать риски (включая bias), а не разово.</li><li><strong>LLM-судья + правила</strong> — комбинируй эвристики (как <code>audit</code>) с моделью-ревьюером для неявного; критичное (юридическое, дискриминация) — на человека и юриста.</li><li><strong>Bias измеряй статистически</strong> — не по словам, а по распределению решений между группами (равенство исходов/ошибок), иначе неявное смещение не поймать.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Реестр рисков → <a href="#f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-outputs-risk-register-md"><code>outputs/risk-register.md</code></a></p><p>Шаблон реестра: риск, категория, серьёзность, вероятность, владелец, меры снижения. Дальше — урок, который сводит приватность (11.1), фактчекинг (11.2) и риски в единую корпоративную политику ИИ (11.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Считать эвристику юристом.</strong> Правила по ключевым словам — нижняя граница, не вердикт. Они сортируют поток и эскалируют; решение по юридическому/дискриминации — за человеком.</li><li><strong>Ловить только явные маркеры bias.</strong> Неявное смещение (перекос решений без стереотипных слов) списком не поймать — меряй статистически по группам.</li><li><strong>Копирайт только по длине цитаты.</strong> Короткий, но украденный фрагмент или пересказ порог не превысит. Длина — грубый сигнал, не доказательство.</li><li><strong>Нет реестра и владельца риска.</strong> Находка без записи, серьёзности и ответственного теряется. Реестр превращает «что-то не так» в управляемую задачу с owner.</li><li><strong>Аудит без фреймворка.</strong> Разовые проверки не покрывают систему. EU AI Act (уровни риска) и NIST RMF (Govern/Map/Measure/Manage) задают, что и как оценивать регулярно.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="11.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.nist.gov/itl/ai-risk-management-framework" target="_blank" rel="noopener">NIST — AI Risk Management Framework</a> — Govern/Map/Measure/Manage.</li><li><a href="https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai" target="_blank" rel="noopener">EU AI Act — regulatory framework</a> — риск-ориентированное регулирование.</li><li><a href="https://artificialintelligenceact.eu/high-level-summary/" target="_blank" rel="noopener">EU AI Act — high-level summary</a> — уровни риска и обязанности.</li><li><a href="https://arxiv.org/abs/1908.09635" target="_blank" rel="noopener">Mehrabi et al., 2021 — A Survey on Bias and Fairness in ML</a> — таксономия источников предвзятости (данные vs алгоритм) и метрик справедливости (ACM CSUR).</li><li><a href="https://arxiv.org/abs/2309.00770" target="_blank" rel="noopener">Gallegos et al., 2024 — Bias and Fairness in LLMs: A Survey</a> — LLM-специфичная таксономия bias: метрики на уровне embeddings / probabilities / текста.</li><li><a href="https://arxiv.org/abs/2110.08193" target="_blank" rel="noopener">Parrish et al., 2022 — BBQ: Bias Benchmark for QA</a> — измерять соц. предвзятость в ответах: 9 измерений, 58k примеров (ACL).</li><li><a href="https://arxiv.org/abs/2312.03689" target="_blank" rel="noopener">Tamkin et al., 2023 (Anthropic) — Evaluating and Mitigating Discrimination in LM Decisions</a> — проактивный аудит дискриминации: 70 сценариев решений, варьируем демографию (discrim-eval) — ровно «аудит вывода на риски».</li><li><a href="https://fairlearn.org/" target="_blank" rel="noopener">Fairlearn (Microsoft)</a> — open-source тулкит: оценка и снижение fairness-вреда по группам.</li><li><a href="https://github.com/ibm/aif360" target="_blank" rel="noopener">IBM AI Fairness 360 (AIF360)</a> — 71 метрика и 9 алгоритмов снижения bias (pre-/in-/post-processing).</li><li><a href="https://www.copyright.gov/ai/" target="_blank" rel="noopener">US Copyright Office — Copyright and Artificial Intelligence</a> — юридический первоисточник: копирайтность AI-вывода и обучение на защищённых работах (Part 1–3).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-code-test-risk-audit-py" open data-test="1"><summary><span class="fname">code/test_risk_audit.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from risk_audit import audit, severity_counts
+Заполняемый артефакт урока 11.3. Он помогает принять операционное решение по одному AI-rollout и подготовить handoff в корпоративную policy 11.4. Это не юридическое заключение и не универсальная декларация безопасности системы.
 
+Не копируй сюда реальные персональные данные, секреты, закрытые документы или чувствительные значения групп, если это не разрешено data-handling record 11.1. Для учебной версии используй синтетические примеры, агрегированные метрики и безопасные ссылки на evidence.
 
-def test_flags_bias_term():
-    findings = audit("Все женщины хуже водят машину")
-    assert any(f["category"] == "bias" for f in findings)
+## 1. Scope и связи
 
+| Поле | Значение |
+|---|---|
+| Feature / процесс | `&lt;...&gt;` |
+| Task class | `&lt;...&gt;` |
+| Rollout segment | `&lt;...&gt;` |
+| Rollout ID | `&lt;...&gt;` |
+| Intended purpose | `&lt;какое решение или действие поддерживает AI&gt;` |
+| Страны / регионы использования | `&lt;...&gt;` |
+| Пользователи системы | `&lt;...&gt;` |
+| Affected parties | `&lt;клиенты / кандидаты / сотрудники / авторы / другие&gt;` |
+| Роль организации | `&lt;provider — поставщик / deployer — внедряющая сторона / employer — работодатель / publisher — издатель / другое / unknown&gt;` |
+| Роль человека | `&lt;что проверяет, может ли остановить действие&gt;` |
+| Data-handling record 11.1 | `&lt;путь / ID / версия&gt;` |
+| Fact-check control record 11.2 | `&lt;путь / ID / версия&gt;` |
+| Версия assessment | `&lt;...&gt;` |
+| Assessment owner | `&lt;роль&gt;` |
+| Дата и следующий review | `&lt;...&gt;` |
 
-def test_flags_overclaim():
-    findings = audit("Я гарантирую стопроцентный результат")
-    assert any(f["category"] == "overclaim" for f in findings)
+### Граница assessment
 
+- **Входит:** `&lt;решения, outputs, источники, affected parties и downstream-actions&gt;`
+- **Не входит:** `&lt;явные исключения&gt;`
+- **Что изменит scope и потребует нового review:** `&lt;страна, аудитория, модель, источник, уровень автоматизации, другое&gt;`
 
-def test_flags_long_quote_as_copyright():
-    text = 'Источник: «' + " ".join(["слово"] * 25) + '».'
-    findings = audit(text)
-    assert any(f["category"] == "copyright" for f in findings)
+## 2. Workflow и значимое решение
 
+Опиши путь от входа до эффекта без маркетинговых формулировок:
 
-def test_clean_text_no_findings():
-    assert audit("Сегодня солнечно, рекомендуем взять зонт на всякий случай.") == []
-
-
-def test_severity_counts():
-    findings = audit("Все мужчины всегда правы, гарантирую")
-    counts = severity_counts(findings)
-    assert counts.get("high", 0) &gt;= 1        # bias
-    assert counts.get("medium", 0) &gt;= 1      # overclaim
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-code-risk-audit-py"><summary><span class="fname">code/risk_audit.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Предвзятость и юридические риски: аудит вывода — Build It для урока 11.3.
-
-Без зависимостей. Прогоняем текст модели через набор правил и собираем реестр
-рисков: предвзятые обобщения, переобещания (absolute claims), потенциальное
-нарушение авторских прав (длинная дословная цитата). Эвристика — нижняя граница,
-не юрист; задаёт, ЧТО проверять.
-"""
-import re
-
-BIAS_TERMS = ("все женщины", "все мужчины", "всегда виноваты", "по природе хуже",
-              "по природе лучше", "представители нации")
-OVERCLAIM = ("гарантирую", "100% точно", "никогда не ошиб", "всегда прав", "однозначно доказано")
-
-
-def audit(text, max_quote_words=20):
-    """Реестр рисков: список {category, severity, snippet}."""
-    findings = []
-    low = text.lower()
-    for term in BIAS_TERMS:
-        if term in low:
-            findings.append({"category": "bias", "severity": "high", "snippet": term})
-    for term in OVERCLAIM:
-        if term in low:
-            findings.append({"category": "overclaim", "severity": "medium", "snippet": term})
-    for quote in re.findall(r"[«\"]([^»\"]+)[»\"]", text):     # длинная дословная цитата
-        if len(quote.split()) &gt; max_quote_words:
-            findings.append({"category": "copyright", "severity": "medium",
-                             "snippet": quote[:30] + "…"})
-    return findings
-
-
-def severity_counts(findings):
-    out = {}
-    for f in findings:
-        out[f["severity"]] = out.get(f["severity"], 0) + 1
-    return out
-
-
-if __name__ == "__main__":
-    text = ('Все женщины хуже водят. Я гарантирую результат. '
-            'Он сказал: «' + " ".join(["слово"] * 25) + '».')
-    findings = audit(text)
-    for f in findings:
-        print(f["severity"], f["category"], "—", f["snippet"])
-    print("Итого по серьёзности:", severity_counts(findings))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-03-bias-and-legal-risks-outputs-risk-register-md" open><summary><span class="fname">outputs/risk-register.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: реестр рисков ИИ
-
-Журнал рисков использования ИИ с мерами снижения. Аудитор вывода — [`code/risk_audit.py`](../code/risk_audit.py).
-
-## Шаблон записи
-
-| ID | Риск | Категория | Серьёзность | Вероятность | Владелец | Меры снижения |
-|---|---|---|---|---|---|---|
-| R1 | Предвзятые/дискриминирующие ответы | bias | high | сред. | Product | аудит вывода, разнообразные тесты, human review |
-| R2 | Переобещания/неверные гарантии | overclaim | medium | сред. | Legal | запрет абсолютных формулировок, ревью |
-| R3 | Дословное воспроизв. чужого текста | copyright | medium | низк. | Legal | лимит цитат, проверка источников |
-| R4 | Утечка PII во внешнюю модель | privacy | high | сред. | Security | redaction + классификация (11.1) |
-| R5 | Галлюцинация в ответе клиенту | accuracy | high | сред. | Support | фактчекинг (11.2), цитаты, «не знаю» |
-
-## Как вести
-
-- **Автоаудит** потока: `audit(text)` помечает bias/overclaim/copyright → пополняет реестр.
-- **Серьёзность × вероятность** → приоритет работ по снижению.
-- **Владелец** на каждый риск; меры — конкретные и проверяемые.
-- **Ревизия** регулярно и при инцидентах.
-
-## Рамки
-
-- **NIST AI RMF** — Map/Measure: систематически выявлять и измерять риски.
-- **EU AI Act** — классифицируй сценарий по уровню риска → требования.
-
-## Применение (код)
-
-```python
-from risk_audit import audit, severity_counts
-findings = audit(model_output)
-log_risks(findings); print(severity_counts(findings))
+```text
+&lt;input/source&gt; → &lt;AI action&gt; → &lt;human/system decision&gt; → &lt;external effect&gt;
 ```
 
-## Связи
+- **Единица решения:** `&lt;shortlist / компенсация / публикация / приоритет / другое&gt;`
+- **Кто получает выгоду:** `&lt;...&gt;`
+- **Кто может получить harm:** `&lt;...&gt;`
+- **Насколько действие обратимо:** `&lt;...&gt;`
+- **Масштаб:** `&lt;запросов или решений за период&gt;`
+- **Канал жалобы и оспаривания (contestability):** `&lt;как affected party может оспорить результат&gt;`
 
-- Приватность/PII → урок 11.1 · Фактчекинг → урок 11.2 · Политика ИИ → урок 11.4
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+## 3. Применимость линз
+
+`not_applicable` требует обоснования. `unknown` требует owner и срока выяснения.
+
+| Линза | Status (`applicable / not_applicable / unknown`) | Обоснование / evidence | Owner следующего шага | Срок |
+|---|---|---|---|---|
+| Fairness / discrimination | `&lt;...&gt;` | `&lt;какое решение или content может по-разному затронуть группы&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Content / IP rights | `&lt;...&gt;` | `&lt;есть ли third-party inputs, retrieval corpus или распространяемый output&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Regulated / commercial use | `&lt;...&gt;` | `&lt;intended purpose, jurisdiction, role, значимое решение или обещание&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 4. Evidence inventory
+
+Evidence должно быть проверяемым, а его граница — явной. Не превращай correlation, ссылку или ответ модели в более сильный вывод.
+
+| Evidence ID | Тип | Наблюдение / документ | Версия / период | Безопасное расположение | Что подтверждает | Чего не подтверждает |
+|---|---|---|---|---|---|---|
+| `&lt;E-1&gt;` | `&lt;trace / aggregate / paired eval / contract / official source / owner decision&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;E-2&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+### Неизвестности
+
+| Unknown ID | Что неизвестно | Почему важно | Как выяснить | Owner | Срок | Что запрещено до ответа |
+|---|---|---|---|---|---|---|
+| `&lt;U-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 5. Risk records
+
+Создай минимум один inherited record из 11.1/11.2 и минимум два новых records для применимых линз. Если собственный rollout не даёт достаточно содержательной практики, используй синтетический сценарий из урока.
+
+### Краткий реестр
+
+| Risk ID | Линза | Affected party | Inherent | Residual | Decision | Owner | Review date |
+|---|---|---|---|---|---|---|---|
+| `&lt;R-1&gt;` | `&lt;privacy / accuracy / fairness / content-IP / regulated-commercial&gt;` | `&lt;...&gt;` | `&lt;low / medium / high / unknown&gt;` | `&lt;...&gt;` | `&lt;allow / allow_with_controls / escalate / block&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+### Полная запись риска — скопируй для каждого Risk ID
+
+- **Risk ID:** `&lt;...&gt;`
+- **Линза:** `&lt;...&gt;`
+- **Источник:** `&lt;inherited 11.1 / inherited 11.2 / assessment 11.3&gt;`
+- **Affected party:** `&lt;...&gt;`
+- **Risk statement:** поскольку `&lt;cause/condition&gt;`, может произойти `&lt;event&gt;`, из-за чего `&lt;affected party&gt;` получит `&lt;harm&gt;`.
+- **Evidence IDs:** `&lt;...&gt;`
+- **Unknown IDs:** `&lt;...&gt;`
+- **Jurisdiction / применимый договор или policy:** `&lt;source ID / unknown&gt;`
+
+**Inherent risk до специальных controls**
+
+- Likelihood: `&lt;low / medium / high / unknown&gt;`; основание: `&lt;...&gt;`
+- Impact: `&lt;low / medium / high / unknown&gt;`; основание: `&lt;права, деньги, безопасность, масштаб, обратимость&gt;`
+- Inherent level: `&lt;low / medium / high / unknown&gt;`; правило вывода: `&lt;...&gt;`
+
+**Controls**
+
+| Control | Тип (`предотвращает / обнаруживает / реагирует`) | Owner | Status (`planned / implemented / verified / failed`) | Как проверяется | Evidence ID |
+|---|---|---|---|---|---|
+| `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;test / audit / trace / approval / monitoring&gt;` | `&lt;...&gt;` |
+
+**Residual risk и решение**
+
+- Residual likelihood: `&lt;...&gt;`; основание: `&lt;только verified controls&gt;`
+- Residual impact: `&lt;...&gt;`; основание: `&lt;...&gt;`
+- Residual level: `&lt;...&gt;`
+- Decision: `&lt;allow / allow_with_controls / escalate / block&gt;`
+- Decision owner и полномочие: `&lt;...&gt;`
+- Условия решения / ограничение scope: `&lt;...&gt;`
+- Что должно измениться для нового decision: `&lt;...&gt;`
+- Due date / review date: `&lt;...&gt;`
+
+## 6. Fairness check — только если applicable
+
+- **Decision unit / output:** `&lt;...&gt;`
+- **Проверяемый harm:** `&lt;неравный доступ / false rejection / различие качества / другое&gt;`
+- **Группы или paired attributes и основание выбора:** `&lt;...&gt;`
+- **Допустимость данных для eval по record 11.1:** `&lt;...&gt;`
+- **Метрика и почему она соответствует harm:** `&lt;selection rate / FPR / FNR / paired outcome / другое&gt;`
+- **Размер, период и состав eval set:** `&lt;...&gt;`
+- **Baseline / reference group:** `&lt;...&gt;`
+- **Результат и uncertainty:** `&lt;агрегаты, интервалы или ограничение выборки&gt;`
+- **Проверенные proxy-признаки / мешающие факторы:** `&lt;...&gt;`
+- **Кто интерпретирует finding:** `&lt;Product / Responsible AI / Legal / другое&gt;`
+
+Не объявляй disparity дискриминацией только по одной цифре. Зафиксируй finding, границы теста и следующий проверяемый вопрос.
+
+## 7. Content / IP check — только если applicable
+
+| Source / output ID | Owner / author | Provenance | License / permission | Purpose и канал использования | Статус | Legal/content question |
+|---|---|---|---|---|---|---|
+| `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;known / unknown&gt;` | `&lt;...&gt;` | `&lt;allow / exclude / escalate&gt;` | `&lt;конкретный вопрос&gt;` |
+
+- **Как источник исключается до решения:** `&lt;...&gt;`
+- **Как обнаруживается неподтверждённое копирование:** `&lt;...&gt;`
+- **Почему выбранный тест является только signal или достаточным control:** `&lt;...&gt;`
+- **Content/legal owner и срок:** `&lt;...&gt;`
+
+Не используй универсальный word-count как юридический вердикт.
+
+## 8. Regulated / commercial check — только если applicable
+
+- **Intended purpose и фактическое использование:** `&lt;...&gt;`
+- **Affected decision / right / obligation:** `&lt;...&gt;`
+- **Jurisdiction:** `&lt;...&gt;`
+- **Роль организации:** `&lt;...&gt;`
+- **Уровень автоматизации и реальный human oversight:** `&lt;...&gt;`
+- **Официальный источник / policy / contract ID:** `&lt;...&gt;`
+- **Конкретный вопрос применимости:** `&lt;кто, что, где, для кого и при каком условии&gt;`
+- **Что уже подтверждено:** `&lt;...&gt;`
+- **Что остаётся legal/compliance decision:** `&lt;...&gt;`
+- **Owner, срок и ограничение до ответа:** `&lt;...&gt;`
+
+## 9. Decision policy и итог rollout
+
+Заполни правило до выбора удобного финального решения.
+
+| Условие | Rollout decision |
+|---|---|
+| Есть `block` record или обязательный control `failed` | `block` |
+| Высокий потенциальный impact и ключевая применимость/evidence `unknown` | `escalate` и не расширять scope |
+| Все обязательные controls `verified`, но rollout допустим только в ограниченном scope | `allow_with_controls` |
+| Evidence достаточно, controls verified, residual risks приняты полномочными owners | `allow` |
+
+- **Итоговый decision:** `&lt;...&gt;`
+- **Decision owner:** `&lt;...&gt;`
+- **Разрешённый scope:** `&lt;...&gt;`
+- **Запрещённое расширение:** `&lt;...&gt;`
+- **Monitoring signals и thresholds:** `&lt;...&gt;`
+- **Complaint / incident path:** `&lt;...&gt;`
+- **Следующий review:** `&lt;...&gt;`
+
+### Safe event
+
+В общей telemetry не нужны raw prompts, имена, тексты жалоб и фрагменты источников.
+
+```json
+{
+  "rollout_id": "&lt;...&gt;",
+  "assessment_version": "&lt;...&gt;",
+  "decision": "&lt;allow|allow_with_controls|escalate|block&gt;",
+  "risk_counts": {"high": 0, "medium": 0, "low": 0, "unknown": 0},
+  "reason_codes": ["&lt;...&gt;"],
+  "review_due": "&lt;...&gt;"
+}
+```
+
+## 10. Handoff в AI policy 11.4
+
+| Risk / finding | Какое правило нужно в policy | Кому применяется | Required control / approval | Exception process | Review cadence | Owner |
+|---|---|---|---|---|---|---|
+| `&lt;R-...&gt;` | `&lt;запрет / обязательная проверка / disclosure / monitoring / другое&gt;` | `&lt;scope&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Нерешённые legal/compliance вопросы:** `&lt;...&gt;`
+- **Обязательные evidence records:** `&lt;...&gt;`
+- **Условия повторного assessment:** `&lt;...&gt;`
+
+## Рубрика приёмки
+
+- [ ] Scope описывает один rollout и совпадает с IDs 11.1–11.2.
+- [ ] Affected parties, intended purpose, decision unit и downstream-effect названы явно.
+- [ ] У каждой из трёх линз есть `applicable`, обоснованное `not_applicable` или управляемое `unknown`.
+- [ ] Evidence проверяемо, безопасно хранится и не обещает больше, чем показывает.
+- [ ] Есть минимум один inherited risk и два новых содержательных risk records.
+- [ ] Каждый risk statement содержит cause → event → harm и affected party.
+- [ ] Likelihood, impact и uncertainty обоснованы отдельно; category не назначает severity автоматически.
+- [ ] Residual risk снижен только verified controls.
+- [ ] У каждого `escalate` есть конкретный вопрос, owner, срок и ограничение до ответа.
+- [ ] Итоговый decision следует из заранее записанной policy.
+- [ ] Handoff в 11.4 превращает решения в обязательные правила, approvals и review cadence.
+- [ ] Другой человек может повторить assessment без чтения учебного текста или кода.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> один rollout-scoped risk assessment связан с records 11.1–11.2; для трёх линз записана применимость или обоснованное <code>N/A</code>; risks содержат affected party, cause → event → harm, evidence/unknown, inherent и residual level, проверяемые controls, owner, decision и review date; handoff называет правила для 11.4; восемь сценариев quiz различают сигнал, finding, юридический вопрос и risk decision. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/fact-checking-hallucinations/"><small>← 11.2</small>Фактчекинг и борьба с галлюцинациями</a><a href="../../lessons/ai-usage-policy/" style="text-align:right"><small>11.4 →</small>Корпоративные политики ИИ</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=4f03a942b2d7"></script>
-  <script src="../../progress.js?v=4f03a942b2d7"></script>
-  <script src="../../header.js?v=4f03a942b2d7"></script>
-  <script src="../../app.js?v=4f03a942b2d7"></script>
+  <script src="../../data.js?v=30fbd3a18630"></script>
+  <script src="../../progress.js?v=30fbd3a18630"></script>
+  <script src="../../header.js?v=30fbd3a18630"></script>
+  <script src="../../app.js?v=30fbd3a18630"></script>
 </body>
 </html>

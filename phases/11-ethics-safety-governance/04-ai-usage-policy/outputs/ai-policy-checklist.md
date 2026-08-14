@@ -34,4 +34,4 @@ check_usecase(sends_pii=True, external=True)        # → blocked
 
 ## Связи
 
-- Приватность данных → урок 11.1 · Реестр рисков → урок 11.3 · Human-in-the-loop → урок 7.3
+- Data-handling decisions → урок 11.1 · Fact-check release policy → урок 11.2 · Rollout risks, controls и owners → урок 11.3 · Human-in-the-loop → урок 7.3
