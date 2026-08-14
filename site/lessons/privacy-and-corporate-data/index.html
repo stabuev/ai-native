@@ -13,7 +13,7 @@
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=7b6b50d3a3d8">
+  <link rel="stylesheet" href="../../style.css?v=41971b7f5087">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,7 +31,7 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.1 · Конфиденциальность и корпоративные данные</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Это вход в Фазу 11 — ответственность.</strong> Мы научились строить, считать и выкатывать ИИ. Теперь — про то, что строить ИИ, который не навредит, не опция. И первый риск, с которым сталкивается любая команда, — утечка данных.</p><blockquote><strong>MOTTO.</strong> Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.</blockquote><h2>PROBLEM</h2><p>Самый частый ИИ-инцидент в компании прозаичен: сотрудник вставил в чат клиентские PII, API-ключ или коммерческую тайну, чтобы «модель помогла». Раз отправил во внешнюю модель — <strong>контроль потерян</strong>: текст ушёл на чужие серверы, мог осесть в логах, ретеншене, а в неудачном случае — в обучении.</p><p>Полагаться на бдительность сотрудника нельзя. Нужен <strong>автоматический привратник</strong> перед отправкой: найти и замаскировать PII, классифицировать чувствительность текста и решить, можно ли вообще слать его в данный канал. Соберём такой классификатор.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это <strong>досмотр на выходе из здания</strong>, а не доверие на слово. Каждый текст, уходящий наружу, проходит контроль: сканер ищет «запрещённое к выносу» (PII, секреты, карты), наклеивает на находки метку «замаскировано», а охрана по уровню секретности решает — выпустить через этот канал или нет. Публичную брошюру выносить можно; папку «совершенно секретно» — ни через какой внешний канал.</p><p>Ключевое правило: <strong>чем чувствительнее данные, тем строже канал</strong>. Не «удобно ли отправить», а «разрешено ли».</p><h3>Как это работает</h3><pre><code>текст → detect_pii (email / phone / card / secret)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.1 · Конфиденциальность и корпоративные данные</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Это вход в Фазу 11 — ответственность.</strong> Мы научились строить, считать и выкатывать ИИ. Теперь — про то, что строить ИИ, который не навредит, не опция. И первый риск, с которым сталкивается любая команда, — утечка данных.</p><p>Открой tracing plan из 10.4: в нём уже перечислены поля, которые production-контур экспортирует для диагностики, их доступ и retention. В этом уроке тот же принцип минимизации переносится с observability metadata на данные, которые рабочий процесс передаёт модели.</p><blockquote><strong>MOTTO.</strong> Прежде чем отдать текст модели — пойми, что в нём: PII, секреты, тайну отдавать нельзя.</blockquote><h2>PROBLEM</h2><p>Самый частый ИИ-инцидент в компании прозаичен: сотрудник вставил в чат клиентские PII, API-ключ или коммерческую тайну, чтобы «модель помогла». Раз отправил во внешнюю модель — <strong>контроль потерян</strong>: текст ушёл на чужие серверы, мог осесть в логах, ретеншене, а в неудачном случае — в обучении.</p><p>Полагаться на бдительность сотрудника нельзя. Нужен <strong>автоматический привратник</strong> перед отправкой: найти и замаскировать PII, классифицировать чувствительность текста и решить, можно ли вообще слать его в данный канал. Соберём такой классификатор.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Это <strong>досмотр на выходе из здания</strong>, а не доверие на слово. Каждый текст, уходящий наружу, проходит контроль: сканер ищет «запрещённое к выносу» (PII, секреты, карты), наклеивает на находки метку «замаскировано», а охрана по уровню секретности решает — выпустить через этот канал или нет. Публичную брошюру выносить можно; папку «совершенно секретно» — ни через какой внешний канал.</p><p>Ключевое правило: <strong>чем чувствительнее данные, тем строже канал</strong>. Не «удобно ли отправить», а «разрешено ли».</p><h3>Как это работает</h3><pre><code>текст → detect_pii (email / phone / card / secret)
             │
    classify_sensitivity: public &lt; internal &lt; confidential &lt; restricted
             │
@@ -165,15 +165,15 @@ payload = redact(text)
 - Ключи и окружение → урок 0.2 · Что нельзя отдавать модели → урок 6.5
 - Политика ИИ целиком → урок 11.4 · GDPR/EU AI Act → уроки 11.3–11.4
 </code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
-    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/observability-tracing/"><small>← 10.4</small>Observability и трейсинг агентов</a><a href="../../lessons/fact-checking-hallucinations/" style="text-align:right"><small>11.2 →</small>Фактчекинг и борьба с галлюцинациями</a></div>
+    <div class="nav-prevnext" id="prevnext"><a href="../../lessons/observability-tracing/"><small>← 10.4</small>Трейс AI-запроса: причинный путь и безопасная диагностика</a><a href="../../lessons/fact-checking-hallucinations/" style="text-align:right"><small>11.2 →</small>Фактчекинг и борьба с галлюцинациями</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=7b6b50d3a3d8"></script>
-  <script src="../../progress.js?v=7b6b50d3a3d8"></script>
-  <script src="../../header.js?v=7b6b50d3a3d8"></script>
-  <script src="../../app.js?v=7b6b50d3a3d8"></script>
+  <script src="../../data.js?v=41971b7f5087"></script>
+  <script src="../../progress.js?v=41971b7f5087"></script>
+  <script src="../../header.js?v=41971b7f5087"></script>
+  <script src="../../app.js?v=41971b7f5087"></script>
 </body>
 </html>

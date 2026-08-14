@@ -453,7 +453,7 @@ savings только при сопоставимых outcomes; итоговое 
 
 **Цель.** Встроить ИИ в рабочие инструменты и поставить мониторинг.
 
-**Результат фазы.** Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости.
+**Результат фазы.** Встроить ИИ в рабочий инструмент и доказательно управлять rollout, расходом и диагностикой отдельного запроса.
 
 **Объём.** 4 уроков · ~16 часов
 
@@ -462,9 +462,9 @@ savings только при сопоставимых outcomes; итоговое 
 | 10.1 | Безопасное встраивание AI-шага: контракт, fallback и rollout | Валидируемая integration boundary с request-level flag, fallback и событием | Перенос в свой процесс или одобренный рабочий пакет | План rollout/rollback с failure policy и handoff в мониторинг | `phases/10-production-and-integration/01-integration-into-workspaces` |
 | 10.2 | Мониторинг rollout: события, сигналы и rollback | Оконный health-monitor + decision policy | Подключение safe events к существующему observability-контуру | Мониторинг-план с owner, evidence и rollback action | `phases/10-production-and-integration/02-deploy-and-monitoring` |
 | 10.3 | Usage-телеметрия и сравнимость прогонов | Auditable usage ledger + проверка comparison context | Provider usage/billing adapter и reconciliation | Telemetry plan с источниками, rate card, manifest и owners | `phases/10-production-and-integration/03-telemetry-and-reproducibility` |
-| 10.4 | Observability и трейсинг агентов | Трейсер шагов агента (spans) с нуля | LangSmith / Langfuse / Arize | observability/tracing skill | `phases/10-production-and-integration/04-observability-tracing` |
+| 10.4 | Трейс AI-запроса: причинный путь и безопасная диагностика | Correlation-aware tracer: уникальные IDs, error status, safe attributes и exclusive time | Перенос tracing-контракта в выбранный backend | Tracing plan с mapping, data policy, sampling, retention и owners | `phases/10-production-and-integration/04-observability-tracing` |
 
-**Домашнее задание.** Провести ограниченный rollout одного процесса в рабочем инструменте команды: safe events, health-monitoring, usage/cost и проверяемое решение о расширении или rollback.
+**Домашнее задание.** Провести ограниченный rollout одного процесса в рабочем инструменте команды: safe events, health-monitoring, usage/cost, trace одного запроса и проверяемое решение о расширении или rollback.
 
 **Ресурсы.** Microsoft Learn; Google Workspace AI docs; LLMOps Guide 2026
 
