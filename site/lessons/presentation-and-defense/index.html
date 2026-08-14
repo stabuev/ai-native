@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>12.3 Презентация и защита — AI Native</title>
-  <meta name="description" content="Защита — это цифры: насколько упало время и стоимость, выросло качество, какой ROI.">
+  <meta name="description" content="Сильная защита не прячет неопределённость: она показывает, что доказано,">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/presentation-and-defense/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="12.3 Презентация и защита — AI Native">
-  <meta property="og:description" content="Защита — это цифры: насколько упало время и стоимость, выросло качество, какой ROI.">
+  <meta property="og:description" content="Сильная защита не прячет неопределённость: она показывает, что доказано,">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/presentation-and-defense/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=15959f39e0f8">
+  <link rel="stylesheet" href="../../style.css?v=5272c103cde9">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,164 +31,348 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.3 · Презентация и защита</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> Автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Спека есть (12.1), решение собрано (12.2) — остался последний и решающий шаг: доказать, что стало лучше.</strong> Это финал курса. Не «я сделал агента», а «время упало на X%, стоимость на Y%, качество выросло на Z%, ROI = N». Числа, а не впечатления.</p><blockquote><strong>MOTTO.</strong> Защита — это цифры: насколько упало время и стоимость, выросло качество, какой ROI.</blockquote><h2>PROBLEM</h2><p>Работающее решение само по себе ничего не доказывает. «Кажется, быстрее» — не аргумент на защите: заказчик спросит «на сколько?» и «а сколько это стоило?». Без сравнения «до/после» по времени, качеству и стоимости и без честного ROI твой Capstone — красивое демо, а не доказанный эффект.</p><p>К счастью, baseline у тебя уже зафиксирован в спеке (12.1), а стоимость — в телеметрии решения (12.2). Осталось посчитать улучшения и окупаемость. И считать надо честно: FinOps-исследования показывают, что лишь малая доля команд вообще умеет привязать AI-расходы к бизнес-результату — не будь среди тех, кто не умеет. Соберём калькулятор защиты.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Защита Capstone — это <strong>акт сдачи работ с цифрами, а не питч стартапа</strong>. Инвестору продают мечту; заказчику сдают измеренный результат. И ключевая честность здесь: <strong>направление улучшения зависит от метрики</strong>. Для времени и стоимости лучше — это <strong>меньше</strong>; для качества лучше — это <strong>больше</strong>. Спутать знак — значит отчитаться, что «стоимость выросла на 80%», имея в виду, что она упала.</p><p>Вторая честность — <strong>ROI считается от полных затрат</strong>, а не только от экономии. Если решение сэкономило 800, но само стоит 200, окупаемость меряется относительно этих 200. Показать экономию и умолчать про стоимость решения — это не защита, а самообман.</p><h3>Как это работает</h3><pre><code>метрики «до» (baseline из 12.1) vs «после» (замер решения):
-   время     ↓  improvement%  (lower_is_better=True)
-   стоимость ↓  improvement%  (lower_is_better=True, FinOps Ф9–10)
-   качество  ↑  improvement%  (lower_is_better=False, eval Ф2.5/5.5)
-        │
-   ROI = (экономия + выгода) / затраты на решение
-        │
-   презентация (проблема→решение→демо→метрики→ROI→риски) + чек-лист компетенций</code></pre><ul><li><code>improvement(before, after, lower_is_better)</code> — процент улучшения с учётом направления метрики.</li><li><code>roi(before_cost, after_cost, value_gained)</code> — окупаемость: (экономия + доп. выгода) / затраты.</li><li><code>before_after(...)</code> — сводка по всем метрикам сразу; <code>competency_report(...)</code> — готовность компетенций курса.</li></ul><h3>Разбор формул</h3><p><strong>improvement.</strong> Для «меньше = лучше»: <code>(before − after) / before</code>. Время 10→3: (10−3)/10 = 0.7 = <strong>+70% улучшения</strong> (само время при этом упало на 70%). Для «больше = лучше» формула переворачивается: <code>(after − before) / before</code>. Качество 70→88: (88−70)/70 = 0.257 = <strong>+25.7% улучшения</strong> (качество выросло). Заметь: при верном флаге <code>improvement</code> в обоих случаях возвращает <strong>положительный</strong> процент улучшения — направление исходной метрики (упало/выросло) закодировано во флаге <code>lower_is_better</code>, а не в знаке результата.</p><p><strong>roi.</strong> Экономия = before_cost − after_cost. ROI = (экономия + выгода) / after_cost. Затраты 1000→200, доп. выгода 300: экономия 800, (800 + 300) / 200 = <strong>5.5</strong> — каждый вложенный доллар вернул 5.5.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Прогоним защиту на реальных цифрах спеки поддержки:</p><pre><code>before = {время_мин: 10.0, стоимость_$: 0.50, качество_%: 70.0}
-after  = {время_мин:  3.0, стоимость_$: 0.10, качество_%: 88.0}
-lower  = {время_мин: True, стоимость_$: True, качество_%: False}
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.3 · Презентация и защита</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Результат урока:</strong> после урока ты сможешь собрать из спецификации 12.1, build record 12.2 и результатов governance-проверок Фазы 11 проверяемую защиту Capstone: связать каждое существенное утверждение (<code>claim</code>) с проверяемым подтверждением (<code>evidence</code>), проверить сопоставимость исходного и последующего замеров (<code>baseline</code> и <code>after</code>), честно посчитать эффект и окупаемость (<code>ROI</code>) в одной границе, показать безопасное демо, выдержать критическую проверку (<code>adversarial review</code>) и предложить следующий шаг без подмены данных пилота разрешением на production.</p><p><strong>Опоры:</strong> в 12.1 ты зафиксировал metric IDs, baseline, target/limit, success rule и границу вывода; в 12.2 собрал vertical slice, safe measurement events, happy/failure traces и решение <code>ready_for_measurement / revise / blocked</code>. Метрики качества опираются на eval-контракты Фаз 2, 5 и 7, стоимость — на FinOps-записи Фазы 9 и telemetry Фазы 10, а разрешённый scope — на records Фазы 11.</p><p><strong>Переносимый результат:</strong> личный <code>defense-pack.md</code>, по которому другой reviewer может проверить claims, повторить ключевые расчёты, провести демо и понять рекомендацию без доступа к истории чата.</p><blockquote><strong>MOTTO.</strong> Сильная защита не прячет неопределённость: она показывает, что доказано, где это доказано и какое решение из этого следует.</blockquote><h2>Финал начинается не со слайдов</h2><p>Работающее решение доказывает, что выбранный путь можно исполнить. Оно ещё не доказывает, что реальный процесс стал лучше. Красивый процент тоже не является доказательством сам по себе: неизвестно, на каких случаях его получили, совпадает ли знаменатель с baseline, не ухудшился ли критичный guardrail и включены ли в стоимость human review, поддержка и инфраструктура.</p><p>Защита отвечает не на вопрос «что я построил?», а на вопрос, который требует решения:</p><pre><code>Стоит ли продолжать pilot в заявленном scope,
+что нужно исправить или измерить ещё
+и можно ли запрашивать отдельный production review?</code></pre><p>Слайды — только интерфейс к evidence. Если evidence не выдерживает проверку, презентация не должна делать claim увереннее.</p><h2>Шаг 0. Пройди входной gate</h2><p>До расчётов и репетиции проверь входы. Статус нельзя улучшить оформлением.</p><table><thead><tr><th>Вход</th><th>Можно продолжать, когда</th><th>Если условие не выполнено</th></tr></thead><tbody><tr><td>Спецификация 12.1</td><td>decision = <code>ready</code>, известны version и scope</td><td>вернуться в 12.1: <code>revise / blocked</code></td></tr><tr><td>Build record 12.2</td><td>decision = <code>ready_for_measurement</code></td><td>исправить сборку или закрыть blocker</td></tr><tr><td>Measurement handoff</td><td>after-source связан с metric IDs, окно/выборка имеют явный статус</td><td>продолжить сбор данных; claim = <code>inconclusive</code></td></tr><tr><td>Сопоставимость</td><td>та же единица работы, task mix, grader и правила периода</td><td>не называть разницу эффектом</td></tr><tr><td>Governance</td><td>demo и measurement разрешены в точном environment</td><td>ограничить demo или остановиться</td></tr><tr><td>Безопасность evidence</td><td>нет secrets, raw sensitive data и запрещённых identifiers</td><td>очистить/пересобрать evidence до передачи</td></tr></tbody></table><p><code>ready_for_measurement</code> не означает «решение успешно». Оно означает только, что разрешено собрать after-выборку по контракту. Если sample ещё <code>collecting</code>, можно подготовить структуру защиты и провести репетицию, но нельзя заменять недостающие наблюдения синтетическим улучшением.</p><h2>Центральная модель: claim → evidence → boundary → decision</h2><p><strong>Claim</strong> — точное утверждение, которое ты предлагаешь аудитории принять. Например: «В pilot-scope медианное время подготовки принятого ответа снизилось относительно baseline». Фраза «решение быстрее» — ещё не claim: в ней нет scope, единицы работы и критерия.</p><p><strong>Evidence</strong> — воспроизводимый источник, который поддерживает или опровергает claim: metric record, eval report, trace, cost review, governance record, команда и сохранённый результат.</p><p><strong>Boundary</strong>, или граница вывода, — где claim перестаёт быть доказанным. Измерение на одной версии eval set в internal pilot не доказывает тот же эффект на новом task class, в production traffic или после смены модели.</p><p><strong>Decision ask</strong> — конкретное решение, которое должна принять аудитория: продолжить pilot, исправить и перемерить, остановить работу или начать отдельный production review.</p><pre><code>точный claim
+    ↓
+metric IDs и evidence IDs
+    ↓
+сопоставимость baseline ↔ after
+    ↓
+outcome + guardrails + operational metrics
+    ↓
+экономика в одном горизонте
+    ↓
+governance, ограничения и открытые gaps
+    ↓
+status claim → decision ask → owner и следующий review</code></pre><p>Для каждого существенного утверждения выбери один статус:</p><ul><li><strong><code>supported_in_scope</code></strong> — evidence достаточен для точного claim внутри названной границы;</li><li><strong><code>inconclusive</code></strong> — направление может быть полезным, но sample, сопоставимость или evidence недостаточны;</li><li><strong><code>not_supported</code></strong> — данные не подтверждают claim или success rule не пройден;</li><li><strong><code>blocked</code></strong> — claim нельзя проверять или использовать до решения named authority либо закрытия существенного gap.</li></ul><p>Это статусы утверждений, а не production approval.</p><h2>Шаг 1. Проверь, что baseline и after отвечают одному вопросу</h2><p>Сравнивать можно только наблюдения с одинаковым смыслом. <code>N</code> ниже означает размер выборки, а <strong>aggregation</strong> — заранее выбранный способ свести наблюдения в показатель, например median, p95 или rate. Для каждого metric ID перенеси из 12.1 и 12.2:</p><table><thead><tr><th>Поле</th><th>Что сверить</th></tr></thead><tbody><tr><td>Роль</td><td>outcome / guardrail / operational</td></tr><tr><td>Единица наблюдения</td><td>один request, документ, accepted outcome, рабочий час</td></tr><tr><td>Формула</td><td>числитель, знаменатель, фильтры, обработка <code>unresolved</code></td></tr><tr><td>Aggregation</td><td>mean, median, p95, rate или другое заранее выбранное правило</td></tr><tr><td>Cases</td><td>eval/workload ID, версия, сегменты и исключения</td></tr><tr><td>Период и N</td><td>одинаковый горизонт или обоснованное приведение</td></tr><tr><td>Метод</td><td>тот же grader, rubric, timer, telemetry contract</td></tr><tr><td>Direction</td><td><code>lower</code>, <code>higher</code> или limit, который нельзя нарушить</td></tr><tr><td>Owner</td><td>кто подтверждает источник и интерпретацию</td></tr></tbody></table><h3>Три класса метрик должны читаться вместе</h3><ul><li><strong>Outcome metric</strong> показывает главную полезность: например, median handling time на accepted outcome.</li><li><strong>Guardrail metric</strong> не даёт купить полезность дорогой ошибкой: critical error rate, privacy incidents, доля неверных отправок или другой применимый предел.</li><li><strong>Operational metric</strong> объясняет работу контура: latency, fallback rate, human review time, cost per accepted outcome.</li></ul><p>Если outcome улучшился, а guardrail нарушен, общий результат определяется success rule 12.1, а не средним настроением слайдов. Обычно claim об успехе становится <code>not_supported</code>, а рекомендация — <code>revise</code> или <code>blocked</code> по заранее заданному условию.</p><h3>Что делать с разным составом случаев</h3><p>Допустим, baseline содержит обычные и сложные обращения, а after — только обычные. Медиана after может быть ниже даже без полезного изменения процесса. В этом случае:</p><ol><li>не называй сырую дельту эффектом;</li><li>восстанови сопоставимый slice или повтори замер на зафиксированном workload;</li><li>покажи исключённые случаи и их долю;</li><li>до исправления поставь claim <code>inconclusive</code>.</li></ol><p>Без экспериментального дизайна не заявляй причинность шире наблюдения. Формулировка «на сопоставимом pilot-наборе наблюдалось снижение» честнее, чем «AI вызвал рост продуктивности всей команды».</p><h2>Шаг 2. Посчитай изменение без подмены смысла</h2><p>Сначала показывай исходные значения и абсолютную дельту. Относительный процент — второй слой, а не замена числам.</p><h3>Абсолютная и относительная дельта</h3><p>Для метрики, где больше — лучше:</p><pre><code>absolute_change = after − baseline
+relative_improvement% = (after − baseline) / baseline × 100</code></pre><p>Для метрики, где меньше — лучше:</p><pre><code>absolute_change = after − baseline
+relative_improvement% = (baseline − after) / baseline × 100</code></pre><p>Время <code>10 → 3 минуты</code>:</p><ul><li>абсолютная дельта: <code>−7 минут</code>;</li><li>относительное улучшение: <code>+70%</code>;</li><li>естественная фраза: «время снизилось на 70%».</li></ul><p>Если baseline равен нулю, относительное изменение <strong>не определено</strong>. Не возвращай <code>0%</code> и не показывай бесконечность как бизнес-результат. Сообщи абсолютную дельту и объясни, почему относительный знаменатель неприменим.</p><h3>Проценты и процентные пункты</h3><p>Качество <code>70% → 88%</code> означает:</p><ul><li><code>+18 процентных пунктов</code> — абсолютная разница двух долей;</li><li><code>+25,7% относительно baseline</code> — <code>(88 − 70) / 70 × 100</code>.</li></ul><p>Обе величины корректны, но отвечают на разные вопросы. На слайде подпиши единицу явно. Запись <code>качество +25,7%</code> без пояснения создаёт ненужную двусмысленность.</p><h3>Не меняй агрегацию после результата</h3><p>Если контракт 12.1 требует median и critical slice, не переключайся на mean только потому, что он выглядит лучше. Не исключай <code>unresolved</code> из стоимости и success rate. Не усредняй проценты сегментов без их весов. Покажи <code>N</code>, период, aggregation и evidence ID рядом с результатом.</p><h2>Шаг 3. Отдели unit economics от полного ROI</h2><p><strong>Unit economics</strong>, или экономика одной определённой единицы, связывает стоимость с request, accepted outcome или другой единицей работы. Она полезна для эксплуатации, но сама по себе не является <strong>ROI</strong> (<code>return on investment</code>) — отношением чистой выгоды к затратам на решение. <strong>TCO</strong> (<code>total cost of ownership</code>), или полная стоимость владения решением, включает не только API usage, но и создание, human work и поддержку. Для ROI сначала задай общий <strong>горизонт</strong>: например, один pilot-месяц или квартал при сопоставимом объёме работы.</p><p>Внутри этого горизонта зафиксируй:</p><p><code>avoided_process_cost</code> — не автоматически весь baseline, а только та стоимость прежнего процесса, которую понесли бы без нового решения и от которой действительно отказываются в выбранном сценарии. Любая сохранившаяся ручная работа или legacy-инфраструктура должна остаться в <code>solution_TCO</code> либо быть явно вычтена из avoided cost; одну и ту же экономию нельзя посчитать дважды.</p><pre><code>avoided_process_cost = действительно избегаемая стоимость прежнего процесса
+incremental_benefit = дополнительная монетизированная выгода с evidence
 
-before_after(before, after, lower):
-   время_мин:   10.0 → 3.0   (+70.0%)   меньше = лучше: время упало — улучшение
-   стоимость_$: 0.50 → 0.10  (+80.0%)   меньше = лучше: стоимость упала — улучшение
-   качество_%:  70.0 → 88.0  (+25.7%)   больше = лучше: качество выросло — улучшение
+solution_TCO = внедрение и настройка
+             + модели/API/compute/storage
+             + human review и обработка ошибок
+             + monitoring, support и maintenance
 
-roi(before_cost=1000, after_cost=200, value_gained=300) → 5.5
+gross_financial_benefit = avoided_process_cost + incremental_benefit
+net_benefit = gross_financial_benefit − solution_TCO
+ROI% = net_benefit / solution_TCO × 100</code></pre><p>Пример только для проверки формулы:</p><pre><code>действительно избегаемая стоимость прежнего процесса за квартал = 1000
+обоснованная дополнительная выгода = 300
+полный solution TCO за тот же квартал = 200
 
-competency_report({промпты:✓, агенты:✓, MCP:✗}) → {done: 2, total: 3, missing: [MCP]}</code></pre><p>Три улучшения с верными флагами направления, окупаемость от полных затрат, честный список непокрытого — это и есть содержание защиты. Заметь: если бы для качества забыли <code>lower_is_better=False</code>, <code>improvement</code> посчитал бы (70−88)/70 = <strong>−25.7%</strong> — минус честно просигналил бы, что с флагами что-то не так, но в отчёте ты заявил бы падение качества вместо роста.</p><p><strong>Честная граница метода.</strong> Калькулятор считает арифметику верно, но не проверяет, что цифры <strong>настоящие</strong>:</p><ul><li><strong>Мусор на входе — мусор на выходе.</strong> Если <code>after</code>-качество не из eval-harness (Ф2.5/5.5), а «на глаз», то и +25.7% — фикция. Числа должны приходить из замеров, а не из оптимизма.</li><li><strong>ROI зависит от честности <code>value_gained</code>.</strong> Раздутая «доп. выгода» надувает ROI. Выгоду надо обосновывать, а не назначать.</li><li><strong>Риски не в формуле.</strong> Governance bundle Фазы 11 — решения по данным и claims,</li></ul><p>  residual risks, статус policy, security controls и открытые gaps — в ROI не попадает,   но на защите показывается вместе с точным scope. Иначе решение выглядит зрелее, чем оно есть.</p><h2>BUILD IT</h2><p><strong>Задание: собери калькулятор защиты</strong> — улучшения «до/после», ROI и отчёт по компетенциям. Только стандартная библиотека, без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/12.3-defense/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>metrics.py</code> с четырьмя функциями:</p><ul><li><strong><code>improvement(before, after, lower_is_better=True)</code></strong> — процент улучшения, округлить до 1 знака. При <code>lower_is_better</code> дельта = <code>(before−after)/before</code>, иначе <code>(after−before)/before</code>. При <code>before==0</code> вернуть <code>0.0</code>.</li><li><strong><code>roi(before_cost, after_cost, value_gained=0.0)</code></strong> — <code>(экономия + value_gained) / after_cost</code>, округлить до 2 знаков; при <code>after_cost==0</code> вернуть <code>inf</code>.</li><li><strong><code>before_after(before, after, lower_is_better)</code></strong> — по каждому ключу вернуть <code>{before, after, improvement_pct}</code> (dict'ы before/after — метрика→значение, lower_is_better — метрика→bool).</li><li><strong><code>competency_report(checked)</code></strong> — по dict'у компетенция→bool вернуть <code>{done, total, missing}</code>.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_metrics.py</code> зелёные — они проверяют: улучшение времени 70% и стоимости 80% (lower); качества 25.7% (higher); ROI 5.5; структура <code>before_after</code>; <code>competency_report</code> считает done/total и собирает missing.</p><pre><code>pytest code -q          # красное → реализуй metrics.py → зелёное
-python code/metrics.py  # демо: +70% / +80% / +25.7% улучшения и ROI 5.5</code></pre><p><strong>Подсказка.</strong> Знак улучшения решает флаг <code>lower_is_better</code> — не хардкодь одно направление. В <code>before_after</code> бери направление через <code>lower_is_better.get(k, True)</code> (по умолчанию «меньше = лучше»).</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Демо и обратная связь (мульти-провайдер, применимо к любому решению):</p><ul><li><strong>Замерь до/после на реальных кейсах</strong> — время (хронометраж), качество (eval-harness 2.5 / валидация 5.5), стоимость (телеметрия 10.3 / FinOps 9.4). Не «прогон в голове», а числа из инструментов.</li><li><strong>Посчитай ROI по FinOps-логике</strong> — «Price × Quantity = Cost» применима и к AI, но появляются свои KPI: cost per inference = общие расходы / число запросов, cost per outcome. ROI = (экономия + выгода) / затраты на решение.</li><li><strong>Смотри шире денег</strong> — FinOps for AI выделяет несколько граней ценности (эффективность затрат, продуктивность, UX, устойчивость, рост бизнеса); привязывай эффект к бизнес-результату, а не только к сэкономленным долларам.</li><li><strong>Покажи живое демо</strong> и собери обратную связь; <strong>покажи handoff Фазы 11</strong>: статус</li></ul><p>  <code>draft v1.0 / approved v1.0 / revise</code>, применимые data/claim/risk decisions,   проверенные security controls, открытые gaps и ограничения demo. Это признак зрелости,   а не слабости.</p><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Презентация + чек-лист компетенций → <a href="#f-phases-12-capstone-03-presentation-and-defense-outputs-presentation-and-competencies-md"><code>outputs/presentation-and-competencies.md</code></a></p><p>Структура защиты (проблема → решение → демо → метрики до/после → ROI → риски → что дальше) плюс чек-лист освоенных компетенций всех 12 фаз. Это финал курса: реальный процесс с <strong>доказанным числами</strong> эффектом. Поздравляю — ты прошёл путь от токенов до собственной агентной системы.</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Защищаться словами, а не числами.</strong> «Кажется, лучше» — не аргумент. Нужны время/стоимость/качество «до/после» и ROI, иначе эффект не доказан.</li><li><strong>Спутать направление метрики.</strong> Для качества <code>lower_is_better=False</code>; забудешь — и рост +25.7% превратится в мнимое падение. Знак зависит от метрики.</li><li><strong>Считать ROI только от экономии.</strong> Окупаемость меряется от полных затрат на решение (<code>after_cost</code>), а не от одной экономии — иначе цифра завышена.</li><li><strong>Брать числа «на глаз».</strong> improvement верно посчитает мусор как мусор. Метрики должны приходить из eval/телеметрии, а не из оптимизма.</li><li><strong>Умолчать про governance status.</strong> Перечень «приватность, галлюцинации,</li></ul><p>  предвзятость» без record IDs, статуса policy, проверенных controls и открытых gaps не   показывает, что реально разрешено. На защите честность важнее глянца.</p><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="12.3"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://www.finops.org/wg/finops-for-ai-overview/" target="_blank" rel="noopener">FinOps Foundation — FinOps for AI</a> — стоимость AI, unit-экономика, cost per inference/outcome.</li><li><a href="https://platform.claude.com/docs/en/docs/build-with-claude/define-success" target="_blank" rel="noopener">Anthropic — Define success criteria &amp; build evaluations</a> — измерение качества: методы грейдинга.</li><li><a href="https://www.cloudzero.com/blog/finops-for-ai/" target="_blank" rel="noopener">CloudZero — FinOps for AI</a> — ROI и привязка AI-расходов к бизнес-результату.</li><li><a href="https://www.mckinsey.com/capabilities/quantumblack/our-insights/the-state-of-ai" target="_blank" rel="noopener">McKinsey — The State of AI</a> — почему ценность приходит только при строгом замере исходов: high performers ставят измеримые бизнес-цели и меряют эффект (аргумент за защиту числами).</li><li><a href="https://agility-at-scale.com/implementing/roi-of-enterprise-ai/" target="_blank" rel="noopener">Agility at Scale — Proving ROI: Measuring the Business Value of Enterprise AI</a> — практика: baseline «до», отделение эффекта AI от внешних факторов, Realized/Trending/Capability ROI, payback-период.</li><li><a href="https://www.storytellingwithdata.com/books" target="_blank" rel="noopener">Cole Nussbaumer Knaflic — Storytelling with Data</a> — как показать результат, а не вывалить числа: контекст, убрать шум, направить внимание, before/after-makeover'ы (навык демо и защиты).</li><li><a href="https://altersquare.medium.com/why-ai-projects-stall-after-the-first-demo-3aa0b639e684" target="_blank" rel="noopener">AlterSquare — Why AI Projects Stall After the First Demo</a> — «science-experiment trap», показывай реальный рабочий процесс, а не вау-демо; про переход демо → прод.</li><li><a href="https://www.aigl.blog/state-of-ai-in-business-2025/" target="_blank" rel="noopener">MIT NANDA — The GenAI Divide: State of AI in Business 2025</a> — громкое исследование: 95% корпоративных GenAI-пилотов не показывают измеримого ROI — сильнейший аргумент, почему защита строится на числах «до/после».</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-12-capstone-03-presentation-and-defense-code-test-metrics-py" open data-test="1"><summary><span class="fname">code/test_metrics.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from metrics import improvement, roi, before_after, competency_report
+gross financial benefit = 1300
+net benefit = 1100
+ROI = 1100 / 200 × 100 = 550%</code></pre><p><code>550%</code> здесь означает net return <code>5,5</code> на единицу TCO. Gross benefit-to-cost ratio равен <code>1300 / 200 = 6,5</code>. В примере прежний процесс полностью заменён, а вся оставшаяся ручная работа уже включена в TCO. При частичной автоматизации так бывает не всегда. Не называй одну величину другой.</p><p>Если <code>200</code> содержит только API usage, результат является частичной unit economics, а не полным ROI. Если выгоду нельзя честно монетизировать, не назначай ей удобную сумму: покажи финансовый ROI по подтверждённой части, а качество, риск или время — отдельными метриками.</p><p>Для существенных assumptions добавь хотя бы два сценария:</p><ul><li><strong>conservative:</strong> меньший объём, меньшая выгода, больший TCO;</li><li><strong>base:</strong> наиболее обоснованные значения.</li></ul><p>Если знак рекомендации меняется от небольшого изменения assumption, вывод должен говорить о чувствительности, а не о «доказанной окупаемости».</p><h2>Шаг 4. Собери claim–evidence matrix</h2><p>Матрица является сердцем защиты. Она не даёт потерять источник между расчётом и слайдом.</p><table><thead><tr><th>Claim ID</th><th>Точный claim</th><th>Metric / evidence IDs</th><th>Baseline → after</th><th>Сопоставимость</th><th>Status</th><th>Граница вывода</th></tr></thead><tbody><tr><td><code>&lt;CL-1&gt;</code></td><td><code>&lt;что наблюдалось, для кого и где&gt;</code></td><td><code>&lt;M-OUT-1, EV-...&gt;</code></td><td><code>&lt;...&gt;</code></td><td><code>&lt;pass / gap&gt;</code></td><td><code>&lt;supported_in_scope / ...&gt;</code></td><td><code>&lt;что не доказано&gt;</code></td></tr></tbody></table><p>Для каждого числа на основном слайде должен существовать путь:</p><pre><code>число на слайде → claim ID → metric ID → source/evidence ID → формула</code></pre><p>Если путь обрывается, число убирают или помечают как assumption. Нельзя подменять evidence ссылкой на собственную формулировку в презентации.</p><h2>Шаг 5. Подготовь безопасное демо</h2><p>Демо подтверждает исполнимость и делает изменение процесса наблюдаемым. Оно не заменяет measurement sample.</p><p>Хорошее демо за несколько минут показывает:</p><ol><li>разрешённую fixture и точную input boundary;</li><li>только обязательные stages и component decisions 12.2;</li><li>accepted output или разрешённый effect;</li><li>один существенный failure path, fallback либо controlled stop;</li><li>safe event или trace, связывающий запуск с evidence.</li></ol><p>Не используй реальные чувствительные данные ради убедительности. Не показывай секреты, raw prompts, private chain-of-thought или запрещённые identifiers. Если внешний provider может быть недоступен, сохрани воспроизводимый local path и проверенный trace. Защита надёжнее, когда её смысл не зависит от идеального Wi-Fi.</p><p>В <strong>demo runbook</strong>, то есть воспроизводимом сценарии показа, запиши точные команды, fixture ID, ожидаемые checkpoints, stop condition и запасной путь. Случайный успешный запуск без сценария трудно повторить и невозможно аудировать.</p><h2>Шаг 6. Построй рассказ вокруг решения, а не вокруг технологий</h2><p>Точное число слайдов не является критерием качества. Обычно достаточно 6–9 смысловых экранов:</p><ol><li><strong>Decision question и scope</strong> — кто принимает какое решение и для какого rollout ID.</li><li><strong>Процесс до изменения</strong> — единица работы, пользователь, боль и измеренный baseline.</li><li><strong>Что изменилось</strong> — workflow после и только необходимые components.</li><li><strong>Демо</strong> — happy path и существенная безопасная реакция на failure.</li><li><strong>Evidence</strong> — outcome, guardrails, operational metrics, N и claim statuses.</li><li><strong>Экономика</strong> — горизонт, avoided cost, TCO, assumptions, ROI или честная граница расчёта.</li><li><strong>Governance и ограничения</strong> — разрешённый scope, verified controls, residual risks, gaps.</li><li><strong>Рекомендация</strong> — продолжить pilot, исправить и перемерить, остановить или запросить отдельный production review.</li></ol><p>Не перечисляй agent, MCP, RAG, memory или multi-agent ради демонстрации курса. Покажи component decisions <code>required / not_needed / deferred</code> из 12.2. Простое решение с сильным evidence лучше сложной витрины технологий.</p><h2>Шаг 7. Отрепетируй adversarial review</h2><p>Защита — сценарная практика. Попроси reviewer искать не красоту, а разрыв claim и evidence. Минимальный набор возражений:</p><ul><li>Почему baseline и after сопоставимы?</li><li>Что изменилось кроме AI-системы?</li><li>Что происходит на сложном или critical slice?</li><li>Outcome улучшился, но не ухудшился ли guardrail?</li><li>Где учтены human review, ошибки, внедрение и поддержка?</li><li>Как обоснован <code>incremental_benefit</code>?</li><li>Что произойдёт при недоступности provider или неизвестном effect state?</li><li>Какие данные разрешены в demo и evidence?</li><li>Что измерение не доказывает?</li><li>Почему рекомендация не равна production approval?</li></ul><p>Отвечай коротким контрактом:</p><pre><code>Ответ → evidence ID → граница вывода → следующий шаг при gap</code></pre><p>«Не знаю по текущему evidence» — допустимый ответ, если за ним следуют status <code>inconclusive</code>, owner и способ проверки. Выдуманная уверенность — провал защиты.</p><p>После review исправь не только слайды, но и источник: claim matrix, расчёт, ссылку, ограничение или итоговую рекомендацию. Сохрани замечание и повторную попытку.</p><h2>Практика: собери и защити личный evidence pack</h2><p>Курс клонировать не нужно. Продолжай работу в личном репозитории:</p><pre><code>ai-native-work/course-work/phase-12/12.3-defense/
+├── defense-pack.md
+├── deck.md
+├── demo-runbook.md
+└── rehearsal-notes.md</code></pre><p>Не копируй evidence 12.1 и 12.2 в новые независимо редактируемые таблицы. Ссылайся на версии <code>capstone-spec.md</code>, <code>build-record.md</code>, traces, eval/cost reports и governance records.</p><ol><li><strong>Зафиксируй аудиторию и decision ask.</strong> Кто принимает решение и какое именно.</li><li><strong>Пройди gate.</strong> Запиши versions/status 12.1 и 12.2, sample status и governance boundary.</li><li><strong>Собери evidence inventory.</strong> Для каждого источника укажи ID, версию, owner и назначение.</li><li><strong>Проверь сопоставимость.</strong> Сверь unit, formula, cases, N/window, aggregation и grader.</li><li><strong>Посчитай outcome, guardrails и operational metrics.</strong> Покажи исходные значения, абсолютную дельту и только применимый относительный показатель.</li><li><strong>Примени success rule 12.1.</strong> Не переопределяй правило после просмотра after.</li><li><strong>Заполни claim–evidence matrix.</strong> Поставь каждому claim status и boundary.</li><li><strong>Посчитай экономику.</strong> Назови горизонт, полный или частичный cost boundary, assumptions и минимум conservative/base scenario. Не заявляй ROI при неполном TCO.</li><li><strong>Подготовь demo runbook.</strong> Используй безопасную fixture, happy/failure checkpoints, stop condition и запасной local path.</li><li><strong>Собери deck.</strong> Каждое существенное число должно вести к claim и evidence ID.</li><li><strong>Проведи adversarial review.</strong> Сохрани вопросы, ответы, найденные gaps и исправления.</li><li><strong>Выпусти рекомендацию.</strong> Укажи claim statuses, решение, owner, следующий evidence и review date.</li></ol><p>Используй <a href="#f-phases-12-capstone-03-presentation-and-defense-outputs-defense-pack-md"><code>outputs/defense-pack.md</code></a> как структуру, а не как готовый ответ. Замени placeholders своими источниками и удали неприменимые строки с обоснованием.</p><h3>Как проверить результат</h3><p>Другой reviewer без истории чата должен суметь:</p><ul><li>понять точный scope, decision question и заявленные claims;</li><li>пройти от каждого числа к metric/source/evidence ID;</li><li>повторить расчёт по названной формуле и горизонту;</li><li>подтвердить сопоставимость либо увидеть честный <code>inconclusive</code>;</li><li>увидеть outcome вместе с guardrails и operational costs;</li><li>отличить unit economics от полного ROI;</li><li>провести demo по runbook без secrets и запрещённых данных;</li><li>найти ограничения, residual risks и открытые gaps;</li><li>получить ту же рекомендацию по заранее заданному success rule.</li></ul><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> поручай ИИ проверять арифметику, искать расхождения между claim matrix и источниками, предлагать структуру рассказа и играть роль критичного reviewer. Не делегируй ему подтверждение baseline, назначение денежной выгоды, снятие blocker или production authority.</li><li><strong>Description:</strong> передай безопасные summaries, metric contracts, success rule, cost boundary, claim IDs и точные вопросы аудитории. Укажи, какие данные нельзя раскрывать и какие утверждения запрещено расширять за pilot-scope.</li><li><strong>Discernment:</strong> проверяй, не сменил ли ИИ знаменатель, aggregation или период, не перепутал ли проценты с процентными пунктами, не исключил ли failures из стоимости, не превратил ли корреляцию в причинность и не назвал ли частичный API spend полным TCO.</li><li><strong>Diligence:</strong> самостоятельно открой evidence IDs, повтори ключевые расчёты, прогони demo runbook, сверь governance status с owner и сохрани замечания rehearsal вместе с исправлениями и новой версией pack.</li></ul><p>Пример запроса для adversarial review:</p><pre><code>Проверь приложенный defense pack как критичный reviewer.
+Для каждого claim найди точный metric ID, evidence ID, unit, formula, N/window и boundary.
+Отдельно проверь outcome guardrails, cost horizon, состав TCO и смысл ROI.
+Не предлагай новых чисел и не считай отсутствие evidence нулём.
+Верни таблицу: claim → supported / inconclusive / not_supported / blocked → причина.
+Затем задай мне пять вопросов, способных изменить итоговую рекомендацию.
+Не называй pilot evidence production approval.</code></pre><h2>Правдоподобные ошибки</h2><ul><li><strong>Начать со слайдов при <code>revise / blocked</code>.</strong> Оформление не закрывает отсутствующий baseline, небезопасный build или запрет authority.</li><li><strong>Выдать demo за эффект.</strong> Один прогон доказывает исполнимость сценария, но не устойчивое улучшение процесса.</li><li><strong>Сравнить разные workload.</strong> Более лёгкий after-набор создаёт ложное улучшение без изменения решения.</li><li><strong>Смешать проценты и процентные пункты.</strong> <code>70% → 88%</code> — это <code>+18 п.п.</code>, а не только безымянные <code>+25,7%</code>.</li><li><strong>Вернуть <code>0%</code> при нулевом baseline.</strong> Относительная дельта не определена; покажи абсолютное изменение.</li><li><strong>Поменять mean на median после замера.</strong> Aggregation является частью контракта, а не настройкой дизайна слайда.</li><li><strong>Спрятать guardrail за outcome.</strong> Ускорение при росте critical errors не проходит заранее заданный success rule.</li><li><strong>Назвать API spend полным ROI.</strong> Без внедрения, human review, monitoring и support это частичная unit economics.</li><li><strong>Монетизировать желание.</strong> <code>value_gained</code> без метода, owner и evidence раздувает ROI.</li><li><strong>Показать все технологии курса.</strong> Необязательный MCP или agent увеличивает failure surface и не усиливает claim.</li><li><strong>Отметить компетенции галочками.</strong> Компетенция подтверждается artifact/trace/eval ID, а не самооценкой <code>True</code>.</li><li><strong>Расширить pilot claim до production.</strong> Защита может рекомендовать formal review, но не подменяет authority и rollout controls.</li><li><strong>Скрыть неопределённость.</strong> <code>Inconclusive</code> с планом проверки полезнее ложной уверенности.</li></ul><h2>Проверка понимания</h2><p>Сценарии проверяют readiness gate, сопоставимость, проценты и процентные пункты, ROI, guardrails, claim boundaries и evidence компетенций. Сначала сформулируй правило своими словами, затем выбирай ответ.</p><div class="quiz-section" data-lesson="12.3"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны и не входят в DoD урока. Читать весь список не нужно: выбери одну ветку под свой пробел — замеры и границы, экономика, подача результата или критический взгляд на AI-проекты.</p><h3>Замеры и границы вывода</h3><ul><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" target="_blank" rel="noopener">Anthropic — Define success criteria and build evaluations</a> — открой разделы <strong>Define your success criteria</strong> и <strong>Eval design principles</strong>: они показывают, как сделать критерии конкретными и измеримыми, приблизить eval к реальному task distribution и не забыть edge cases.</li><li><a href="https://airc.nist.gov/airmf-resources/airmf/5-sec-core/" target="_blank" rel="noopener">NIST AI RMF Core — Measure</a> — читай функцию <strong>Measure</strong>: сравнение с benchmarks, фиксация неопределённости, независимый review и формальная отчётность помогают проверить guardrails и не расширять claim за границу evidence.</li></ul><h3>Экономика решения</h3><ul><li><a href="https://www.finops.org/framework/capabilities/unit-economics/" target="_blank" rel="noopener">FinOps Foundation — Unit Economics</a> — разделы <strong>Definition</strong>, <strong>Maturity Assessment</strong> и <strong>Measures of Success &amp; KPIs</strong> различают resource- и business-unit metrics, показывают переход к fully loaded costs и дают формулу ROI для AI initiatives.</li><li><a href="https://www.finops.org/wg/finops-for-ai-overview/" target="_blank" rel="noopener">FinOps Foundation — FinOps for AI Overview</a> — открой <strong>Measuring AI’s Business Impact</strong> и пункты <strong>Baseline Costs / Baseline AI functionality</strong>: здесь AI-специфичные cost drivers связываются с качеством, workload и бизнес-результатом.</li><li><a href="https://www.pmi.org/learning/library/measuring-project-management-roi-3562" target="_blank" rel="noopener">PMI — Measuring Project Management ROI</a> — в <strong>ROI Worked Example</strong> и <strong>ROI Calculations</strong> на одном наборе чисел разведены benefit-cost ratio и ROI, а также перечислены затраты, которые легко забыть. Пример не про AI, зато полезен для проверки финансовой логики защиты.</li></ul><h3>Подача результата</h3><ul><li><a href="https://www.storytellingwithdata.com/blog/what-your-audience-really-wants" target="_blank" rel="noopener">Storytelling with Data — What your audience really wants</a> — практический before/after-разбор: как убрать визуальный шум, сформулировать takeaway и по-разному готовить живую презентацию и самостоятельный readout.</li></ul><h3>Критический контекст</h3><ul><li><a href="https://www.rand.org/pubs/research_reports/RRA2680-1.html" target="_blank" rel="noopener">RAND — The Root Causes of Failure for Artificial Intelligence Projects</a> — начни с <strong>Summary / Takeaways</strong>, затем прочитай <strong>Optimizing for the Wrong Business Problem</strong> и <strong>Bottom-Up–Driven Failures</strong>: это независимая проверка соблазна оптимизировать не ту метрику или показывать технологию вместо решённой проблемы.</li><li><a href="https://www.mckinsey.com/capabilities/quantumblack/our-insights/the-state-of-ai" target="_blank" rel="noopener">McKinsey — The State of AI: Global Survey 2025</a> — разделы <strong>AI use continues to broaden but remains primarily in pilot phases</strong>, <strong>AI as a catalyst for innovation</strong> и блок о рисках дают широкий контекст перехода от pilot к масштабу. Используй survey как фон и источник вопросов, а не как evidence успеха собственного Capstone.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Артефакт встроен прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-03-presentation-and-defense-outputs-defense-pack-md" open><summary><span class="fname">outputs/defense-pack.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Defense pack 12.3: claims, evidence и решение
 
+Этот шаблон превращает спецификацию 12.1 и build record 12.2 в проверяемую защиту.
+Заполняй его ссылками на фактические records, а не копиями независимо редактируемых
+таблиц. Удали примеры и placeholders; неприменимое поле пометь `not_applicable` с причиной.
 
-def test_improvement_lower_is_better():
-    assert improvement(10, 3, lower_is_better=True) == 70.0      # время −70%
-    assert improvement(0.50, 0.10, lower_is_better=True) == 80.0  # стоимость −80%
+## 0. Паспорт защиты
 
+| Поле | Значение |
+|---|---|
+| Capstone / rollout ID | `&lt;...&gt;` |
+| Версия и ссылка на спецификацию 12.1 | `&lt;...&gt;` |
+| Версия и ссылка на build record 12.2 | `&lt;...&gt;` |
+| Environment защиты | `&lt;local fixture / sandbox / approved internal pilot&gt;` |
+| Аудитория | `&lt;роли, принимающие решение&gt;` |
+| Decision owner | `&lt;роль / имя&gt;` |
+| Decision ask | `&lt;continue pilot / revise and remeasure / stop / request production review&gt;` |
+| Дата защиты | `&lt;YYYY-MM-DD&gt;` |
+| Версия defense pack | `&lt;...&gt;` |
 
-def test_improvement_higher_is_better():
-    assert improvement(70, 88, lower_is_better=False) == 25.7     # качество +25.7%
+## 1. Входной gate
 
-
-def test_roi():
-    # экономия 800 + выгода 300 = 1100; / 200 = 5.5
-    assert roi(before_cost=1000, after_cost=200, value_gained=300) == 5.5
-
-
-def test_before_after_structure():
-    ba = before_after({"t": 10}, {"t": 5}, {"t": True})
-    assert ba["t"]["improvement_pct"] == 50.0
-    assert ba["t"]["before"] == 10 and ba["t"]["after"] == 5
-
-
-def test_competency_report():
-    rep = competency_report({"промпты": True, "агенты": True, "MCP": False})
-    assert rep["done"] == 2 and rep["total"] == 3
-    assert "MCP" in rep["missing"]
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-12-capstone-03-presentation-and-defense-code-metrics-py"><summary><span class="fname">code/metrics.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Презентация и защита: метрики «до/после» + ROI — Build It для урока 12.3.
-
-Без зависимостей. Защита Capstone строится на цифрах: насколько упало время и
-стоимость, насколько выросло качество, какой ROI. Здесь считаем улучшения,
-окупаемость и собираем сводку для презентации.
-"""
-
-
-def improvement(before, after, lower_is_better=True):
-    """% улучшения. lower_is_better=True для времени/стоимости (меньше = лучше)."""
-    if before == 0:
-        return 0.0
-    delta = (before - after) / before if lower_is_better else (after - before) / before
-    return round(delta * 100, 1)
-
-
-def roi(before_cost, after_cost, value_gained=0.0):
-    """ROI автоматизации: (экономия + выгода) / затраты."""
-    saved = before_cost - after_cost
-    return round((saved + value_gained) / after_cost, 2) if after_cost else float("inf")
-
-
-def before_after(before, after, lower_is_better):
-    """before/after: dict метрика→значение. lower_is_better: dict метрика→bool."""
-    return {
-        k: {"before": before[k], "after": after[k],
-            "improvement_pct": improvement(before[k], after[k], lower_is_better.get(k, True))}
-        for k in before
-    }
-
-
-def competency_report(checked):
-    """checked: dict компетенция→bool. Возвращает сводку готовности."""
-    done = sum(1 for v in checked.values() if v)
-    return {"done": done, "total": len(checked),
-            "missing": [k for k, v in checked.items() if not v]}
-
-
-if __name__ == "__main__":
-    before = {"время_мин": 10.0, "стоимость_$": 0.50, "качество_%": 70.0}
-    after = {"время_мин": 3.0, "стоимость_$": 0.10, "качество_%": 88.0}
-    lower = {"время_мин": True, "стоимость_$": True, "качество_%": False}
-    for k, v in before_after(before, after, lower).items():
-        print(f"{k}: {v['before']} → {v['after']} ({v['improvement_pct']:+.1f}%)")
-    print("ROI:", roi(before_cost=1000, after_cost=200, value_gained=300))
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-03-presentation-and-defense-outputs-presentation-and-competencies-md" open><summary><span class="fname">outputs/presentation-and-competencies.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: презентация защиты + чек-лист компетенций
-
-Структура защиты Capstone и самопроверка освоенного. Метрики — [`code/metrics.py`](../code/metrics.py).
-
-## Структура презентации (7 слайдов)
-
-1. **Проблема** — процесс, его боль, baseline (сколько стоит/занимает сейчас).
-2. **Решение** — архитектура из кирпичей курса (агент + MCP + cost-aware + память + мониторинг).
-3. **Демо** — живой прогон end-to-end на реальном кейсе.
-4. **Метрики «до/после»** — время ↓, стоимость ↓, качество ↑ (с %).
-5. **ROI** — (экономия + выгода) / затраты на решение.
-6. **Governance и ограничения** — record IDs 11.1–11.5, status policy
-   `draft v1.0 / approved v1.0 / revise`, применимые решения, verified controls,
-   residual risks и открытые gaps.
-7. **Что дальше** — масштабирование, что доработать.
-
-## Таблица эффекта (пример)
-
-| Метрика | До | После | Δ |
+| Проверка | Evidence | Status | Если не пройдена |
 |---|---|---|---|
-| Время/единица | 10 мин | 3 мин | −70% |
-| Стоимость/единица | $0.50 | $0.10 | −80% |
-| Качество | 70% | 88% | +25.7% |
-| **ROI** | | | **5.5** |
+| Decision 12.1 = `ready` | `&lt;spec section / ID&gt;` | `&lt;pass / fail&gt;` | `&lt;вернуться в 12.1&gt;` |
+| Decision 12.2 = `ready_for_measurement` | `&lt;build record / ID&gt;` | `&lt;pass / fail&gt;` | `&lt;revise / blocked&gt;` |
+| After-source связан с metric IDs | `&lt;measurement handoff&gt;` | `&lt;complete / collecting / missing&gt;` | `&lt;inconclusive + owner/action&gt;` |
+| Baseline и after сопоставимы | `&lt;comparison record&gt;` | `&lt;pass / gap&gt;` | `&lt;remeasure / limit claim&gt;` |
+| Demo и measurement разрешены | `&lt;governance IDs / authority&gt;` | `&lt;pass / blocked&gt;` | `&lt;ограничить или остановить&gt;` |
+| Evidence безопасен для передачи | `&lt;marker test / review / scanner&gt;` | `&lt;pass / fail&gt;` | `&lt;очистить и повторить&gt;` |
 
-```python
-from metrics import before_after, roi
-before_after({"время": 10}, {"время": 3}, {"время": True})   # → −70%
-roi(before_cost=1000, after_cost=200, value_gained=300)       # → 5.5
+**Gate decision:** `&lt;proceed / rehearse_only / revise / blocked&gt;`.
+
+**Основание:** `&lt;evidence IDs&gt;`.
+
+При `rehearse_only` можно готовить структуру защиты, но claims об эффекте остаются
+`inconclusive` до завершения сопоставимого after-sample.
+
+## 2. Decision question и граница
+
+- **Какое решение требуется:** `&lt;один конкретный вопрос&gt;`.
+- **Кто принимает решение:** `&lt;authority / owner&gt;`.
+- **Пользователь и единица работы:** `&lt;...&gt;`.
+- **Точный pilot-scope:** `&lt;...&gt;`.
+- **Out of scope:** `&lt;...&gt;`.
+- **Что защита может доказать:** `&lt;...&gt;`.
+- **Что она не доказывает:** `&lt;production safety / universal effect / causal effect outside scope / другое&gt;`.
+
+## 3. Evidence inventory
+
+| Evidence ID | Source / version | Owner | Что подтверждает | Safe to share | Ограничение |
+|---|---|---|---|---|---|
+| `&lt;EV-SPEC-1&gt;` | `&lt;capstone-spec.md@...&gt;` | `&lt;...&gt;` | `&lt;scope, metric contract, success rule&gt;` | `&lt;yes / restricted&gt;` | `&lt;...&gt;` |
+| `&lt;EV-BUILD-1&gt;` | `&lt;build-record.md@...&gt;` | `&lt;...&gt;` | `&lt;vertical slice, decisions, tests&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EV-TRACE-HAPPY&gt;` | `&lt;trace path / ID&gt;` | `&lt;...&gt;` | `&lt;accepted outcome&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EV-TRACE-FAIL&gt;` | `&lt;trace path / ID&gt;` | `&lt;...&gt;` | `&lt;fallback / controlled stop&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EV-MEASURE-...&gt;` | `&lt;eval / telemetry / timing report&gt;` | `&lt;...&gt;` | `&lt;metric IDs&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EV-COST-...&gt;` | `&lt;FinOps / TCO record&gt;` | `&lt;...&gt;` | `&lt;cost boundary&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;EV-GOV-...&gt;` | `&lt;records 11.1–11.5&gt;` | `&lt;...&gt;` | `&lt;allowed scope / controls / gaps&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Не включай raw sensitive data, secrets, private chain-of-thought и запрещённые identifiers.
+
+## 4. Что изменилось в процессе
+
+### До
+
+```text
+&lt;input → stages → output/effect → measurement&gt;
 ```
 
-## Чек-лист компетенций курса
+### В Capstone-scope
 
-- [ ] LLM изнутри: токены, контекст, сэмплинг, галлюцинации (Ф1)
-- [ ] Воспроизводимые промпты + eval-harness (Ф2)
-- [ ] Резюмирование/редактура и RAG над корпусом (Ф3)
-- [ ] Скиллы, память, проекты, контекст-инжиниринг (Ф4)
-- [ ] Данные: NL→SQL, BI-агент, валидация/аномалии (Ф5)
-- [ ] Tool use и свой MCP-сервер с доступом (Ф6)
-- [ ] Агент: цикл, память, guardrails, отладка поломок (Ф7)
-- [ ] Мульти-агентная оркестрация и передача контекста (Ф8)
-- [ ] FinOps: роутинг, каскад, кэш/batch, ROI (Ф9)
-- [ ] Production: интеграция, мониторинг, телеметрия (Ф10)
-- [ ] Этика: приватность, фактчекинг, риски, политика (Ф11)
-- [ ] Capstone: спека → сборка → защита с метриками (Ф12)
-
-```python
-from metrics import competency_report
-competency_report({"промпты": True, "агенты": True, "MCP": True})  # → готовность
+```text
+&lt;input → validation/policy → required stages → human/quality/budget gates
+ → output/effect → safe measurement event
+ ↘ fallback / controlled stop&gt;
 ```
 
-## Правила честной защиты
+### Component decisions
 
-- **Реальные замеры**, не «кажется лучше» (eval 2.5, валидация 5.5, телеметрия 10.3).
-- **Учти стоимость решения** в ROI, а не только экономию.
-- **Покажи governance status и ограничения** (Фаза 11): не только категории риска,
-  но и status policy, verified controls, record IDs и открытые gaps.
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+| Component | `required / not_needed / deferred` | Какое свойство обеспечивает | Evidence / причина |
+|---|---|---|---|
+| Deterministic code | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Model call | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| RAG | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Tool/API/MCP | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| State/memory | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Agent loop | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Router/cascade | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Multi-agent | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Отсутствие компонента не является дефицитом, если спецификация не требует его свойства.
+
+## 5. Проверка сопоставимости
+
+| Поле | Baseline | After | Match / gap | Evidence / действие |
+|---|---|---|---|---|
+| Единица наблюдения | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Formula и filters | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Workload / eval set ID | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Task mix / slices | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| N и период | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Aggregation | `&lt;mean / median / p95 / rate&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Grader / rubric / timer | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Configuration fingerprint | `&lt;not_applicable / ...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+**Comparison decision:** `&lt;comparable / comparable_with_limits / not_comparable&gt;`.
+
+**Какие claims ограничивает gap:** `&lt;claim IDs&gt;`.
+
+## 6. Результаты по metric contracts
+
+Покажи исходные значения до производных процентов. Для долей различай процентные пункты
+и относительное изменение. При baseline `0` относительную дельту пометь `undefined`.
+
+| Metric ID / role | Unit / aggregation | Baseline (N/window) | After (N/window) | Absolute change | Relative change / pp | Target/limit | Result | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| `&lt;M-OUT-1 / outcome&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;... / undefined&gt;` | `&lt;...&gt;` | `&lt;pass / fail / inconclusive&gt;` | `&lt;...&gt;` |
+| `&lt;M-GR-1 / guardrail&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;M-OPS-1 / operational&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+### Success rule из 12.1
+
+```text
+&lt;вставь ссылку и точную версию правила, не переписывая его после результата&gt;
+```
+
+**Rule result:** `&lt;pass / fail / inconclusive / blocked&gt;`.
+
+**Почему:** `&lt;metric + blocker evidence IDs&gt;`.
+
+## 7. Claim–evidence matrix
+
+| Claim ID | Точный claim | Metric / evidence IDs | Сопоставимость | Status | Граница вывода | Что нужно при gap |
+|---|---|---|---|---|---|---|
+| `&lt;CL-1&gt;` | `&lt;наблюдение + scope + unit&gt;` | `&lt;...&gt;` | `&lt;pass / gap&gt;` | `&lt;supported_in_scope / inconclusive / not_supported / blocked&gt;` | `&lt;...&gt;` | `&lt;owner/action/evidence&gt;` |
+| `&lt;CL-2&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Каждое существенное число в deck должно вести к claim ID, а из него — к source/evidence ID.
+
+## 8. Экономика и ROI
+
+### Граница
+
+| Поле | Значение | Evidence / assumption |
+|---|---|---|
+| Горизонт | `&lt;pilot month / quarter / другое&gt;` | `&lt;...&gt;` |
+| Валюта и дата rates | `&lt;...&gt;` | `&lt;...&gt;` |
+| Сопоставимый workload | `&lt;volume / accepted outcomes&gt;` | `&lt;...&gt;` |
+| Baseline process cost | `&lt;...&gt;` | `&lt;counterfactual source&gt;` |
+| Residual legacy / manual cost | `&lt;0 / ...&gt;` | `&lt;в TCO или вычтен из avoided cost&gt;` |
+| Avoided process cost | `&lt;...&gt;` | `&lt;что действительно перестаём нести&gt;` |
+| Incremental monetized benefit | `&lt;0 / ...&gt;` | `&lt;method + owner + evidence&gt;` |
+| Implementation / setup | `&lt;...&gt;` | `&lt;...&gt;` |
+| Model/API/compute/storage | `&lt;...&gt;` | `&lt;...&gt;` |
+| Human review / error handling | `&lt;...&gt;` | `&lt;...&gt;` |
+| Monitoring / support / maintenance | `&lt;...&gt;` | `&lt;...&gt;` |
+| Excluded cost | `&lt;...&gt;` | `&lt;почему и как ограничивает claim&gt;` |
+
+```text
+gross_financial_benefit = avoided_process_cost + incremental_benefit
+solution_TCO = сумма всех включённых cost categories
+net_benefit = gross_financial_benefit − solution_TCO
+ROI% = net_benefit / solution_TCO × 100
+```
+
+Если TCO неполон, назови расчёт `partial unit economics`, а ROI status — `inconclusive`.
+Не переноси весь baseline в avoided cost автоматически: остаточные legacy- и ручные
+затраты должны учитываться ровно один раз, а не исчезать из обеих сторон расчёта.
+
+### Sensitivity
+
+| Scenario | Workload / benefit assumption | TCO assumption | Net benefit | ROI | Меняет рекомендацию? |
+|---|---|---|---|---|---|
+| Conservative | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;yes / no&gt;` |
+| Base | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+**Economics claim status:** `&lt;supported_in_scope / inconclusive / not_supported&gt;`.
+
+## 9. Demo runbook
+
+- **Цель demo:** `&lt;что оно делает наблюдаемым&gt;`.
+- **Разрешённая fixture ID:** `&lt;...&gt;`.
+- **Environment:** `&lt;...&gt;`.
+- **Setup command:** `&lt;...&gt;`.
+- **Happy-path command:** `&lt;...&gt;`.
+- **Ожидаемые checkpoints:** `&lt;...&gt;`.
+- **Accepted output/effect evidence:** `&lt;...&gt;`.
+- **Failure scenario и команда:** `&lt;...&gt;`.
+- **Ожидаемый fallback / controlled stop:** `&lt;...&gt;`.
+- **Safe event / trace:** `&lt;...&gt;`.
+- **Stop condition:** `&lt;...&gt;`.
+- **Запасной local path / сохранённый trace:** `&lt;...&gt;`.
+- **Что нельзя показывать:** `&lt;raw data / secret / field names&gt;`.
+
+Демо подтверждает исполнимость сценария, но не заменяет after-sample.
+
+## 10. Структура deck
+
+| Экран | Decision value | Claims / evidence | Что не утверждаем |
+|---|---|---|---|
+| 1. Decision question и scope | `&lt;...&gt;` | `&lt;rollout/spec IDs&gt;` | `&lt;...&gt;` |
+| 2. Baseline и проблема | `&lt;...&gt;` | `&lt;metric/source IDs&gt;` | `&lt;...&gt;` |
+| 3. Изменение workflow | `&lt;...&gt;` | `&lt;build/component IDs&gt;` | `&lt;...&gt;` |
+| 4. Demo | `&lt;...&gt;` | `&lt;trace IDs&gt;` | `&lt;эффект по одному прогону&gt;` |
+| 5. Outcome + guardrails | `&lt;...&gt;` | `&lt;claim IDs&gt;` | `&lt;...&gt;` |
+| 6. Economics | `&lt;...&gt;` | `&lt;cost/ROI IDs&gt;` | `&lt;...&gt;` |
+| 7. Governance и gaps | `&lt;...&gt;` | `&lt;record IDs&gt;` | `&lt;production approval&gt;` |
+| 8. Recommendation | `&lt;...&gt;` | `&lt;success rule + statuses&gt;` | `&lt;...&gt;` |
+
+Измени количество экранов под аудиторию; не добавляй раздел ради симметрии.
+
+## 11. Governance, риски и ограничения
+
+- **Применимые record IDs 11.1–11.5:** `&lt;...&gt;`.
+- **Policy status и authority:** `&lt;...&gt;`.
+- **Verified executable controls:** `&lt;...&gt;`.
+- **Residual risks:** `&lt;...&gt;`.
+- **Open / reopened gaps:** `&lt;...&gt;`.
+- **Scope changes после review:** `&lt;none / ...&gt;`.
+- **Какие claims ограничены governance status:** `&lt;...&gt;`.
+- **Production review всё ещё требуется для:** `&lt;...&gt;`.
+
+## 12. Карта компетенций с evidence
+
+Capstone не обязан содержать все технологии курса. Подтверди способность ссылкой на
+релевантный artifact, trace, eval или решение; `not_needed` в архитектуре 12.2 не значит,
+что компетенция не освоена.
+
+| Результат курса / фаза | Evidence ID / ссылка | Что именно демонстрирует | Gap / next practice |
+|---|---|---|---|
+| LLM: токены, контекст, inference, доверие | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Воспроизводимые prompts и eval | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Текст / документы / RAG | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Skills, memory, projects, context | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Data / analytics / validation | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Tool use / MCP / access control | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Agent engineering и release gate | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Multi-agent coordination | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Model economics / FinOps | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Integration / telemetry / operations | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Governance / safety / policy | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Capstone: spec → build → defense | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+Не отмечай компетенцию освоенной одной галочкой без evidence.
+
+## 13. Adversarial rehearsal
+
+| Review attempt | Вопрос / objection | Ответ и evidence ID | Найденный gap | Исправление источника | Re-review result |
+|---|---|---|---|---|---|
+| `1` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;claim / calculation / deck / runbook&gt;` | `&lt;pass / repeat&gt;` |
+
+Минимально проверь сопоставимость, critical slice, guardrails, полный cost boundary,
+обоснование выгоды, failure behavior, data boundary и предел production claims.
+
+## 14. Итоговая рекомендация
+
+- **Claim statuses:** `&lt;CL-... = supported_in_scope / inconclusive / not_supported / blocked&gt;`.
+- **Success rule result:** `&lt;pass / fail / inconclusive / blocked&gt;`.
+- **Recommendation:** `&lt;continue pilot / revise and remeasure / stop / request production review&gt;`.
+- **Почему:** `&lt;claim, metric, cost, governance evidence IDs&gt;`.
+- **Что нельзя утверждать:** `&lt;...&gt;`.
+- **Следующий evidence:** `&lt;...&gt;`.
+- **Owner:** `&lt;...&gt;`.
+- **Review date / trigger:** `&lt;...&gt;`.
+- **Кто имеет право на следующее решение:** `&lt;...&gt;`.
+
+`request production review` означает запрос отдельного процесса проверки, а не разрешение
+на rollout.
+
+## Рубрика приёмки
+
+- [ ] У защиты есть конкретные audience, decision owner и decision ask.
+- [ ] Gate использует точные statuses и versions 12.1/12.2; `revise / blocked` не скрыты.
+- [ ] Evidence inventory содержит owners, versions, назначение и safe-sharing boundary.
+- [ ] Baseline и after сопоставлены по unit, formula, workload, N/window, aggregation и grader.
+- [ ] Outcome рассмотрен вместе с guardrails и применимыми operational metrics.
+- [ ] Для долей различаются процентные пункты и относительное изменение; baseline `0` не превращён в `0%`.
+- [ ] Success rule взят из 12.1 до просмотра результата и применён без переписывания.
+- [ ] Каждый существенный claim имеет evidence IDs, status и границу вывода.
+- [ ] Горизонт, workload и все включённые/excluded cost categories названы; partial cost не выдан за полный ROI.
+- [ ] Значимая неопределённость проверена conservative/base scenario.
+- [ ] Demo использует разрешённую fixture, показывает happy и failure behavior и имеет запасной path.
+- [ ] Governance status, verified controls, residual risks и open gaps показаны точно.
+- [ ] Компетенции подтверждены artifacts/evidence, а не самооценочными галочками.
+- [ ] Adversarial rehearsal привела к проверяемым исправлениям и повторной попытке.
+- [ ] Рекомендация следует из success rule и evidence, содержит owner/next review и не является production approval.
+
+Если reviewer не может воспроизвести ключевое решение без истории чата, defense pack не
+готов к защите.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> входы 12.1/12.2 имеют допустимый статус; baseline и after связаны с metric/evidence IDs и проверены на сопоставимость; outcome рассмотрен вместе с guardrails; проценты, процентные пункты и cost boundary названы точно; ROI заявлен только при явном горизонте и TCO; demo использует безопасную fixture и воспроизводимый runbook; claim matrix прошла adversarial review; рекомендация содержит boundary, owner, следующий evidence и не выдана за production approval. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/building-the-solution/"><small>← 12.2</small>Сборка решения</a><span></span></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=15959f39e0f8"></script>
-  <script src="../../progress.js?v=15959f39e0f8"></script>
-  <script src="../../header.js?v=15959f39e0f8"></script>
-  <script src="../../app.js?v=15959f39e0f8"></script>
+  <script src="../../data.js?v=5272c103cde9"></script>
+  <script src="../../progress.js?v=5272c103cde9"></script>
+  <script src="../../header.js?v=5272c103cde9"></script>
+  <script src="../../app.js?v=5272c103cde9"></script>
 </body>
 </html>

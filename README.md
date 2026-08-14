@@ -504,7 +504,7 @@ savings только при сопоставимых outcomes; итоговое 
 |---|---|---|---|---|---|
 | 12.1 | Выбор процесса и спецификация | — | Сравнение кандидатов из артефактов курса, measurement contract и adversarial review | Decision-ready спецификация с `ready / revise / blocked` и handoff в 12.2 | `phases/12-capstone/01-process-selection-and-spec` |
 | 12.2 | Сборка решения | Walking skeleton по build contract 12.1 + acceptance/failure tests | Только необходимые adapters, gates, fallback и safe measurement events | Работающий vertical slice + build record и traces для 12.3 | `phases/12-capstone/02-building-the-solution` |
-| 12.3 | Презентация и защита | Замеры «до/после»: время, качество, стоимость | Демо и обратная связь | Презентация + чек-лист компетенций | `phases/12-capstone/03-presentation-and-defense` |
+| 12.3 | Презентация и защита | Claim–evidence review: сопоставимость baseline/after, outcome + guardrails, TCO и ROI | Безопасное демо и adversarial rehearsal по evidence IDs | Defense pack: claims, границы вывода, карта компетенций и рекомендация без подмены production approval | `phases/12-capstone/03-presentation-and-defense` |
 
 **Домашнее задание.** Защитить capstone: рабочий процесс, метрики эффекта и расчёт ROI.
 
