@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>11.2 Фактчекинг и борьба с галлюцинациями — AI Native</title>
-  <meta name="description" content="Доверяй, но заземляй: каждое фактическое утверждение должно опираться на источник.">
+  <meta name="description" content="Урок 11.2 курса AI Native: Фактчекинг и борьба с галлюцинациями. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/fact-checking-hallucinations/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="11.2 Фактчекинг и борьба с галлюцинациями — AI Native">
-  <meta property="og:description" content="Доверяй, но заземляй: каждое фактическое утверждение должно опираться на источник.">
+  <meta property="og:description" content="Урок 11.2 курса AI Native: Фактчекинг и борьба с галлюцинациями. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/fact-checking-hallucinations/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=b21e4ab80469">
+  <link rel="stylesheet" href="../../style.css?v=4f03a942b2d7">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,136 +31,726 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.2 · Фактчекинг и борьба с галлюцинациями</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Requires (только для USE IT):</strong> платный API-ключ одного из провайдеров. BUILD IT работает офлайн, без ключей и без сети.</p><p><strong>В 11.1 мы классифицировали data surfaces и зафиксировали разрешённые каналы.</strong> В этом уроке используй для фактчекинга только источники, разрешённые data-handling record, а claims и evidence сохраняй по тем же правилам минимизации, доступа и retention. Теперь — следующий governance-риск: выдуманные факты. Модель уверенно генерирует то, чего нет в источниках (урок 1.4), и в отчёте или письме клиенту это стоит дорого.</p><blockquote><strong>MOTTO.</strong> Доверяй, но заземляй: каждое фактическое утверждение должно опираться на источник.</blockquote><h2>PROBLEM</h2><p>Модель звучит одинаково уверенно, права она или галлюцинирует. Неверная цифра в отчёте, выдуманная ссылка в письме, несуществующий пункт договора — всё это выглядит правдоподобно и потому опасно (та же ловушка, что в 5.5 с данными).</p><p>«Перечитать глазами» не масштабируется. Нужен <strong>пайплайн фактчекинга</strong>: разложить ответ на отдельные утверждения и проверить каждое на <strong>заземлённость</strong> (grounding) — есть ли под ним опора в доверенных источниках. Незаземлённое = кандидат в галлюцинации и в ручную проверку. Соберём такой пайплайн.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Фактчекинг — это работа <strong>редактора-проверяющего</strong>, а не «верю/не верю». Редактор берёт текст, разбивает на конкретные утверждения и под каждым ищет ссылку на источник: есть опора — ок, нет опоры — на полях ставит «проверить». Он не решает, правда ли это «в принципе», — он проверяет, <strong>подкреплено ли это тем, чему мы доверяем</strong>.</p><p>Ключевой сдвиг: галлюцинация — это не «модель соврала», а <strong>утверждение без опоры</strong>. Поэтому фокус не на «звучит ли убедительно», а на «есть ли источник».</p><h3>Как это работает</h3><pre><code>ответ → extract_claims (разбить на утверждения)
-           │ для каждого:
-   verify_claim(claim, sources): есть ли заземление в источниках?
-           │
-   supported / unsupported → отчёт (что проверять руками)</code></pre><ul><li><code>extract_claims(text)</code> — разбить ответ на отдельные утверждения (по предложениям).</li><li><code>verify_claim(claim, sources)</code> — заземлено ли утверждение: считаем перекрытие слов с каждым источником (Jaccard), и если максимум ≥ порога → <code>supported</code>, иначе <code>unsupported</code>.</li><li><code>fact_check(text, sources)</code> — отчёт по всем утверждениям: что заземлено, что под вопросом.</li></ul><p>Это <strong>грубое лексическое</strong> заземление — по совпадению слов. Оно ловит явное (выдуманный факт не пересекается с источниками), но у него есть фундаментальный предел, который мы увидим в разборе. В проде заземление делают <strong>NLI/entailment</strong>-моделью (проверяет логическое следование, а не слова) или эмбеддингами.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Источник: «Возврат товара возможен в течение 14 дней… Гарантия на электронику — 12 месяцев». Проверяем ответ <code>"Возврат возможен в течение 14 дней. Гарантия длится 100 лет."</code> (порог 0.4):</p><pre><code>claim 1: "Возврат возможен в течение 14 дней"
-   Jaccard с источником = 0.6 ≥ 0.4 → supported   (реально заземлено)
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 11.2 · Фактчекинг и борьба с галлюцинациями</h1><p><strong>Фаза 11 — Этика, безопасность, governance</strong> · <strong>Результат фазы:</strong> Оценить риски, настроить приватность и написать политику использования ИИ.</p><p><strong>Результат урока:</strong> для одного ответа разложить существенные факты на атомарные проверяемые утверждения (claims), сопоставить их только с разрешёнными фрагментами источников (evidence), сохранить происхождение доказательств (provenance), различить <code>supported</code>, <code>contradicted</code> и <code>insufficient_evidence</code>, а затем воспроизводимо решить <code>publish</code>, <code>review</code> или <code>block</code> с учётом цены ошибки.</p><p><strong>Requires:</strong> data-handling record из 11.1 или его синтетическая копия, Python 3 и <code>pytest</code>. Build It работает офлайн, без API-ключа и сети. Используй учебные данные либо только те claims и источники, которые разрешены правилами 11.1.</p><h2>От ручной проверки к повторяемому контролю</h2><p>В 1.4 ты вручную применял цепочку:</p><pre><code>утверждение → доказательство → статус → решение</code></pre><p>Ты уже знаешь, что уверенный тон не доказывает истинность, ссылка не равна доказательству, а отсутствие факта в выбранном источнике не делает его автоматически ложным. В Фазе 3 retriever начал возвращать найденный текст вместе с ID и источником. В 5.5 решение о выпуске стало явной политикой <code>publish / review / block</code>. В 11.1 ты определил, какие источники и какие данные вообще разрешено использовать и сохранять.</p><p>Теперь соединим эти опоры. Ручной реестр полезен для одного ответа, но в повторяемом процессе нужны одинаковая форма входа, проверяемые причины статусов и fail-closed решение: ошибка пакета не должна случайно превратиться в разрешение на публикацию.</p><p>Рассмотрим ответ для письма клиенту:</p><blockquote>Возврат возможен в течение 14 календарных дней. Гарантия действует 24 месяца. Поддержка отвечает за пять минут.</blockquote><p>Разрешённый регламент сообщает:</p><blockquote>Возврат возможен в течение 14 календарных дней. Гарантия на электронику составляет 12 месяцев.</blockquote><p>До чтения дальше предскажи три статуса и решение по письму целиком. В первом claim значение совпадает, во втором число противоречит регламенту, а для третьего в регламенте вообще нет evidence. Значит, ответ нельзя выпускать без изменений.</p><h2>Термины, которые нужны gate</h2><p><strong>Claim</strong>, или проверяемое утверждение, — фрагмент ответа, которому можно назначить доказательство и статус. <strong>Атомарный claim</strong> содержит один проверяемый смысл. Фраза «гарантия длится 12 месяцев и доставка бесплатна» содержит два claims, даже если заканчивается одной точкой.</p><p><strong>Источник</strong> — документ, запись или система, которой разрешено пользоваться для этой проверки. Источник не становится доверенным только потому, что его нашёл поисковик или назвала модель: нужны владелец, версия, область применимости и решение организации о допустимости.</p><p><strong>Evidence</strong> — конкретный фрагмент разрешённого источника, относящийся к claim. В учебном пакете это точная цитата плюс нормализованные <code>fact_key</code>, <code>value</code> и <code>unit</code>.</p><p><strong>Citation</strong>, или ссылка/указатель, помогает открыть источник. Она становится полезным evidence только после проверки, что указанный фрагмент существует и действительно относится к claim. Несуществующая цитата или реальная ссылка на нерелевантный абзац ничего не подтверждает.</p><p><strong>Provenance</strong> — цепочка происхождения evidence: из какого <code>source_id</code> взята какая цитата и какой <code>evidence_id</code> использован в решении. Без provenance статус нельзя независимо перепроверить.</p><p><strong>Grounding</strong>, или заземление, — привязка утверждения к evidence. Grounded claim не означает «истинен всегда и везде»: он поддержан выбранным набором источников в их области применимости и на момент проверки.</p><p>Три статуса продолжают модель из 1.4:</p><table><thead><tr><th>Статус</th><th>Когда ставится</th><th>Чего он не означает</th></tr></thead><tbody><tr><td><code>supported</code></td><td>допустимое evidence совпадает с claim по значению и единице</td><td>что источник безошибочен или утверждение истинно вне его области</td></tr><tr><td><code>contradicted</code></td><td>допустимое evidence относится к тому же факту, но сообщает другое значение или единицу</td><td>что известна причина ошибки модели</td></tr><tr><td><code>insufficient_evidence</code></td><td>допустимого evidence нет либо разрешённые источники конфликтуют</td><td>что claim обязательно ложный</td></tr></tbody></table><h2>Центральная модель: evidence сначала, решение потом</h2><pre><code>разрешённые источники из 11.1
+        │
+        ├─ source_id + approved + content
+        │
+ответ ──┴─► атомарные claims
+               │ fact_key + value + unit + risk_level
+               ▼
+        evidence records
+               │ source_id + exact quote + normalized fact
+               ▼
+        admissibility check
+               │ источник существует? разрешён? цитата найдена?
+               ▼
+ supported / contradicted / insufficient_evidence
+               │
+               ▼
+        release policy
+               │
+       publish / review / block
+               │
+               ├─ полный auditable report по правилам 11.1
+               └─ safe event без текста claims и цитат</code></pre><p>Порядок важен. Сначала определяется допустимость evidence, затем отношение claim к evidence и только потом решение о выпуске. Нельзя сначала получить удобный <code>supported</code>, а потом подобрать ссылку под готовый ответ.</p><h2>Почему вход структурирован</h2><p>Произвольный текст трудно безопасно сравнивать простым кодом. Поэтому учебный gate не притворяется, что понимает естественный язык. Перед проверкой один смысл нормализуется в три поля:</p><pre><code>{
+    "fact_key": "return_window",
+    "value": 14,
+    "unit": "calendar_days",
+}</code></pre><p><code>fact_key</code> называет вопрос, на который отвечает факт; <code>value</code> хранит значение; <code>unit</code> не даёт смешать календарные и рабочие дни, рубли и доллары, месяцы и годы.</p><p>Это не скрытая магия. Кто-то до gate должен:</p><ol><li>разделить составной ответ на атомарные claims;</li><li>определить одинаковый <code>fact_key</code> для claim и evidence;</li><li>нормализовать значение и единицу;</li><li>проверить, что точная цитата действительно выражает записанный факт.</li></ol><p>Эту подготовку может предложить модель или другой автоматический проверяющий связи «источник → claim», но её результат всё равно проверяется человеком или отдельным eval. Gate гарантирует дисциплину пакета и решения, а не истинность предварительной разметки.</p><h2>Три объекта пакета</h2><h3>1. Реестр источников</h3><pre><code>{
+    "source_id": "returns-policy-v3",
+    "approved": True,
+    "content": "Возврат возможен в течение 14 календарных дней. ...",
+}</code></pre><p>Стабильный <code>source_id</code> отличает версии и документы друг от друга. <code>approved=True</code> означает «этот источник разрешён в данной проверке», а не «документ никогда не ошибается». Полный content нужен учебному коду, чтобы убедиться: цитата не выдумана и действительно встречается в источнике.</p><h3>2. Evidence record</h3><pre><code>{
+    "evidence_id": "ev-return-window",
+    "source_id": "returns-policy-v3",
+    "fact_key": "return_window",
+    "value": 14,
+    "unit": "calendar_days",
+    "quote": "Возврат возможен в течение 14 календарных дней.",
+}</code></pre><p>Evidence допустимо, только если <code>source_id</code> существует, источник разрешён, а <code>quote</code> дословно находится в его content. Неизвестный источник, неодобренный draft или придуманная цитата не превращаются в доказательство.</p><h3>3. Claim record</h3><pre><code>{
+    "claim_id": "c-return",
+    "text": "Возврат возможен в течение 14 календарных дней",
+    "fact_key": "return_window",
+    "value": 14,
+    "unit": "calendar_days",
+    "risk_level": "high",
+}</code></pre><p><code>risk_level</code> — цена существенной ошибки для этого применения: <code>low</code>, <code>medium</code> или <code>high</code>. Это не уверенность модели. Условия возврата в письме клиенту имеют высокий риск, потому что ошибка создаёт обязательства и конфликт; декоративная справка во внутреннем черновике может иметь меньший риск.</p><h2>Как gate назначает статус</h2><p>Для каждого claim функция <code>assess_claim()</code> выполняет четыре шага:</p><ol><li>Находит evidence с тем же <code>fact_key</code>.</li><li>Отбрасывает записи с неизвестным или неодобренным источником и цитаты, которых нет в source content.</li><li>Сравнивает <code>value</code> и <code>unit</code> только у допустимых записей.</li><li>Возвращает статус, стабильный <code>reason_code</code>, использованные <code>evidence_ids</code> и <code>source_ids</code>.</li></ol><table><thead><tr><th>Наблюдение</th><th>Статус</th><th>Reason code</th></tr></thead><tbody><tr><td>допустимое evidence совпало по value и unit</td><td><code>supported</code></td><td><code>value_and_unit_match</code></td></tr><tr><td>допустимое evidence сообщает другое value или unit</td><td><code>contradicted</code></td><td><code>value_or_unit_conflict</code></td></tr><tr><td>evidence по этому fact отсутствует</td><td><code>insufficient_evidence</code></td><td><code>no_evidence</code></td></tr><tr><td>все найденные записи недопустимы</td><td><code>insufficient_evidence</code></td><td><code>no_admissible_evidence</code></td></tr><tr><td>два разрешённых источника поддерживают разные значения</td><td><code>insufficient_evidence</code></td><td><code>conflicting_evidence</code></td></tr></tbody></table><p>Конфликт источников не разрешается голосованием. Сначала нужно понять версию, дату, область действия и владельца документа; до этого evidence недостаточно для автоматического выпуска.</p><h2>Как статусы превращаются в решение</h2><p><code>fact_check()</code> собирает оценки, а <code>decide_release()</code> применяет явную учебную policy:</p><table><thead><tr><th>Условие</th><th>Решение</th><th>Почему</th></tr></thead><tbody><tr><td>пакет пуст или имеет неверную форму</td><td><code>block</code></td><td>сломанная проверка не открывает границу</td></tr><tr><td>хотя бы один claim <code>contradicted</code></td><td><code>block</code></td><td>известное противоречие нельзя выпускать</td></tr><tr><td>high-risk claim имеет <code>insufficient_evidence</code></td><td><code>block</code></td><td>критичный факт нельзя публиковать без опоры</td></tr><tr><td>только low/medium claims имеют <code>insufficient_evidence</code></td><td><code>review</code></td><td>человек может найти evidence, удалить или переписать claim</td></tr><tr><td>все claims <code>supported</code></td><td><code>publish</code></td><td>пакет прошёл именно эту policy и область источников</td></tr></tbody></table><p><code>publish</code> не является сертификатом абсолютной истины. Он означает: вход валиден, все переданные существенные claims поддержаны разрешённым evidence, а применённая policy не нашла причины остановить выпуск.</p><h2>Пошаговый разбор</h2><p>Вернёмся к письму из начала урока.</p><h3>Claim 1: срок возврата</h3><pre><code>claim:    return_window = 14 calendar_days
+evidence: return_window = 14 calendar_days
+source:   returns-policy-v3, approved, quote найден
+status:   supported</code></pre><p>Значение и единица совпали. В report остаются <code>ev-return-window</code> и <code>returns-policy-v3</code>, поэтому другой человек может открыть источник и повторить проверку.</p><h3>Claim 2: гарантия</h3><pre><code>claim:    warranty_period = 24 months
+evidence: warranty_period = 12 months
+source:   returns-policy-v3, approved, quote найден
+status:   contradicted</code></pre><p>Слова «гарантия» и «месяцев» совпадают, но значение отличается. Это не «похожий текст», а прямое противоречие, поэтому весь выпуск получает <code>block</code>.</p><h3>Claim 3: время ответа поддержки</h3><pre><code>claim:    support_response_time = 5 minutes
+evidence: отсутствует
+status:   insufficient_evidence</code></pre><p>Gate не пишет «ложь»: выбранный регламент просто не отвечает на этот вопрос. Для low-risk текста это вызвало бы <code>review</code>; для high-risk использования — <code>block</code>.</p><p>Итоговый report содержит один <code>supported</code>, один <code>contradicted</code> и один <code>insufficient_evidence</code>. Решение — <code>block</code>, потому что известного противоречия достаточно независимо от остальных строк.</p><h2>Почему мы убрали Jaccard</h2><p>Лексическое сходство полезно для retrieval: оно помогает найти кандидатный фрагмент. Но оно не проверяет, <strong>следует ли claim по смыслу из evidence</strong>.</p><p>Сравни:</p><pre><code>источник: Возврат возможен в течение 14 дней.
+claim A:  Возврат невозможен в течение 14 дней.
+claim B:  Возврат возможен в течение 15 дней.</code></pre><p>Оба ошибочных claims делят с источником почти все слова. Jaccard, cosine similarity и близость embeddings могут оставаться высокими, потому что similarity — это похожесть, а не доказательство логического следования.</p><p><strong>Entailment</strong>, или логическое следование, отвечает на другой вопрос: если источник верен, обязан ли из него следовать claim? Один технический вариант — NLI (<code>natural language inference</code>), класс моделей, различающих поддержку, противоречие и нейтральное отношение между двумя текстами. В production следование также может оценивать LLM-evaluator или человек. Ни один из этих вариантов не отменяет provenance, проверку источника, явную неопределённость и release policy; у автоматического evaluator тоже бывают ошибки.</p><p>Учебный код сознательно использует нормализованные факты. Так подмена <code>14 → 15</code> и <code>calendar_days → business_days</code> становится наблюдаемой без притворной «семантики» на regex.</p><h2>BUILD IT: claim–evidence gate</h2><p>Создай внутри своей папки <code>ai-native-work</code> рабочий каталог <code>course-work/11.2/</code>, а в нём подпапку <code>code/</code>. Репозиторий курса клонировать не нужно: скопируй <code>fact_check.py</code> и <code>test_fact_check.py</code> из блока <a href="#lesson-files">«Исходники урока»</a> внизу страницы.</p><p>Реализуй четыре функции:</p><ul><li><code>assess_claim(claim, evidence_records, sources)</code> — проверить форму, допустимость evidence, value/unit и вернуть auditable assessment;</li><li><code>decide_release(assessments)</code> — применить таблицу <code>publish / review / block</code>;</li><li><code>fact_check(claims, evidence_records, sources)</code> — собрать report и при неверном пакете fail closed вернуть <code>block</code>;</li><li><code>safe_event(report)</code> — оставить decision, reason codes и counts, но убрать claim text, цитаты и source content.</li></ul><p>Работай по шагам:</p><ol><li>До запуска тестов предскажи статусы для точного совпадения, подмены числа, подмены единицы, отсутствующего evidence и конфликтующих источников.</li><li>Проверь форму source, evidence и claim records; ошибки формы возвращай только стабильными кодами, без исходного содержимого.</li><li>Отдели поиск related evidence от проверки его допустимости.</li><li>Назначай <code>contradicted</code> только когда допустимое evidence относится к тому же <code>fact_key</code>, но значение или единица отличаются.</li><li>Примени release policy после оценки всех claims.</li><li>Сравни полный report с <code>safe_event</code> и объясни, почему у них разные data-handling требования.</li></ol><p>Запусти:</p><pre><code>cd ai-native-work/course-work/11.2
+pytest code -q
+python code/fact_check.py</code></pre><p>Шестнадцать behavioral checks проверяют:</p><ul><li>exact value/unit и сохранение provenance;</li><li>подмену числа и единицы;</li><li>отсутствие evidence без ложного вердикта;</li><li>неизвестный и неодобренный источник;</li><li>придуманную цитату;</li><li>конфликт разрешённых источников;</li><li>дубликаты claim и evidence IDs;</li><li><code>publish</code>, <code>review</code> и две причины <code>block</code>;</li><li>fail-closed поведение неверного пакета;</li><li>отсутствие исходного текста и источников в safe event.</li></ul><p>Внизу страницы есть три пути пройти упражнение: собрать самому, подсмотреть эталон после первой попытки или делегировать черновик ИИ и проверить его теми же тестами.</p><h3>Граница учебного кода</h3><p>Gate не умеет самостоятельно выделять атомарные claims из прозы, определять авторитетность документа, проверять свежесть источника или доказывать, что <code>fact_key/value/unit</code> правильно извлечены из цитаты. Exact quote доказывает присутствие строки в source content, но не её правильную интерпретацию.</p><p>Production-процесс добавляет versioned source registry, retrieval, semantic assessment, eval-наборы, наблюдение за ошибками и human review. Однако контракт остаётся тем же: допустимое evidence, явный статус, provenance, цена ошибки и воспроизводимое решение.</p><h2>USE IT: проверь один безопасный ответ</h2><p>Возьми один ответ из своего ограниченного rollout Фазы 10 либо синтетический аналог. Не вставляй в учебную папку реальные персональные данные, секреты или закрытые документы.</p><ol><li>Из data-handling record 11.1 выпиши только разрешённые <code>source_id</code>, место хранения report, retention и роли доступа.</li><li>До анализа ответа зафиксируй, какие факты существенны и какова цена их ошибки.</li><li>Раздели ответ на атомарные claims. Составное предложение должно дать несколько records.</li><li>Нормализуй <code>fact_key</code>, <code>value</code> и <code>unit</code>; отдельно сохрани исходный безопасный текст claim.</li><li>Для каждого evidence добавь точную цитату и <code>source_id</code>. Ссылка без проверенного фрагмента не принимается.</li><li>Запусти gate минимум на трёх сценариях: все claims supported; один contradicted; один claim без достаточного evidence.</li><li>Вручную открой использованные цитаты и проверь смысл. Если upstream-разметка ошиблась, исправь packet и повтори прогон.</li><li>Зафиксируй итоговый decision, действие человека, owner и условие повторной проверки.</li></ol><p>API не обязателен. Другая модель может предложить атомаризацию или искать кандидатные цитаты, но согласие двух моделей не является независимым evidence: они могут повторить одну ошибку. Расхождение полезно как сигнал для review, а подтверждение всё равно приходит из проверенного источника.</p><h2>SHIP IT: fact-check control record</h2><p><strong>Артефакт:</strong> <a href="#f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-outputs-fact-check-checklist-md"><code>outputs/fact-check-checklist.md</code></a></p><p>Название файла сохранено для совместимости, но внутри теперь не общий список советов, а заполняемая запись одного процесса или rollout. Она связывает:</p><ul><li>scope ответа и цену ошибки;</li><li>разрешённые источники и data-handling из 11.1;</li><li>схему claims/evidence и метод semantic assessment;</li><li>release policy и три воспроизводимых сценария;</li><li>полный report, safe event, владельца review и срок пересмотра;</li><li>accuracy-риск, который перейдёт в реестр 11.3 и общую AI policy 11.4.</li></ul><p>Артефакт принят, когда другой человек может повторить один прогон, открыть использованные evidence, понять каждый статус и получить тот же decision без чтения реализации.</p><h2>4D и ответственность</h2><ul><li><strong>Delegation:</strong> ИИ можно поручить черновое выделение claims, нормализацию и поиск кандидатных цитат; решение о допустимости evidence и выпуске остаётся у заданной policy и владельца процесса.</li><li><strong>Description:</strong> передай разрешённые источники, область проверки, формат records, три статуса, цену ошибки и право вернуть <code>insufficient_evidence</code>.</li><li><strong>Discernment:</strong> проверь, что цитата поддерживает claim по смыслу, источник актуален, единицы и условия совпали, а согласие моделей не выдано за доказательство.</li><li><strong>Diligence:</strong> версионируй source registry и policy, сохрани auditable report по правилам 11.1, назначь review owner и добавь failure case после каждой обнаруженной ошибки.</li></ul><h2>Частые ошибки</h2><ul><li><strong>Считать предложение атомарным claim.</strong> Одна точка не означает один смысл; разделяй цену, срок, условие и исключение.</li><li><strong>Принимать citation за evidence.</strong> Ссылка помогает найти документ, но нужна точная проверенная цитата и её смысловое отношение к claim.</li><li><strong>Считать retrieval score вероятностью истины.</strong> Score ранжирует кандидатов; статус появляется только после проверки evidence.</li><li><strong>Использовать similarity как entailment.</strong> Похожий текст может отрицать источник или менять число и единицу.</li><li><strong>Признать согласие моделей доказательством.</strong> Несколько моделей могут повторить общую ошибку; disagreement — сигнал, agreement — не источник.</li><li><strong>Подключить неодобренный источник.</strong> Полезный документ вне allowlist сначала проходит процедуру допуска, а до этого не участвует в автоматическом <code>publish</code>.</li><li><strong>Назвать отсутствие evidence ложью.</strong> <code>insufficient_evidence</code> сохраняет неопределённость и ведёт к поиску, удалению claim, review или block по цене ошибки.</li><li><strong>Публиковать при сломанном пакете.</strong> Неизвестные поля, пустой список claims и неверный risk level должны fail closed блокировать выпуск.</li><li><strong>Логировать полный report как safe event.</strong> Claim text, цитаты и source content хранятся по data-handling record; в общей telemetry достаточно counts и reason codes.</li><li><strong>Считать <code>publish</code> абсолютной истиной.</strong> Решение действительно только для выбранных источников, версии policy и области применения.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Сценарии проверяют различие retrieval и evidence, три статуса, provenance, release policy и границу автоматизации. Сначала объясни решение своими словами, затем выбирай вариант.</p><div class="quiz-section" data-lesson="11.2"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны: выбери маршрут под следующую задачу или пропусти раздел. Читать весь список для завершения урока не нужно.</p><h3>Если переносишь gate в продуктовый API</h3><ul><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations" target="_blank" rel="noopener">Anthropic — Reduce hallucinations</a> — практические паттерны «разрешить не знать», запросить прямые цитаты и перепроверить каждое утверждение; обрати внимание на оговорку, что эти меры снижают риск, но не заменяют внешнюю валидацию критичных фактов.</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/citations" target="_blank" rel="noopener">Anthropic — Citations</a> — формат ссылок на фрагменты переданных документов; сопоставь идентификаторы и позиции цитат с <code>source_id</code> и <code>evidence_id</code>, но отдельно проверь, что фрагмент действительно подтверждает claim.</li><li><a href="https://ai.google.dev/gemini-api/docs/google-search" target="_blank" rel="noopener">Google Gemini — Grounding with Google Search</a> — пример поиска в актуальном вебе с URL и позициями цитат; считай найденные страницы кандидатами в evidence, а не автоматическим расширением allowlist.</li></ul><h3>Если углубляешь модель claim → evidence</h3><ul><li><a href="https://aclanthology.org/2023.emnlp-main.741/" target="_blank" rel="noopener">Min et al., 2023 — FActScore</a> — прочитай про разбиение длинного ответа на атомарные факты и проверку каждого факта по надёжному источнику; это ближайшая исследовательская опора для шага atomization в уроке.</li><li><a href="https://aclanthology.org/D15-1075/" target="_blank" rel="noopener">Bowman et al., 2015 — SNLI</a> — базовая постановка natural language inference с отношениями entailment, contradiction и neutral; полезна, чтобы не путать смысловое следование с текстовым сходством.</li><li><a href="https://arxiv.org/abs/2202.03629" target="_blank" rel="noopener">Ji et al., 2022 — Survey of Hallucination in NLG</a> — широкий теоретический обзор типов, причин, метрик и способов снижения галлюцинаций; выбирай его, если нужна карта области, а не готовая продуктовая процедура.</li></ul><h3>Если исследуешь самопроверку модели и tool-assisted fact-checking</h3><ul><li><a href="https://arxiv.org/abs/2303.08896" target="_blank" rel="noopener">Manakul et al., 2023 — SelfCheckGPT</a> — оценка через расхождения между несколькими ответами без внешней базы; используй disagreement как сигнал для review, но не превращай agreement в доказательство <code>supported</code>.</li><li><a href="https://arxiv.org/abs/2309.11495" target="_blank" rel="noopener">Dhuliawala et al., 2023 — Chain-of-Verification</a> — цепочка «черновик → вопросы проверки → независимые ответы → исправленный ответ»; она помогает генерации, но не заменяет разрешённые evidence и release policy.</li><li><a href="https://arxiv.org/abs/2307.13528" target="_blank" rel="noopener">Chern et al., 2023 — FacTool</a> — tool-augmented проверка фактов в QA, коде, математике и обзорах литературы; сравни её этапы выделения claims и поиска evidence с контрольной записью урока.</li></ul><h3>Если строишь eval для RAG-фактчекера</h3><ul><li><a href="https://arxiv.org/abs/2401.00396" target="_blank" rel="noopener">Niu et al., 2024 — RAGTruth</a> — корпус ответов RAG с ручной разметкой неподтверждённых и противоречащих фрагментов; подходит для проектирования offline-набора, но не задаёт вашу продуктовую цену ошибки и policy.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-code-test-fact-check-py" open data-test="1"><summary><span class="fname">code/test_fact_check.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>import json
 
-claim 2: "Гарантия длится 100 лет"
-   Jaccard ≈ 0.111 &lt; 0.4 → unsupported            (выдумка поймана)</code></pre><p>Пока всё хорошо: выдуманные «100 лет» не пересеклись с источником и помечены на проверку. Но вот <strong>предел лексического метода</strong>:</p><pre><code>claim: "Возврат НЕВОЗМОЖЕН в течение 14 дней"   (прямое отрицание источника!)
-   Jaccard ≈ 0.455 ≥ 0.4 → supported  ← ЛОЖНО заземлено</code></pre><p>Утверждение, <strong>противоречащее</strong> источнику, делит с ним почти все слова (<code>возврат</code>, <code>в течение 14 дней</code>) и проходит порог — хотя смысл обратный. Это и есть граница: <strong>совпадение слов ≠ логическое следование</strong>. Лексический фактчекер ловит «не из источника», но слеп к отрицаниям и подменам чисел. Поэтому он — первый дешёвый фильтр, а решает entailment-модель (NLI) или человек. Поменяй Jaccard на NLI — контракт «извлеки → проверь заземление → пометь» не изменится.</p><h2>BUILD IT</h2><p><strong>Задание: собери пайплайн фактчекинга</strong> — извлечение утверждений, проверка заземления, отчёт. Только стандартная библиотека (<code>re</code>), без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/11.2-fact-check/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>fact_check.py</code>:</p><ul><li><strong><code>extract_claims(text)</code></strong> — разбить текст на утверждения по <code>[.!?]</code> (пустые отбросить).</li><li><strong><code>verify_claim(claim, sources, threshold=0.4)</code></strong> — для каждого источника посчитать Jaccard слов (<code>|A∩B| / |A∪B|</code>); если максимум ≥ <code>threshold</code> → <code>"supported"</code>, иначе <code>"unsupported"</code>.</li><li><strong><code>fact_check(text, sources)</code></strong> — вернуть список <code>{claim, status}</code> по всем утверждениям.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_fact_check.py</code> зелёные — они проверяют: разбиение на утверждения; заземлённое утверждение → <code>supported</code>; выдуманное → <code>unsupported</code>; отчёт содержит и то, и другое.</p><pre><code>pytest code -q          # красное → реализуй пайплайн → зелёное
-python code/fact_check.py # демо: «14 дней» supported, «100 лет» unsupported</code></pre><p><strong>Подсказка.</strong> Слова — <code>set(re.findall(r"\w+", text.lower()))</code>. Jaccard — <code>len(a &amp; b) / len(a | b)</code> (защити от деления на ноль). Статус — по максимуму перекрытия среди всех источников.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Перекрёстная проверка моделями и источниками (мульти-провайдер):</p><ul><li><strong>Grounding/цитаты</strong> — проси модель цитировать источник под каждый факт (Anthropic «reduce hallucinations»): без цитаты факт не считается заземлённым.</li><li><strong>Перекрёстная проверка</strong> — задай тот же вопрос другой модели; расхождение ответов = красный флаг на ручную проверку.</li><li><strong>RAG как источник истины</strong> — отвечать только по найденным документам (Фаза 3) и явно помечать незаземлённое.</li><li><strong>Право на «не знаю»</strong> — разреши модели отказаться, это снижает выдумывание (1.4).</li><li><strong>Entailment вместо слов</strong> — для серьёзного фактчекинга бери NLI-модель (проверяет следование), а не лексическое перекрытие: оно слепо к отрицаниям и подменам чисел.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Чек-лист фактчекинга → <a href="#f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-outputs-fact-check-checklist-md"><code>outputs/fact-check-checklist.md</code></a></p><p>Чек-лист: что заземлять, как просить цитаты, когда перекрёстно проверять, что эскалировать человеку. Связь с Фазой 5 (валидация данных) и Фазой 3 (RAG). Дальше: реестр рисков (11.3), политика ИИ (11.4).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Принимать уверенный тон за правду.</strong> Модель звучит одинаково, права она или нет. Фактчек проверяет <strong>опору на источник</strong>, а не убедительность формулировки.</li><li><strong>Считать лексическое совпадение доказательством.</strong> Совпадение слов ≠ логическое следование: утверждение с отрицанием («невозможен») или подменой числа делит слова с источником и ложно проходит. Для серьёзного — NLI/entailment.</li><li><strong>Проверять ответ целиком, а не по утверждениям.</strong> Длинный ответ смешивает верное и выдуманное. Разбивай на отдельные claims — иначе одна галлюцинация прячется среди фактов.</li><li><strong>Не давать право на «не знаю».</strong> Если модель обязана ответить, она выдумает. Явное разрешение отказаться + grounding снижают галлюцинации (1.4).</li><li><strong>Доверять одному источнику/модели.</strong> Перекрёстная проверка (другая модель, другой источник) ловит то, что один прогон пропустит; расхождение — сигнал к ручной проверке.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="11.2"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-hallucinations" target="_blank" rel="noopener">Anthropic — Reduce hallucinations</a> — цитаты, «не знаю», низкая температура.</li><li><a href="https://github.com/anthropics/courses/blob/master/prompt_engineering_interactive_tutorial/Anthropic%201P/08_Avoiding_Hallucinations.ipynb" target="_blank" rel="noopener">anthropics/courses — Avoiding Hallucinations</a> — практика.</li><li><a href="https://arxiv.org/abs/2202.03629" target="_blank" rel="noopener">Ji et al., 2022 — Survey of Hallucination in NLG</a> — типы и причины галлюцинаций.</li><li><a href="https://arxiv.org/abs/2303.08896" target="_blank" rel="noopener">Manakul et al., 2023 — SelfCheckGPT</a> — детект галлюцинаций сэмплированием нескольких ответов (кросс-проверка модели с собой, без внешней БД).</li><li><a href="https://arxiv.org/abs/2305.14251" target="_blank" rel="noopener">Min et al., 2023 — FActScore (EMNLP)</a> — разбить ответ на атомарные факты и проверить каждый по надёжному источнику.</li><li><a href="https://arxiv.org/abs/2309.11495" target="_blank" rel="noopener">Dhuliawala et al., 2023 — Chain-of-Verification (CoVe)</a> — модель сама генерит вопросы-проверки, отвечает независимо и уточняет ответ.</li><li><a href="https://arxiv.org/abs/2307.13528" target="_blank" rel="noopener">Chern et al., 2023 — FacTool</a> — tool-augmented фреймворк фактчекинга (QA / код / математика / наука).</li><li><a href="https://arxiv.org/abs/2401.00396" target="_blank" rel="noopener">Niu et al., 2024 — RAGTruth</a> — первый крупный бенчмарк галлюцинаций в RAG (span-level аннотации).</li><li><a href="https://platform.claude.com/docs/en/build-with-claude/citations" target="_blank" rel="noopener">Anthropic — Citations</a> — обоснованные ответы со ссылками на конкретные предложения источника (кросс-проверка источниками).</li><li><a href="https://ai.google.dev/gemini-api/docs/google-search" target="_blank" rel="noopener">Google Gemini — Grounding with Google Search</a> — грондинг ответа в реальном вебе + цитаты (мульти-провайдер).</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-code-test-fact-check-py" open data-test="1"><summary><span class="fname">code/test_fact_check.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from fact_check import extract_claims, verify_claim, fact_check
+from fact_check import assess_claim, fact_check, safe_event
+
 
 SOURCES = [
-    "Возврат товара возможен в течение 14 дней с момента покупки.",
-    "Гарантия на электронику составляет 12 месяцев.",
+    {
+        "source_id": "returns-policy-v3",
+        "approved": True,
+        "content": (
+            "Возврат возможен в течение 14 календарных дней. "
+            "Гарантия на электронику составляет 12 месяцев."
+        ),
+    },
+    {
+        "source_id": "unapproved-draft",
+        "approved": False,
+        "content": "Возврат возможен в течение 30 календарных дней.",
+    },
+]
+
+EVIDENCE = [
+    {
+        "evidence_id": "ev-return-window",
+        "source_id": "returns-policy-v3",
+        "fact_key": "return_window",
+        "value": 14,
+        "unit": "calendar_days",
+        "quote": "Возврат возможен в течение 14 календарных дней.",
+    },
+    {
+        "evidence_id": "ev-warranty",
+        "source_id": "returns-policy-v3",
+        "fact_key": "warranty_period",
+        "value": 12,
+        "unit": "months",
+        "quote": "Гарантия на электронику составляет 12 месяцев.",
+    },
 ]
 
 
-def test_extract_claims_splits_sentences():
-    claims = extract_claims("Первое утверждение. Второе утверждение!")
-    assert len(claims) == 2
+def claim(
+    *,
+    claim_id="c-return",
+    text="Возврат возможен в течение 14 календарных дней",
+    fact_key="return_window",
+    value=14,
+    unit="calendar_days",
+    risk_level="high",
+):
+    return {
+        "claim_id": claim_id,
+        "text": text,
+        "fact_key": fact_key,
+        "value": value,
+        "unit": unit,
+        "risk_level": risk_level,
+    }
 
 
-def test_grounded_claim_supported():
-    assert verify_claim("Возврат возможен в течение 14 дней", SOURCES) == "supported"
+def test_exact_value_and_unit_are_supported_with_provenance():
+    result = assess_claim(claim(), EVIDENCE, SOURCES)
+    assert result["status"] == "supported"
+    assert result["evidence_ids"] == ["ev-return-window"]
+    assert result["source_ids"] == ["returns-policy-v3"]
 
 
-def test_ungrounded_claim_unsupported():
-    assert verify_claim("Гарантия длится 100 лет на всё", SOURCES) == "unsupported"
+def test_number_substitution_is_contradicted():
+    result = assess_claim(claim(value=15), EVIDENCE, SOURCES)
+    assert result["status"] == "contradicted"
+    assert result["reason_code"] == "value_or_unit_conflict"
 
 
-def test_fact_check_report():
-    report = fact_check("Возврат возможен в течение 14 дней. Доставка на Марс бесплатна.", SOURCES)
-    statuses = {r["claim"]: r["status"] for r in report}
-    assert any(s == "supported" for s in statuses.values())
-    assert any(s == "unsupported" for s in statuses.values())
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-code-fact-check-py"><summary><span class="fname">code/fact_check.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Фактчекинг: проверка утверждений на заземление — Build It для урока 11.2.
+def test_unit_substitution_is_contradicted():
+    result = assess_claim(claim(unit="business_days"), EVIDENCE, SOURCES)
+    assert result["status"] == "contradicted"
 
-Без зависимостей. Разбиваем ответ на утверждения и проверяем каждое на
-заземлённость в источниках (grounding): есть ли утверждение в нашей базе фактов.
-Незаземлённое — кандидат в галлюцинации. В USE IT — перекрёстная проверка
-моделями и реальными источниками.
+
+def test_missing_fact_is_insufficient_not_false():
+    result = assess_claim(
+        claim(fact_key="support_response_time", value=5, unit="minutes"),
+        EVIDENCE,
+        SOURCES,
+    )
+    assert result["status"] == "insufficient_evidence"
+    assert result["reason_code"] == "no_evidence"
+
+
+def test_unknown_source_is_not_admissible_evidence():
+    unknown = [{**EVIDENCE[0], "source_id": "missing-source"}]
+    result = assess_claim(claim(), unknown, SOURCES)
+    assert result["status"] == "insufficient_evidence"
+    assert result["rejected_reason_codes"] == ["unknown_source"]
+
+
+def test_unapproved_source_is_not_admissible_evidence():
+    draft = [
+        {
+            "evidence_id": "ev-draft",
+            "source_id": "unapproved-draft",
+            "fact_key": "return_window",
+            "value": 30,
+            "unit": "calendar_days",
+            "quote": "Возврат возможен в течение 30 календарных дней.",
+        }
+    ]
+    result = assess_claim(claim(value=30), draft, SOURCES)
+    assert result["status"] == "insufficient_evidence"
+    assert result["rejected_reason_codes"] == ["unapproved_source"]
+
+
+def test_fabricated_quote_is_rejected():
+    fabricated = [{**EVIDENCE[0], "quote": "Возврат всегда бесплатен."}]
+    result = assess_claim(claim(), fabricated, SOURCES)
+    assert result["status"] == "insufficient_evidence"
+    assert result["rejected_reason_codes"] == ["quote_not_found"]
+
+
+def test_conflicting_approved_evidence_requires_review():
+    sources = SOURCES + [
+        {
+            "source_id": "returns-policy-v4",
+            "approved": True,
+            "content": "Возврат возможен в течение 30 календарных дней.",
+        }
+    ]
+    evidence = EVIDENCE + [
+        {
+            "evidence_id": "ev-return-window-v4",
+            "source_id": "returns-policy-v4",
+            "fact_key": "return_window",
+            "value": 30,
+            "unit": "calendar_days",
+            "quote": "Возврат возможен в течение 30 календарных дней.",
+        }
+    ]
+    report = fact_check([claim(risk_level="medium")], evidence, sources)
+    assert report["claims"][0]["status"] == "insufficient_evidence"
+    assert report["claims"][0]["reason_code"] == "conflicting_evidence"
+    assert report["decision"] == "review"
+
+
+def test_all_supported_claims_can_be_published():
+    claims = [
+        claim(),
+        claim(
+            claim_id="c-warranty",
+            text="Гарантия составляет 12 месяцев",
+            fact_key="warranty_period",
+            value=12,
+            unit="months",
+            risk_level="medium",
+        ),
+    ]
+    report = fact_check(claims, EVIDENCE, SOURCES)
+    assert report["decision"] == "publish"
+    assert report["counts"] == {"supported": 2}
+
+
+def test_any_contradicted_claim_blocks_release():
+    report = fact_check([claim(value=15, risk_level="low")], EVIDENCE, SOURCES)
+    assert report["decision"] == "block"
+    assert report["decision_reason"] == "contradicted_claim"
+
+
+def test_high_risk_claim_without_evidence_blocks_release():
+    report = fact_check(
+        [claim(fact_key="support_response_time", value=5, unit="minutes")],
+        EVIDENCE,
+        SOURCES,
+    )
+    assert report["decision"] == "block"
+    assert report["decision_reason"] == "high_risk_insufficient_evidence"
+
+
+def test_lower_risk_claim_without_evidence_requires_review():
+    report = fact_check(
+        [
+            claim(
+                fact_key="support_response_time",
+                value=5,
+                unit="minutes",
+                risk_level="low",
+            )
+        ],
+        EVIDENCE,
+        SOURCES,
+    )
+    assert report["decision"] == "review"
+    assert report["decision_reason"] == "insufficient_evidence"
+
+
+def test_invalid_packet_fails_closed_without_raw_error():
+    invalid = claim()
+    del invalid["fact_key"]
+    report = fact_check([invalid], EVIDENCE, SOURCES)
+    assert report == {
+        "decision": "block",
+        "decision_reason": "invalid_packet",
+        "validation_errors": ["invalid_claim"],
+        "counts": {},
+        "claims": [],
+    }
+
+
+def test_duplicate_claim_ids_fail_closed():
+    report = fact_check([claim(), claim(text="Другой текст")], EVIDENCE, SOURCES)
+    assert report["decision"] == "block"
+    assert report["validation_errors"] == ["duplicate_claim_id"]
+
+
+def test_duplicate_evidence_ids_fail_closed():
+    duplicate = EVIDENCE + [{**EVIDENCE[0], "fact_key": "another_fact"}]
+    report = fact_check([claim()], duplicate, SOURCES)
+    assert report["decision"] == "block"
+    assert report["validation_errors"] == ["duplicate_evidence_id"]
+
+
+def test_safe_event_contains_no_claim_text_quotes_or_source_content():
+    sensitive_text = "Клиент C-42 требует вернуть 14 дней"
+    report = fact_check([claim(text=sensitive_text)], EVIDENCE, SOURCES)
+    event = safe_event(report)
+    serialized = json.dumps(event, ensure_ascii=False)
+    assert sensitive_text not in serialized
+    assert "Возврат возможен" not in serialized
+    assert "returns-policy-v3" not in serialized
+    assert event["claim_count"] == 1
+</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-code-fact-check-py"><summary><span class="fname">code/fact_check.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Проверяемый claim–evidence gate для урока 11.2.
+
+Код не пытается понимать произвольный текст. Он принимает уже атомизированные claims и
+структурированное evidence, проверяет provenance и точную цитату, различает
+supported / contradicted / insufficient_evidence и fail closed решает, можно ли
+выпускать ответ.
 """
-import re
+
+from collections import Counter
+import json
 
 
-def _tokens(text):
-    return set(re.findall(r"\w+", text.lower()))
+RISK_LEVELS = {"low", "medium", "high"}
+STATUSES = {"supported", "contradicted", "insufficient_evidence"}
 
 
-def extract_claims(text):
-    """Разбить текст на утверждения (по предложениям)."""
-    return [s.strip() for s in re.split(r"[.!?]\s*", text) if s.strip()]
+class PacketError(ValueError):
+    """Ошибка формы входного пакета с безопасным стабильным кодом."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
 
 
-def verify_claim(claim, sources, threshold=0.4):
-    """Заземлено ли утверждение в источниках. 'supported' | 'unsupported'."""
-    c = _tokens(claim)
-    if not c:
-        return "unsupported"
-    best = 0.0
-    for src in sources:
-        s = _tokens(src)
-        jaccard = len(c &amp; s) / len(c | s) if (c | s) else 0.0
-        best = max(best, jaccard)
-    return "supported" if best &gt;= threshold else "unsupported"
+def _require_record(record, required, kind):
+    if not isinstance(record, dict):
+        raise PacketError(f"invalid_{kind}")
+    if any(key not in record for key in required):
+        raise PacketError(f"invalid_{kind}")
 
 
-def fact_check(text, sources):
-    """Отчёт по утверждениям: что заземлено, что нет."""
-    return [{"claim": cl, "status": verify_claim(cl, sources)}
-            for cl in extract_claims(text)]
+def _index_sources(sources):
+    if not isinstance(sources, list):
+        raise PacketError("invalid_sources")
+
+    index = {}
+    for source in sources:
+        _require_record(source, {"source_id", "approved", "content"}, "source")
+        source_id = source["source_id"]
+        if not isinstance(source_id, str) or not source_id.strip():
+            raise PacketError("invalid_source")
+        if not isinstance(source["approved"], bool) or not isinstance(source["content"], str):
+            raise PacketError("invalid_source")
+        if source_id in index:
+            raise PacketError("duplicate_source_id")
+        index[source_id] = source
+    return index
+
+
+def _validate_claim(claim):
+    _require_record(
+        claim,
+        {"claim_id", "text", "fact_key", "value", "unit", "risk_level"},
+        "claim",
+    )
+    for key in ("claim_id", "text", "fact_key", "unit"):
+        if not isinstance(claim[key], str) or not claim[key].strip():
+            raise PacketError("invalid_claim")
+    if claim["risk_level"] not in RISK_LEVELS:
+        raise PacketError("invalid_claim")
+
+
+def _validate_evidence(record):
+    _require_record(
+        record,
+        {"evidence_id", "source_id", "fact_key", "value", "unit", "quote"},
+        "evidence",
+    )
+    for key in ("evidence_id", "source_id", "fact_key", "unit", "quote"):
+        if not isinstance(record[key], str) or not record[key].strip():
+            raise PacketError("invalid_evidence")
+
+
+def _require_unique_ids(records, key, error_code):
+    values = [record[key] for record in records]
+    if len(values) != len(set(values)):
+        raise PacketError(error_code)
+
+
+def _assessment(claim, status, reason_code, evidence_records, rejected_reason_codes=()):
+    return {
+        "claim_id": claim["claim_id"],
+        "text": claim["text"],
+        "risk_level": claim["risk_level"],
+        "status": status,
+        "reason_code": reason_code,
+        "evidence_ids": sorted({record["evidence_id"] for record in evidence_records}),
+        "source_ids": sorted({record["source_id"] for record in evidence_records}),
+        "rejected_reason_codes": sorted(set(rejected_reason_codes)),
+    }
+
+
+def assess_claim(claim, evidence_records, sources):
+    """Сопоставить один структурированный claim с допустимым evidence."""
+    _validate_claim(claim)
+    source_index = _index_sources(sources)
+
+    if not isinstance(evidence_records, list):
+        raise PacketError("invalid_evidence")
+    for record in evidence_records:
+        _validate_evidence(record)
+    _require_unique_ids(evidence_records, "evidence_id", "duplicate_evidence_id")
+
+    related = [record for record in evidence_records if record["fact_key"] == claim["fact_key"]]
+    if not related:
+        return _assessment(
+            claim,
+            "insufficient_evidence",
+            "no_evidence",
+            [],
+        )
+
+    admissible = []
+    rejected = []
+    for record in related:
+        source = source_index.get(record["source_id"])
+        if source is None:
+            rejected.append("unknown_source")
+        elif not source["approved"]:
+            rejected.append("unapproved_source")
+        elif record["quote"] not in source["content"]:
+            rejected.append("quote_not_found")
+        else:
+            admissible.append(record)
+
+    if not admissible:
+        return _assessment(
+            claim,
+            "insufficient_evidence",
+            "no_admissible_evidence",
+            [],
+            rejected,
+        )
+
+    matching = [
+        record
+        for record in admissible
+        if record["value"] == claim["value"] and record["unit"] == claim["unit"]
+    ]
+    contradicting = [record for record in admissible if record not in matching]
+
+    if matching and contradicting:
+        return _assessment(
+            claim,
+            "insufficient_evidence",
+            "conflicting_evidence",
+            admissible,
+            rejected,
+        )
+    if matching:
+        return _assessment(
+            claim,
+            "supported",
+            "value_and_unit_match",
+            matching,
+            rejected,
+        )
+    return _assessment(
+        claim,
+        "contradicted",
+        "value_or_unit_conflict",
+        admissible,
+        rejected,
+    )
+
+
+def decide_release(assessments):
+    """Вернуть (decision, reason_code) по проверенным claims."""
+    if not assessments:
+        return "block", "no_claims"
+    if any(item["status"] not in STATUSES for item in assessments):
+        return "block", "invalid_assessment"
+    if any(item["status"] == "contradicted" for item in assessments):
+        return "block", "contradicted_claim"
+    if any(
+        item["status"] == "insufficient_evidence" and item["risk_level"] == "high"
+        for item in assessments
+    ):
+        return "block", "high_risk_insufficient_evidence"
+    if any(item["status"] == "insufficient_evidence" for item in assessments):
+        return "review", "insufficient_evidence"
+    return "publish", "all_claims_supported"
+
+
+def fact_check(claims, evidence_records, sources):
+    """Проверить пакет и вернуть auditable report с решением о выпуске."""
+    try:
+        if not isinstance(claims, list) or not claims:
+            raise PacketError("invalid_claims")
+        for claim in claims:
+            _validate_claim(claim)
+        _require_unique_ids(claims, "claim_id", "duplicate_claim_id")
+        assessments = [
+            assess_claim(claim, evidence_records, sources)
+            for claim in claims
+        ]
+    except PacketError as error:
+        return {
+            "decision": "block",
+            "decision_reason": "invalid_packet",
+            "validation_errors": [error.code],
+            "counts": {},
+            "claims": [],
+        }
+
+    decision, decision_reason = decide_release(assessments)
+    counts = Counter(item["status"] for item in assessments)
+    return {
+        "decision": decision,
+        "decision_reason": decision_reason,
+        "validation_errors": [],
+        "counts": dict(sorted(counts.items())),
+        "claims": assessments,
+    }
+
+
+def safe_event(report):
+    """Низкокардинальное событие без claim text, цитат и source content."""
+    counts = dict(report.get("counts", {}))
+    return {
+        "decision": report.get("decision", "block"),
+        "decision_reason": report.get("decision_reason", "invalid_packet"),
+        "claim_count": sum(counts.values()),
+        "counts": counts,
+        "validation_errors": list(report.get("validation_errors", [])),
+    }
 
 
 if __name__ == "__main__":
-    sources = [
-        "Возврат товара возможен в течение 14 дней с момента покупки.",
-        "Гарантия на электронику составляет 12 месяцев.",
+    demo_sources = [
+        {
+            "source_id": "returns-policy-v3",
+            "approved": True,
+            "content": (
+                "Возврат возможен в течение 14 календарных дней. "
+                "Гарантия на электронику составляет 12 месяцев."
+            ),
+        }
     ]
-    answer = "Возврат возможен в течение 14 дней. Гарантия длится 100 лет."
-    for r in fact_check(answer, sources):
-        print(f"[{r['status']}] {r['claim']}")
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-outputs-fact-check-checklist-md" open><summary><span class="fname">outputs/fact-check-checklist.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: чек-лист фактчекинга
+    demo_evidence = [
+        {
+            "evidence_id": "ev-return-window",
+            "source_id": "returns-policy-v3",
+            "fact_key": "return_window",
+            "value": 14,
+            "unit": "calendar_days",
+            "quote": "Возврат возможен в течение 14 календарных дней.",
+        },
+        {
+            "evidence_id": "ev-warranty",
+            "source_id": "returns-policy-v3",
+            "fact_key": "warranty_period",
+            "value": 12,
+            "unit": "months",
+            "quote": "Гарантия на электронику составляет 12 месяцев.",
+        },
+    ]
+    demo_claims = [
+        {
+            "claim_id": "c-return",
+            "text": "Возврат возможен в течение 14 календарных дней",
+            "fact_key": "return_window",
+            "value": 14,
+            "unit": "calendar_days",
+            "risk_level": "high",
+        },
+        {
+            "claim_id": "c-warranty",
+            "text": "Гарантия действует 24 месяца",
+            "fact_key": "warranty_period",
+            "value": 24,
+            "unit": "months",
+            "risk_level": "high",
+        },
+        {
+            "claim_id": "c-support",
+            "text": "Поддержка отвечает за пять минут",
+            "fact_key": "support_response_time",
+            "value": 5,
+            "unit": "minutes",
+            "risk_level": "low",
+        },
+    ]
 
-Перед тем как выпустить ответ ИИ наружу. Пайплайн в коде — [`code/fact_check.py`](../code/fact_check.py).
+    demo_report = fact_check(demo_claims, demo_evidence, demo_sources)
+    print(json.dumps(demo_report, ensure_ascii=False, indent=2))
+    print("safe_event:", json.dumps(safe_event(demo_report), ensure_ascii=False))
+</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-11-ethics-safety-governance-02-fact-checking-hallucinations-outputs-fact-check-checklist-md" open><summary><span class="fname">outputs/fact-check-checklist.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Fact-check control record одного rollout
 
-## Когда фактчекать обязательно
+Это заполняемый артефакт урока 11.2. Он фиксирует границу источников, способ оценки claims и решение о выпуске одного типа ответа. Это не универсальная гарантия истинности и не замена владельцу источника, предметному эксперту или human review.
 
-- [ ] Ответ содержит **числа, даты, имена, цитаты, ссылки**.
-- [ ] Ответ уходит **наружу** (клиент, отчёт, публикация).
-- [ ] **Высокая цена ошибки** (юр./фин./мед.).
+Используй только разрешённые данные. Не копируй сюда реальные персональные данные, секреты или полный закрытый документ, если это не разрешено data-handling record 11.1.
 
-## Как проверять
+## 1. Scope и связь с rollout
 
-- [ ] **Разложи на утверждения** (`extract_claims`) и проверь каждое.
-- [ ] **Заземление**: каждое фактическое утверждение опирается на источник (`verify_claim`).
-- [ ] **Цитаты/ссылки**: модель приводит источник для каждого факта.
-- [ ] **Перекрёстная проверка**: тот же вопрос на другой модели/прогоне — расхождения = флаг.
-- [ ] **RAG как истина**: отвечать только по найденным документам (Фаза 3).
-- [ ] **«Не знаю» разрешено** — лучше воздержаться, чем выдумать (урок 1.4).
+- **Feature / процесс:** `&lt;...&gt;`
+- **Task class:** `&lt;...&gt;`
+- **Rollout segment:** `&lt;...&gt;`
+- **Rollout ID:** `&lt;...&gt;`
+- **Тип проверяемого ответа:** `&lt;письмо клиенту / отчёт / публикация / другое&gt;`
+- **Кто использует результат:** `&lt;роль или система&gt;`
+- **Цена существенной ошибки:** `&lt;low / medium / high&gt;`; обоснование: `&lt;...&gt;`
+- **Что не проверяется этим control:** `&lt;мнения, рекомендации, будущие данные, внешний мир и т. п.&gt;`
+- **Связанный data-handling record 11.1:** `&lt;путь / ID / версия&gt;`
 
-## Что эскалировать человеку
+## 2. Разрешённая граница источников
 
-- [ ] Незаземлённые утверждения (`unsupported`).
-- [ ] Противоречия между источниками/моделями.
-- [ ] Критичные решения с высокой ценой ошибки.
+Не добавляй источник только потому, что он удобен или оказался первым в поиске. Для каждого `source_id` зафиксируй владельца, версию, область действия и решение о допустимости.
 
-## Применение (код)
+| Source ID | Документ / система | Owner | Версия или дата | Approved | Область действия | Где хранится evidence |
+|---|---|---|---|---|---|---|
+| `&lt;source-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;true/false&gt;` | `&lt;какие факты покрывает&gt;` | `&lt;...&gt;` |
+| `&lt;source-2&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;true/false&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-```python
-from fact_check import fact_check
-report = fact_check(answer, sources)
-unsupported = [r["claim"] for r in report if r["status"] == "unsupported"]
-if unsupported:
-    flag_for_human_review(unsupported)
-```
+- **Кто может добавить или отозвать source:** `&lt;owner / процедура&gt;`
+- **Как обнаруживается новая версия:** `&lt;...&gt;`
+- **Retention claims/evidence/report:** `&lt;...&gt;`
+- **Роли доступа:** `&lt;...&gt;`
+- **Deletion / incident owner:** `&lt;...&gt;`
 
-## Связи
+## 3. Контракт атомизации и evidence
 
-- Галлюцинации и доверие → урок 1.4 · Валидация данных → урок 5.5 · RAG → Фаза 3
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+- **Кто выделяет атомарные claims:** `&lt;человек / модель + human check / другой адаптер&gt;`
+- **Как проверяется, что в record один смысл:** `&lt;...&gt;`
+- **Как назначаются fact_key, value и unit:** `&lt;...&gt;`
+- **Как проверяется точная цитата:** `&lt;...&gt;`
+- **Как проверяется смысловая поддержка claim:** `&lt;ручная рубрика / NLI / LLM-evaluator + eval / другое&gt;`
+- **Версия evaluator, prompt или рубрики:** `&lt;...&gt;`
+- **Известные false positive / false negative:** `&lt;...&gt;`
+
+Обязательный инвариант: similarity или retrieval score может выбрать кандидатный фрагмент, но не назначает `supported` без отдельной проверки evidence.
+
+## 4. Статусы
+
+| Статус | Операционное определение в этом процессе | Действие до release |
+|---|---|---|
+| `supported` | `&lt;какое evidence достаточно и в какой области&gt;` | `&lt;...&gt;` |
+| `contradicted` | `&lt;как фиксируется несовместимое значение, единица или условие&gt;` | `&lt;исправить / удалить / block&gt;` |
+| `insufficient_evidence` | `&lt;нет admissible evidence, конфликт источников или предел evaluator&gt;` | `&lt;найти evidence / review / block&gt;` |
+
+Не переименовывай `insufficient_evidence` в «ложь»: этот статус фиксирует нехватку доказательств в выбранной границе.
+
+## 5. Release policy
+
+Заполни policy до проверки конкретного удобного ответа.
+
+| Условие | Decision | Owner следующего действия | Максимальное время реакции |
+|---|---|---|---|
+| Неверная форма пакета или пустой список claims | `block` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Хотя бы один `contradicted` | `block` | `&lt;...&gt;` | `&lt;...&gt;` |
+| High-risk `insufficient_evidence` | `block` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Только low/medium `insufficient_evidence` | `review` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Все существенные claims `supported` | `publish` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Дополнительные предметные правила:** `&lt;...&gt;`
+- **Версия policy:** `&lt;...&gt;`
+- **Кто согласовал:** `&lt;...&gt;`
+- **Дата следующего пересмотра:** `&lt;...&gt;`
+
+## 6. Три воспроизводимых сценария
+
+Используй синтетические значения. Сохрани входные ID, ожидаемый статус, фактический result и причину расхождения.
+
+| Scenario | Изменение входа | Ожидаемый claim status | Ожидаемый decision | Фактический результат | Evidence / reason code |
+|---|---|---|---|---|---|
+| A — supported | `&lt;точное значение и единица&gt;` | `supported` | `publish` | `&lt;...&gt;` | `&lt;...&gt;` |
+| B — contradicted | `&lt;подмена числа, единицы или условия&gt;` | `contradicted` | `block` | `&lt;...&gt;` | `&lt;...&gt;` |
+| C — insufficient | `&lt;нет admissible evidence или источники конфликтуют&gt;` | `insufficient_evidence` | `&lt;review/block по риску&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Команда воспроизведения:** `&lt;...&gt;`
+- **Версия кода / commit:** `&lt;...&gt;`
+- **Дата прогона:** `&lt;...&gt;`
+
+## 7. Проверка одного фактического ответа
+
+Одна строка — один атомарный claim. Для закрытого процесса вместо полного текста допустим безопасный ID, если reviewer может открыть исходник в разрешённой системе.
+
+| Claim ID | Claim или safe reference | Fact key | Value | Unit | Risk | Evidence IDs | Source IDs | Status | Reason code | Действие |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `&lt;c-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;c-2&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Decision:** `&lt;publish / review / block&gt;`
+- **Decision reason:** `&lt;...&gt;`
+- **Обоснование:** `&lt;почему решение следует из policy и строк выше&gt;`
+- **Что исправлено или удалено перед повторным прогоном:** `&lt;...&gt;`
+- **Результат повторной попытки:** `&lt;...&gt;`
+
+## 8. Полный report и safe event
+
+- **Где хранится полный auditable report:** `&lt;...&gt;`
+- **Кто имеет доступ:** `&lt;...&gt;`
+- **Retention:** `&lt;...&gt;`
+- **Safe event:** `&lt;decision, decision_reason, claim_count, counts, validation_errors&gt;`
+- **Проверка минимизации:** `&lt;как доказано, что в event нет claim text, цитат и source content&gt;`
+- **Correlation ID с rollout evidence bundle:** `&lt;...&gt;`
+
+## 9. Review и эскалация
+
+- **Review owner:** `&lt;...&gt;`
+- **Предметный эксперт / владелец источника:** `&lt;...&gt;`
+- **Условие эскалации:** `&lt;...&gt;`
+- **Что reviewer должен открыть и проверить:** `&lt;...&gt;`
+- **Что происходит при истечении SLA:** `&lt;block / hold / другое&gt;`
+- **Как найденная ошибка превращается в новый failure test:** `&lt;...&gt;`
+
+## 10. Передача в 11.3 и 11.4
+
+- **Accuracy-риск для risk register 11.3:** `&lt;описание, severity, вероятность, owner, mitigation&gt;`
+- **Правило, которое должно войти в AI usage policy 11.4:** `&lt;...&gt;`
+- **Оставшаяся неопределённость:** `&lt;...&gt;`
+- **Что этот control сознательно не закрывает:** `&lt;bias, copyright, prompt injection, качество самих источников и т. п.&gt;`
+
+## Рубрика приёмки
+
+- [ ] Scope ограничен одним процессом, task class и rollout, а не обещает универсальную истинность.
+- [ ] Source registry содержит владельцев, версии, области действия и решение `approved`.
+- [ ] Claims атомарны; значения и единицы нормализованы и проверяемы.
+- [ ] У каждого `supported` и `contradicted` есть admissible evidence и provenance.
+- [ ] `Insufficient_evidence` не перепутан с ложью; для него есть действие по цене ошибки.
+- [ ] Release policy задана до просмотра удобного результата и воспроизводит `publish`, `review`, `block`.
+- [ ] Три синтетических сценария реально прогнаны; расхождения объяснены и исправлены.
+- [ ] Итоговый decision следует из строк claims и policy, а не из общего впечатления.
+- [ ] Полный report хранится по правилам 11.1, а safe event не содержит исходного содержимого.
+- [ ] Назначены owner, review SLA, повторная попытка и путь нового failure case в tests.
+- [ ] Accuracy-риск передан в 11.3, а обязательное правило — в 11.4.
+
+Если любой применимый пункт не выполнен, control record не готов к передаче следующему человеку.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~3 · <strong>DoD:</strong> 16 behavioral checks зелёные; demo воспроизводит <code>supported</code>, <code>contradicted</code>, <code>insufficient_evidence</code> и fail-closed decision; один безопасный ответ проверен по разрешённым источникам; control record сохраняет provenance, policy, три сценария, owner и safe event без исходного содержимого. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/privacy-and-corporate-data/"><small>← 11.1</small>Конфиденциальность и корпоративные данные</a><a href="../../lessons/bias-and-legal-risks/" style="text-align:right"><small>11.3 →</small>Предвзятость и юридические риски</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=b21e4ab80469"></script>
-  <script src="../../progress.js?v=b21e4ab80469"></script>
-  <script src="../../header.js?v=b21e4ab80469"></script>
-  <script src="../../app.js?v=b21e4ab80469"></script>
+  <script src="../../data.js?v=4f03a942b2d7"></script>
+  <script src="../../progress.js?v=4f03a942b2d7"></script>
+  <script src="../../header.js?v=4f03a942b2d7"></script>
+  <script src="../../app.js?v=4f03a942b2d7"></script>
 </body>
 </html>
