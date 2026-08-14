@@ -1,7 +1,8 @@
 # Урок 11.1 · Конфиденциальность и корпоративные данные
 
-**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** Оценить риски,
-настроить приватность и написать политику использования ИИ.
+**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** для одного
+AI-rollout собрать связанный governance/evidence bundle и передать в Capstone честный
+статус policy вместе с открытыми ограничениями.
 
 **Результат урока:** для одного rollout из Фазы 10 классифицировать поверхности данных,
 проверить свойства конкретного канала и обосновать решение `allow_redacted`, `block` или
@@ -172,6 +173,11 @@ payload равен `None`. Это и есть **fail-closed**: неполная 
 
 ## BUILD IT: fail-closed data gate
 
+Работай в своей папке, курс клонировать не нужно. Создай
+`ai-native-work/course-work/phase-11/11.1-data-handling/code/`, скопируй туда
+`test_data_classifier.py` из блока [«Исходники урока»](#lesson-files), а рядом создай
+`data_classifier.py`. Команды ниже запускай из каталога `11.1-data-handling`.
+
 Собери учебный привратник в `code/data_classifier.py`. Он не является production DLP:
 его задача — сделать порядок решения наблюдаемым и проверяемым.
 
@@ -246,6 +252,10 @@ negatives и false positives. Поэтому production-решение соче�
 
 **Артефакт:** [`outputs/data-policy.md`](../outputs/data-policy.md)
 
+Скопируй шаблон в
+`ai-native-work/course-work/phase-11/11.1-data-handling/data-handling-record.md` и
+заполняй личную копию, а не файл внутри курса.
+
 Название файла сохранено для совместимости курса, но его граница теперь уже: это не
 готовая корпоративная политика, а проверяемая запись решений для одной feature, task
 class, rollout segment и rollout ID.
@@ -304,7 +314,7 @@ security, privacy и legal.
 
 - [Microsoft Presidio — Analyzer](https://microsoft.github.io/presidio/analyzer/) — устройство recognizers, confidence score и расширение детектора собственными сущностями; помните, что автоматический поиск не гарантирует обнаружение всех чувствительных данных.
 - [Microsoft Presidio — Text anonymization](https://microsoft.github.io/presidio/text_anonymization/) — операции replace, redact, mask, hash и encrypt; сопоставьте их с declared handling каждой категории, а не выбирайте одну операцию для всех данных.
-- [OWASP — LLM02:2025 Sensitive Information Disclosure](https://genai.owasp.org/llmrisk/llm022025-sensitive-information-disclosure/) — свяжите input/output leakage, sanitization, least privilege, ограничения источников и прозрачность retention с поверхностями данных из инвентаризации урока.
+- [OWASP — Top 10 for LLM Applications 2026](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/) — откройте `LLM02:2026 Sensitive Information Disclosure` и свяжите input/output leakage, sanitization, least privilege, ограничения источников и прозрачность retention с поверхностями данных из инвентаризации урока.
 
 ### Если строите governance и правовую проверку
 

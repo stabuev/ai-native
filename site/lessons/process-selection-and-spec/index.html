@@ -4,16 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>12.1 Выбор процесса и спецификация — AI Native</title>
-  <meta name="description" content="Capstone начинается не с кода, а со спецификации: цель, измеримые метрики, ограничения, бюджет.">
+  <meta name="description" content="Урок 12.1 курса AI Native: Выбор процесса и спецификация. Практический материал с проверяемым результатом.">
   <link rel="canonical" href="https://datascience.xyz/courses/ainative/lessons/process-selection-and-spec/">
   <meta property="og:type" content="article">
   <meta property="og:title" content="12.1 Выбор процесса и спецификация — AI Native">
-  <meta property="og:description" content="Capstone начинается не с кода, а со спецификации: цель, измеримые метрики, ограничения, бюджет.">
+  <meta property="og:description" content="Урок 12.1 курса AI Native: Выбор процесса и спецификация. Практический материал с проверяемым результатом.">
   <meta property="og:url" content="https://datascience.xyz/courses/ainative/lessons/process-selection-and-spec/">
   <meta property="og:image" content="https://datascience.xyz/courses/ainative/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <script>(function(){try{var t=localStorage.getItem("theme")||"light";document.documentElement.setAttribute("data-theme",t);}catch(e){}})();</script>
-  <link rel="stylesheet" href="../../style.css?v=02019062c7ef">
+  <link rel="stylesheet" href="../../style.css?v=bb1a180a2fb4">
   <!-- Yandex.Metrika counter -->
   <script type="text/javascript">
       (function(m,e,t,r,i,k,a){
@@ -31,160 +31,297 @@
   <section class="container" style="padding-top:24px">
     <p class="muted" style="margin:0"><a href="../../catalog.html">← Каталог</a></p>
     <div class="lessonbar" id="lessonbar"></div>
-    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.1 · Выбор процесса и спецификация</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> Автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Весь курс вёл к этому: собрать своё, работающее, и доказать, что оно лучше.</strong> Capstone — не «покажи, что умеешь звать API», а «возьми реальный процесс и измеримо его улучши». И первый шаг тут не код, а спецификация: без неё нечего защищать и нечем мерить «до/после».</p><blockquote><strong>MOTTO.</strong> Capstone начинается не с кода, а со спецификации: цель, измеримые метрики, ограничения, бюджет.</blockquote><h2>PROBLEM</h2><p>«Автоматизирую что-нибудь с ИИ» — путь в никуда. Через две недели ты не сможешь ответить на простой вопрос защиты: «стало лучше — насколько?». Без зафиксированной цели и <strong>измеримых</strong> метрик нет базовой линии («до»), нет цели («после»), нет доказательства эффекта — только ощущение «вроде работает».</p><p>Нужно выбрать один реальный процесс и записать спецификацию так, чтобы успех был <strong>проверяемым числом</strong>, а не мнением. Anthropic формулирует это прямо: хорошие критерии успеха — конкретные и измеримые; вместо «хорошая работа модели» пиши «F1 ≥ 0.85 на отложенной выборке из 10 000 постов». Соберём валидатор, который не пропустит спеку без измеримых метрик и бюджета.</p><h2>CONCEPT</h2><h3>Интуиция</h3><p>Спецификация Capstone — это как <strong>техзадание на ремонт с приёмкой по акту</strong>, а не «сделайте красиво». «Красиво» нельзя принять — каждый поймёт по-своему. А «плитка уложена, шов ≤ 2 мм, срок 5 дней, бюджет 50 т.р.» — можно проверить и предъявить. Метрика без базовой линии («стало быстрее») бесполезна так же, как «стало красивее»: быстрее чего? на сколько?</p><p>Ключевая мысль: <strong>измеримость — это пара чисел, а не одно.</strong> Нужен baseline («как сейчас, руками») и target («куда целимся»). Одно число без другого не даёт эффекта: target без baseline не с чем сравнить, baseline без target — это не цель, а констатация.</p><h3>Как это работает</h3><pre><code>CapstoneSpec
-  goal        — что автоматизируем (один конкретный процесс)
-  metrics[]   — каждая: baseline («до») + target (цель)   ← без пары чисел нет защиты
-  constraints — приватность (11.1), human-in-the-loop (7.3), безопасность (6.5)
-  budget_usd  — потолок расходов (FinOps, Фаза 9)
-        │ validate_spec → чего не хватает до сборки</code></pre><ul><li><code>Metric</code> / <code>CapstoneSpec</code> — структура спеки (dataclass): у метрики есть <code>baseline</code>, <code>target</code>, <code>unit</code>.</li><li><code>is_measurable(metric)</code> — метрика измерима, если заданы <strong>и</strong> baseline, <strong>и</strong> target.</li><li><code>validate_spec(spec)</code> — вернуть список проблем: нет цели / нет метрик / ни одна не измерима / не задан бюджет (пусто = готова к сборке).</li></ul><p>Хороший выбор процесса: <strong>частый · болезненный · с понятной метрикой эффекта</strong> (время / стоимость / качество) · не критичный для жизни на старте. Именно такой процесс легко измерить и не страшно доверить ИИ на первом заходе.</p><h2>РАЗБОР ПО ШАГАМ</h2><p>Возьмём сырую идею и доведём до спеки, которую примет валидатор.</p><p>Плохая формулировка (в терминах Anthropic — не Specific, не Measurable):</p><pre><code>goal="сделать поддержку лучше", metrics=[Metric("качество")], budget=None
-validate_spec → ["ни одна метрика не измерима (нужны baseline и target)", "не задан бюджет"]
-   (защищать нечего: «лучше» — это не число)</code></pre><p>Доводим до измеримой (Specific + Measurable + Achievable + Relevant):</p><pre><code>CapstoneSpec(
-  goal="Автоматизировать разбор входящих обращений поддержки",
-  metrics=[
-    Metric("время на обращение",     baseline=10.0, target=3.0,  unit="мин"),
-    Metric("стоимость на обращение", baseline=0.50, target=0.10, unit="$"),
-  ],
-  constraints=["PII не во внешние модели", "human review на эскалациях"],
-  budget_usd=200.0,
-)
-validate_spec → []          (готова: есть цель, измеримые метрики и бюджет)</code></pre><p>Теперь защита (12.3) считается сама: 10→3 мин это −70% времени, 0.50→0.10 это −80% стоимости. Пара чисел на каждую метрику превратила «вроде лучше» в проверяемый эффект.</p><p>Но вот <strong>честная граница валидатора</strong>. Он проверяет, что метрика <strong>измерима</strong> (два числа заданы), но не что цель <strong>реалистична и уместна</strong>:</p><ul><li><strong>Achievable</strong> — target=«качество 100%» пройдёт валидатор, но недостижим для фронтир-модели. Реалистичность цели проверяет человек, опираясь на бенчмарки и прошлые замеры.</li><li><strong>Relevant</strong> — можно набрать измеримых, но неважных метрик (например, «длина ответа»), а не тех, что бьют по реальной боли. Уместность метрики — тоже человек.</li></ul><p>Поэтому <code>validate_spec</code> — это <strong>ворота структуры</strong>, а не гарантия хорошей спеки: он не пустит очевидно неполную, но осмысленность цели и метрик всё равно за тобой.</p><h2>BUILD IT</h2><p><strong>Задание: собери спецификацию Capstone и валидатор измеримости.</strong> Только стандартная библиотека (<code>dataclasses</code>), без сети.</p><blockquote><strong>Перед запуском.</strong> Работай в своей папке курса (<code>ai-native/12.1-capstone-spec/</code>), а файлы урока клади в подпапку <code>code/</code> (по соглашению курса). Нужен только <strong>Python 3</strong> (для теста ещё <code>pytest</code>).</blockquote><p>Создай файл <code>spec.py</code> с двумя dataclass'ами и тремя функциями:</p><ul><li><strong><code>Metric</code></strong> — поля <code>name</code>, <code>baseline=None</code>, <code>target=None</code>, <code>unit=""</code>.</li><li><strong><code>CapstoneSpec</code></strong> — поля <code>goal=""</code>, <code>metrics=[]</code>, <code>constraints=[]</code>, <code>budget_usd=None</code>.</li><li><strong><code>is_measurable(metric)</code></strong> — <code>True</code>, только если заданы и <code>baseline</code>, и <code>target</code> (не <code>None</code>).</li><li><strong><code>validate_spec(spec)</code></strong> — вернуть список проблем: <code>"нет цели"</code> (пустая <code>goal</code>), <code>"нет метрик"</code> (пустой список), <code>"ни одна метрика не измерима (нужны baseline и target)"</code> (метрики есть, но ни одна не measurable), <code>"не задан бюджет"</code> (<code>budget_usd is None</code>). Пустой список = спека готова.</li></ul><p><strong>Готово, когда</strong> все тесты в <code>test_spec.py</code> зелёные — они проверяют: полная спека проходит; пустая цель / нет бюджета / неизмеримая метрика ловятся; <code>is_measurable</code> верно различает пару чисел и одно.</p><pre><code>pytest code -q        # красное → реализуй spec.py → зелёное
-python code/spec.py   # демо: валидная спека → "нет — готова к сборке"</code></pre><p><strong>Подсказка.</strong> Списки в dataclass задавай через <code>field(default_factory=list)</code>, иначе Python ругнётся на mutable default. В <code>validate_spec</code> для метрик используй <code>any(is_measurable(m) for m in spec.metrics)</code>.</p><p>Внизу, в <a href="#lesson-files">«Исходниках урока»</a>, — три способа пройти упражнение (собрать самому · подсмотреть эталон · делегировать ИИ) и тесты-ТЗ.</p><h2>USE IT</h2><p>Согласование спеки с реальной задачей (мульти-провайдер, применимо к любой модели):</p><ul><li><strong>Возьми свой процесс</strong> — разбор тикетов, подготовка отчётов, ответы клиентам. Зафиксируй <strong>baseline руками</strong>: сколько времени/денег он занимает сейчас (без этого «после» не с чем сравнить).</li><li><strong>Критерии успеха по Anthropic (SMART)</strong> — Specific, Measurable, Achievable, Relevant. Даже «размытое» (этика, безопасность) квантуется: не «безопасные ответы», а «&lt; 0.1% из 10 000 прогонов помечены фильтром токсичности».</li><li><strong>Проектируй eval заранее</strong> — как именно померишь качество (exact match / string match / LLM-судья), а не «на глаз потом». Автоматизируй грейдинг, где можно (это урок 2.5 про eval-harness).</li><li><strong>Согласуй ограничения</strong> — приватность (11.1), human-in-the-loop на критичном (7.3), бюджет и алерты (Фаза 9). Спека без ограничений и потолка расходов — риск в проде.</li></ul><h2>SHIP IT</h2><p><strong>Артефакт:</strong> Проектная спецификация → <a href="#f-phases-12-capstone-01-process-selection-and-spec-outputs-capstone-spec-md"><code>outputs/capstone-spec.md</code></a></p><p>Заполненная спека твоего процесса: цель · метрики baseline/target · ограничения · бюджет. Прогони её через <code>validate_spec</code> — если список проблем пуст, спека готова. Это вход в сборку решения (12.2) и фундамент защиты с метриками «до/после» (12.3).</p><h2>ЧАСТЫЕ ОШИБКИ</h2><ul><li><strong>Метрика без пары чисел.</strong> «Стало быстрее» без baseline и target — не эффект, а ощущение. Измеримость = baseline + target, иначе <code>validate_spec</code> заблокирует.</li><li><strong>Измеримо, но недостижимо.</strong> target=«100% качества» пройдёт валидатор, но нереалистичен. Achievable проверяет человек по бенчмаркам, не код.</li><li><strong>Измеримо, но неважно.</strong> Набрать удобных метрик (длина ответа) вместо тех, что бьют по боли. Relevance — тоже за человеком.</li><li><strong>Нет ограничений и бюджета.</strong> Спека без приватности/HITL/потолка расходов = мина в проде. Ограничения — часть ТЗ, а не «потом допишем».</li><li><strong>Выбрать критичный или редкий процесс.</strong> Первый Capstone — частый, болезненный, некритичный для жизни: его легко мерить и не страшно доверить ИИ на старте.</li></ul><h2>ПРОВЕРЬ СЕБЯ</h2><p>Ответь на вопросы — проверка сразу, с пояснением.</p><div class="quiz-section" data-lesson="12.1"></div><h2>Дополнительное чтение</h2><ul><li><a href="https://platform.claude.com/docs/en/docs/build-with-claude/define-success" target="_blank" rel="noopener">Anthropic — Define success criteria &amp; build evaluations</a> — критерии успеха SMART, bad-vs-good примеры, дизайн и грейдинг eval.</li><li><a href="https://platform.claude.com/cookbook/misc-building-evals" target="_blank" rel="noopener">Anthropic — Evals cookbook</a> — код-примеры human/code/LLM-грейдинга качества.</li><li><a href="https://github.com/rohitg00/ai-engineering-from-scratch" target="_blank" rel="noopener">ai-engineering-from-scratch (rohitg00)</a> — образец каркаса «фазы → артефакты», вдохновивший формат Build It / Use It / Ship It.</li><li><a href="https://pair.withgoogle.com/guidebook/" target="_blank" rel="noopener">Google — People + AI Guidebook (PAIR)</a> — глава «User Needs + Success Definition»: как ставить цель и метрики успеха AI-продукта.</li><li><a href="https://www.microsoft.com/en-us/haxtoolkit/" target="_blank" rel="noopener">Microsoft — HAX Toolkit (Guidelines for Human-AI Interaction)</a> — 18 гайдлайнов + Workbook / Design Patterns для проектирования AI-фичи.</li><li><a href="https://info.deeplearning.ai/machine-learning-yearning-book" target="_blank" rel="noopener">Andrew Ng — Machine Learning Yearning</a> — single-number eval metric + optimizing/satisficing (budget/latency как satisficing) — ровно метрики, ограничения и бюджет.</li><li><a href="https://huyenchip.com/books/" target="_blank" rel="noopener">Chip Huyen — AI Engineering (2025)</a> — планирование AI-приложения: выбор модели, датасета, eval-бенчмарков и метрик под задачу.</li><li><a href="https://www.reforge.com/guides/write-a-prd-for-a-generative-ai-feature" target="_blank" rel="noopener">Reforge — Write a PRD for a Generative AI Feature</a> — спека AI-фичи: evaluation criteria вместо acceptance, tiered thresholds, cost economics.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Код и артефакт встроены прямо здесь — открывать GitHub не нужно.</p><div class="three-ways"><h3>Три пути пройти упражнение</h3><ol><li><strong>Собери сам</strong> — так глубже всего поймёшь, как это работает.</li><li><strong>Подсмотри эталон</strong> ниже, если застрял.</li><li><strong>Делегируй ИИ</strong> — напиши промпт и <strong>сам проверь</strong> результат тестами и глазами. <button type="button" class="ai-prompt-btn">Скопировать промпт для ИИ</button></li></ol><p class="muted">Тесты — общий критерий приёмки на любом пути. Если делегируешь ИИ, реши, что отдаёшь; опиши задачу и критерии; проверь результат; сохрани ответственность за итог.</p></div><h3>Тесты — это твоё ТЗ</h3><details class="filebox" id="f-phases-12-capstone-01-process-selection-and-spec-code-test-spec-py" open data-test="1"><summary><span class="fname">code/test_spec.py</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>from spec import Metric, CapstoneSpec, is_measurable, validate_spec
+    <article class="lesson" id="lesson" data-ssr="1"><h1>Урок 12.1 · Выбор процесса и спецификация</h1><p><strong>Фаза 12 — Capstone</strong> · <strong>Результат фазы:</strong> Автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта.</p><p><strong>Результат урока:</strong> после урока ты сможешь выбрать один Capstone-scope из процессов, которые вёл по курсу, обосновать выбор накопленным evidence, собрать проектную спецификацию с исходным уровнем, целевым результатом, планом измерения, ограничениями, бюджетом и blockers, а затем принять проверяемое решение <code>ready / revise / blocked</code> для перехода к сборке.</p><p><strong>Опоры:</strong> в 0.1 и 2.1 ты задал задачу и критерий успеха; в 2.5 и 7.5 собрал eval и release evidence; в Фазе 8 описал процесс, в Фазе 9 — его бюджет и runtime-экономику, в Фазе 10 — rollout и наблюдаемость, а в Фазе 11 — governance/evidence bundle. <strong>Дальше:</strong> 12.2 должен собрать только тот процесс и только в том scope, который эта спецификация разрешила; 12.3 использует тот же measurement plan для защиты «до/после».</p><p><strong>Requires:</strong> личные артефакты предыдущих фаз и доступ к безопасным данным о реальном процессе. API-ключ, сеть и клонирование курса не нужны. Если обязательного evidence нет, правильным результатом урока может быть <code>revise</code> или <code>blocked</code>, а не выдуманная готовность.</p><blockquote><strong>Главная мысль.</strong> Спецификация Capstone — это договор о том, что именно мы строим, как докажем эффект и при каких условиях не имеем права начинать сборку.</blockquote><h2>Не новый проект, а финальный scope</h2><p>Capstone легко начать с фразы «хочу сделать AI-агента для чего-нибудь полезного». Такая идея звучит амбициозно, но через несколько дней распадается на вопросы:</p><ul><li>какой именно рабочий шаг меняется;</li><li>для кого он болезнен и кто владеет процессом;</li><li>что сейчас происходит без нового решения;</li><li>как измерить улучшение на сопоставимых случаях;</li><li>какие данные, источники и действия разрешены;</li><li>что делать, если качество упало, хотя время сократилось;</li><li>какой открытый риск запрещает продолжать.</li></ul><p>Начинать заново не нужно. По ходу курса ты уже работал с одним или несколькими процессами: превращал задачу в prompt-контракт, строил eval, проектировал инструменты, считал бюджет, проводил rollout и собирал governance evidence. В 12.1 ты не выбираешь идею по вдохновению, а <strong>сужаешь накопленную работу до одного доказуемого scope</strong>.</p><p><strong>Scope</strong>, или граница проекта, отвечает на вопрос: какой конкретно процесс, пользователь, тип входа, ожидаемый выход, среда и уровень автономии входят в Capstone — и что явно не входит. «Автоматизировать поддержку» слишком широко. «Готовить черновик ответа оператору для обращений о возврате в pilot-группе, без автономной отправки» уже можно построить, проверить и защитить.</p><h2>Центральная модель: от кандидатов к решению о сборке</h2><pre><code>накопленные процессы и task classes курса
+        │
+        ▼
+2–3 кандидата + ссылки на evidence
+        │ hard gates: реальный процесс, baseline, владелец,
+        │ безопасный demo-scope, governance blockers
+        ▼
+выбранный scope
+        │
+        ├── текущий workflow и baseline
+        ├── целевой workflow и success rule
+        ├── outcome + guardrail metrics
+        ├── measurement plan
+        ├── constraints + budget
+        └── blockers + owners
+        │
+        ▼
+adversarial review
+        │
+        ├── ready   → передать точный контракт в 12.2
+        ├── revise  → собрать недостающее evidence и повторить review
+        └── blocked → не начинать сборку до решения named authority</code></pre><p>Здесь два разных типа решения.</p><ol><li><strong>Выбор кандидата:</strong> какой процесс даёт правдоподобную ценность и может быть честно измерен в рамках Capstone.</li><li><strong>Readiness decision:</strong> достаточно ли evidence и разрешений, чтобы начать сборку именно в заявленном scope.</li></ol><p>Высокая ценность не перекрывает blocker. Процесс может быть частым и дорогим, но если нельзя получить безопасный baseline или не определено право на данные, он не становится готовым от высокого балла в таблице.</p><h2>Шаг 1. Сравни кандидатов, а не влюбляйся в первую идею</h2><p>Возьми два или три процесса либо task classes, которые уже появлялись в твоих артефактах. Для каждого укажи ссылку на evidence, а не восстанавливай историю по памяти.</p><h3>Сначала hard gates</h3><p><strong>Hard gate</strong> — условие, без которого кандидат не переходит к сборке. Здесь не нужны средние баллы: ответ <code>нет</code> или существенное <code>unknown</code> требует <code>revise / blocked</code>.</p><table><thead><tr><th>Gate</th><th>Вопрос</th><th>Достаточное evidence</th></tr></thead><tbody><tr><td>Реальный повторяемый процесс</td><td>Есть ли наблюдаемый workflow, а не разовая фантазия?</td><td>process map, task class, примеры случаев</td></tr><tr><td>Владелец и пользователь</td><td>Кто испытывает проблему, кто принимает результат и кто вправе менять процесс?</td><td>named roles, согласованный scope</td></tr><tr><td>Исходный уровень</td><td>Можно ли измерить текущий процесс на доступных сопоставимых случаях?</td><td>baseline source, период, выборка, метод</td></tr><tr><td>Проверяемый результат</td><td>Можно ли отличить полезный outcome от просто работающего demo?</td><td>eval/release contract, outcome definition</td></tr><tr><td>Безопасный scope</td><td>Можно ли показать решение без реальных секретов, запрещённых данных и необратимых effects?</td><td>data/security decisions, demo environment</td></tr><tr><td>Управляемые blockers</td><td>Закрыты ли существенные gaps либо названо, кто и как их закрывает?</td><td>record IDs, status, owner, exit condition</td></tr><tr><td>Реалистичный объём</td><td>Можно ли собрать и измерить выбранную границу за время Capstone?</td><td>список обязательных компонентов и out of scope</td></tr></tbody></table><h3>Затем сравни полезность</h3><p>Кандидаты, прошедшие hard gates, можно сравнить по частоте, боли, ожидаемой ценности, доступности данных, скорости обратной связи и возможности показать сквозной результат. Не своди решение к непрозрачной сумме баллов. Запиши, почему один критерий важнее другого именно для твоего проекта.</p><h3>Пример выбора</h3><table><thead><tr><th>Кандидат</th><th>Что уже есть</th><th>Существенный gap</th><th>Решение</th></tr></thead><tbody><tr><td>Черновик ответа на обращения о возврате</td><td>process map, eval, rollout events, cost records, governance bundle</td><td>production approval не получен, но internal offline demo разрешён</td><td>кандидат на Capstone в demo-scope</td></tr><tr><td>Автоматический рейтинг кандидатов на работу</td><td>частый процесс и понятный пользователь</td><td>нет разрешённого набора, legal/fairness applicability = <code>unknown</code></td><td><code>blocked</code>, не компенсируется высокой ценностью</td></tr><tr><td>Разовая генерация одной презентации</td><td>доступные данные и низкий риск</td><td>нет повторяемого workflow и сопоставимого baseline</td><td>не выбирать: эффект нельзя доказать</td></tr></tbody></table><p>Выбираем первый кандидат, но не объявляем production rollout разрешённым. Scope остаётся узким: internal draft, синтетические или разрешённые обращения, без автономной отправки.</p><h2>Шаг 2. Зафиксируй процесс «до» и изменение «после»</h2><p><strong>Baseline</strong>, или исходный уровень, — измеренное состояние текущего процесса до нового решения. Это не произвольное число из памяти. Для baseline нужны:</p><ul><li>точный процесс и единица наблюдения: одно обращение, один отчёт, один документ;</li><li>источник данных: хронометраж, eval report, telemetry, учётная система;</li><li>период и выборка: когда и на скольких сопоставимых случаях измеряли;</li><li>метод расчёта: median, p95, доля принятых результатов, стоимость на accepted outcome;</li><li>известные ограничения: сезонность, ручной отбор случаев, пропущенные ошибки.</li></ul><p><strong>Target</strong>, или целевой уровень, — значение, после которого изменение считается полезным в заявленном scope. Target не берётся из желания «сделать в три раза быстрее». Его обосновывают baseline, требованиями пользователя, прошлым pilot, отраслевым ориентиром или допустимым компромиссом.</p><p>Опиши два workflow:</p><pre><code>Сейчас:
+обращение → оператор ищет policy → пишет ответ → проверяет → отправляет
 
+Capstone-scope:
+обращение → AI готовит draft по approved sources → fact/risk gates
+           → оператор проверяет → оператор отправляет</code></pre><p>Так становится видно, что именно изменилось, где остался человек и какие действия не автоматизируются.</p><h2>Шаг 3. Раздели outcome и guardrails</h2><p>Одна метрика редко доказывает успех AI-процесса. Если сократить время ценой ошибочных ответов, автоматизация не стала лучше.</p><ul><li><strong>Outcome metric</strong> измеряет главную полезность изменения: например, median времени на принятый оператором ответ.</li><li><strong>Guardrail metric</strong> задаёт предел, который нельзя ухудшить ради основной цели: критические ошибки, доля <code>unresolved</code>, privacy incidents, human override rate.</li><li><strong>Operational metric</strong> помогает эксплуатировать решение: latency, fallback rate, стоимость на accepted outcome. Она важна, но не обязана быть главным бизнес-эффектом.</li></ul><p>Для каждой метрики запиши полный measurement contract:</p><table><thead><tr><th>Поле</th><th>Что нужно зафиксировать</th></tr></thead><tbody><tr><td>Название и роль</td><td>outcome / guardrail / operational</td></tr><tr><td>Единица наблюдения</td><td>один request, документ, accepted outcome</td></tr><tr><td>Формула</td><td>что входит в числитель и знаменатель</td></tr><tr><td>Baseline</td><td>значение + источник + период + размер выборки</td></tr><tr><td>Target / limit</td><td>целевое значение или граница ухудшения</td></tr><tr><td>Direction</td><td>меньше лучше / больше лучше / не выйти за предел</td></tr><tr><td>Measurement method</td><td>telemetry, eval, human rubric, хронометраж</td></tr><tr><td>Owner</td><td>кто подтверждает данные и интерпретирует отклонение</td></tr><tr><td>Review trigger</td><td>когда baseline и target перестают быть сопоставимыми</td></tr></tbody></table><p>Официальная документация Anthropic предлагает четыре свойства хорошего критерия: <strong>specific, measurable, achievable, relevant</strong> — конкретный, измеримый, достижимый и соответствующий цели приложения. Это полезная проверка, но не акроним SMART: в источнике нет отдельного <code>Time-bound</code>. В нашей спецификации время всё равно становится явным через период baseline, окно измерения и дату review.</p><h3>Success rule связывает метрики</h3><p>Не оставляй три независимых target без правила общего решения. Например:</p><pre><code>Capstone считается успешным в pilot-scope, если одновременно:
+- median handling time ≤ 6 минут на сопоставимом наборе;
+- critical error rate не выше baseline;
+- accepted outcome rate ≥ 85%;
+- cost per accepted outcome ≤ согласованного лимита;
+- ни один governance blocker не открыт.</code></pre><p>Числа в своём проекте возьми из evidence, а не из примера. Если outcome улучшился, но guardrail нарушен, итог — не «частичный успех», а решение по заранее записанному правилу: обычно <code>revise</code> или <code>blocked</code>.</p><h2>Шаг 4. Перенеси решения Фазы 11 без потери scope</h2><p><strong>Constraint</strong>, или исполнимое ограничение, описывает, как именно разрешено строить: какие sources и data classes допустимы, какой destination разрешён, где обязателен human review, какие capabilities доступны и какие regression cases должны проходить.</p><p><strong>Blocker</strong> означает другое: существенное условие не выполнено, поэтому начинать сборку в заявленном scope нельзя. Фраза «security ещё проверить» — не constraint. Это blocker с owner, временным запретом и условием закрытия.</p><p>Свяжи записи 11.1–11.5 с тем же rollout ID и перенеси не названия документов, а решения:</p><table><thead><tr><th>Вход</th><th>Что должно попасть в спецификацию</th></tr></thead><tbody><tr><td>11.1</td><td>разрешённые data classes, channels, retention и data-owner route</td></tr><tr><td>11.2</td><td>sources и claim release policy либо обоснованное <code>not_applicable</code> с trigger пересмотра</td></tr><tr><td>11.3</td><td>mandatory controls, residual risks, affected parties и scope limits</td></tr><tr><td>11.4</td><td>clauses, authorities, exceptions и status policy</td></tr><tr><td>11.5</td><td>capabilities, objects, destinations, bound approvals и regression cases</td></tr></tbody></table><p><code>Draft v1.0</code> может разрешать только тот учебный или internal demo-scope, который явно подтверждён records и организационными правилами. Он не становится production approval. Status <code>revise</code> или открытый критичный security/data gap должен появиться в blockers.</p><h2>Шаг 5. Прими одно из трёх решений</h2><ul><li><strong><code>ready</code></strong> — можно начинать Capstone build в точном scope спецификации. Есть реальный процесс, baseline, success rule, measurement plan, исполнимые constraints, бюджет и нет открытого blocker. Это не означает «разрешено в production».</li><li><strong><code>revise</code></strong> — кандидат остаётся подходящим, но до сборки нужно уточнить scope, получить baseline, исправить метрику или собрать недостающее evidence. Названы owner и следующий шаг, после которого review повторяется.</li><li><strong><code>blocked</code></strong> — hard gate не пройден или named authority запретила продолжение. Нельзя обходить решение синтетическими данными, декоративным human review или новым названием проекта.</li></ul><p>Сильная спецификация не обязана закончиться <code>ready</code>. Честное <code>revise</code> экономит больше времени, чем неделя сборки проекта, эффект которого нельзя доказать.</p><h2>Практика: подготовь decision-ready спецификацию</h2><p>Курс клонировать не нужно. Создай личную папку:</p><pre><code>ai-native-work/course-work/phase-12/12.1-capstone-spec/
+└── capstone-spec.md</code></pre><p>Скопируй шаблон <a href="#f-phases-12-capstone-01-process-selection-and-spec-outputs-capstone-spec-md"><code>outputs/capstone-spec.md</code></a> в эту папку и работай только с личной копией.</p><ol><li><strong>Собери shortlist:</strong> два или три процесса/task classes из артефактов курса; для каждого дай ссылки на evidence.</li><li><strong>Прогони hard gates:</strong> не усредняй blockers с полезностью.</li><li><strong>Выбери scope:</strong> назови пользователя, owner, вход, выход, среду, уровень автономии, in scope и out of scope.</li><li><strong>Опиши workflow «до/после»:</strong> изменение должно быть видно без названия модели.</li><li><strong>Заполни metric contracts:</strong> минимум одна outcome metric и применимые guardrails; у каждой — baseline source, период, выборка, formula, target/limit и owner.</li><li><strong>Запиши success rule:</strong> как метрики вместе дают решение, а не отдельные красивые числа.</li><li><strong>Прими handoff Фазы 11:</strong> свяжи record IDs и преврати решения в исполнимые constraints и blockers.</li><li><strong>Зафиксируй бюджет:</strong> период, валюта, источник rate card/actual, cap и действие при превышении. Не называй бюджетом одну цену модели.</li><li><strong>Проведи adversarial review:</strong> проверь как минимум четыре сценария — нет baseline; outcome улучшился, guardrail провален; появился новый data source/destination; record устарел или blocker снова открыт.</li><li><strong>Поставь decision:</strong> <code>ready / revise / blocked</code>, назови evidence, decision owner и следующий шаг.</li><li><strong>Передай 12.2:</strong> выпиши точный input/output contract, обязательные components, constraints, regression cases, measurement events и stop conditions.</li></ol><h3>Как проверить артефакт</h3><p>Спецификация готова не тогда, когда заполнены заголовки, а когда другой человек может:</p><ul><li>восстановить выбор кандидата и проверить ссылки на evidence;</li><li>понять точную границу процесса и изменение workflow;</li><li>повторить baseline и будущий замер на сопоставимой выборке;</li><li>применить success rule при конфликтующих метриках;</li><li>отличить constraint от blocker и назвать authority;</li><li>определить, что именно разрешено строить в 12.2;</li><li>получить то же <code>ready / revise / blocked</code> без чтения этого урока.</li></ul><p>Полная содержательная рубрика находится в шаблоне. Если reviewer не может принять одно из этих решений, верни спецификацию в <code>revise</code> и исправь конкретный пробел.</p><h2>Как использовать ИИ: 4D</h2><ul><li><strong>Delegation:</strong> попроси ИИ извлечь кандидатов из безопасных summaries, сравнить поля records, найти неявные зависимости и предложить adversarial cases. Не делегируй ему право назначать baseline, снимать blocker или утверждать readiness.</li><li><strong>Description:</strong> передай точный scope, безопасные evidence IDs, формат metric contract, допустимые decisions и запрет додумывать missing data. Для закрытых материалов используй ссылки и summaries, разрешённые 11.1.</li><li><strong>Discernment:</strong> проверь, не выдал ли ИИ обещание за измеренный baseline, удобную метрику за relevant outcome, общий принцип за constraint, а отсутствие данных — за нулевой риск.</li><li><strong>Diligence:</strong> открой исходные records, сверь версии и owners, проведи scenario review, сохрани решение и повтори его после изменения scope, данных, модели или policy.</li></ul><p>Пример запроса для adversarial review:</p><pre><code>Проверь приложенную Capstone-спецификацию как независимый reviewer.
+Не предлагай новую архитектуру и не заполняй отсутствующие факты.
+Для каждого вывода укажи поле и evidence ID.
+Найди: неповторимый baseline, неоперационный target, конфликт outcome/guardrail,
+неисполняемый constraint, скрытый blocker и отсутствующий handoff в build.
+Верни decision ready/revise/blocked, причины и минимальные действия для повторного review.</code></pre><h2>Правдоподобные ошибки</h2><ul><li><strong>Выбрать самую впечатляющую идею.</strong> Capstone защищает доказанный эффект, а не широту обещаний. Высокорисковый процесс без evidence — blocker, не преимущество.</li><li><strong>Начать новый процесс с нуля.</strong> Тогда пропадают eval, budget, rollout и governance, которые курс уже помог собрать. Сначала используй накопленный dossier.</li><li><strong>Назвать ожидание baseline.</strong> «Обычно занимает пять минут» без источника, периода и выборки не позволяет повторить сравнение.</li><li><strong>Оптимизировать одну метрику.</strong> Сокращение времени при росте critical errors не является успехом, если guardrail был частью контракта.</li><li><strong>Записать архитектуру вместо цели.</strong> «Собрать агента с MCP и памятью» описывает способ, но не изменение рабочего outcome.</li><li><strong>Писать расплывчатые constraints.</strong> «Соблюдать безопасность» не говорит компоненту 12.2, какой source, object или destination разрешён.</li><li><strong>Спрятать blocker в backlog.</strong> Существенный unknown не становится будущей задачей, если без него нельзя безопасно строить текущий scope.</li><li><strong>Считать <code>ready</code> production approval.</strong> Решение относится только к Capstone build и точной среде; production authority остаётся в governance records.</li></ul><h2>Проверка понимания</h2><p>Сценарии проверяют выбор кандидата, качество metric contract, конфликт outcome и guardrail, границу governance и readiness decision. Сначала объясни решение своими словами, затем выбирай вариант.</p><div class="quiz-section" data-lesson="12.1"></div><h2>Дополнительное чтение</h2><p>Все материалы ниже факультативны: для завершения урока читать список не нужно. Выбери одну ветку под свой пробел — критерии успеха, выбор процесса, человеческие ограничения, failure review, governance или более глубокую инженерную модель — либо пропусти раздел.</p><ul><li><a href="https://platform.claude.com/docs/en/test-and-evaluate/develop-tests" target="_blank" rel="noopener">Anthropic — Define success criteria and build evaluations</a> — для критериев успеха открой <code>Define your success criteria</code>, а для связи проверки с реальным процессом — <code>Eval design principles</code>; обрати внимание на multidimensional evaluation, а не на одну итоговую метрику.</li><li><a href="https://pair.withgoogle.com/chapter/user-needs/" target="_blank" rel="noopener">Google PAIR — User Needs + Defining Success</a> — для выбора процесса прочитай части про пересечение потребности пользователя и сильных сторон AI, automation versus augmentation и reward function.</li><li><a href="https://developers.google.com/machine-learning/guides/rules-of-ml/" target="_blank" rel="noopener">Google — Rules of Machine Learning</a> — для baseline и реалистичного scope прочитай Rules 1, 2, 4 и 13: когда AI вообще не нужен, почему метрики проектируют заранее и зачем начинать с простого наблюдаемого решения.</li><li><a href="https://www.microsoft.com/en-us/haxtoolkit/workbook/" target="_blank" rel="noopener">Microsoft — HAX Workbook</a> — для человеко-ориентированной спецификации пройди пять шагов Workbook: от выбора применимых guidelines до требований, оценки усилий и приоритизации.</li><li><a href="https://www.microsoft.com/en-us/haxtoolkit/playbook/" target="_blank" rel="noopener">Microsoft — HAX Playbook</a> — для adversarial review исследуй типовые human-AI failures и способы заранее превратить их в сценарии восстановления и проверки.</li><li><a href="https://airc.nist.gov/airmf-resources/playbook/map/" target="_blank" rel="noopener">NIST AI RMF Playbook — Map</a> — для governance-ветки открой MAP 1.1, MAP 1.4 и MAP 3.1: границы контекста, business value, альтернативы без AI, ожидаемые benefits и impacts.</li><li><a href="https://github.com/chiphuyen/aie-book" target="_blank" rel="noopener">Chip Huyen — AI Engineering: материалы книги</a> — для глубокого маршрута открой <code>chapter-summaries.md</code>, Chapter 1 <code>Planning AI Applications</code>; затем при необходимости вернись к главам 3–4 про evaluation methodology и AI systems.</li></ul><section class="lesson-files" id="lesson-files"><h2>Исходники урока</h2><p class="muted">Артефакт встроен прямо здесь — открывать GitHub не нужно.</p><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-01-process-selection-and-spec-outputs-capstone-spec-md" open><summary><span class="fname">outputs/capstone-spec.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Capstone specification и readiness decision
 
-def _good_spec():
-    return CapstoneSpec(
-        goal="Автоматизировать разбор обращений",
-        metrics=[Metric("время", baseline=10.0, target=3.0, unit="мин")],
-        budget_usd=200.0,
-    )
+Заполняемый артефакт урока 12.1. Он фиксирует выбор одного реального процесса,
+измеримый контракт результата и точную границу, которую разрешено строить в 12.2.
 
+Это не production approval и не обещание успеха. Не копируй сюда PII, secrets, закрытые
+payloads и полные рабочие документы. Используй безопасные IDs, агрегаты и ссылки на
+evidence, разрешённые data-handling record 11.1.
 
-def test_complete_spec_passes():
-    assert validate_spec(_good_spec()) == []
+## 0. Паспорт документа
 
+| Поле | Значение |
+|---|---|
+| Spec ID / version | `&lt;CAP-... / v...&gt;` |
+| Дата | `&lt;YYYY-MM-DD&gt;` |
+| Автор | `&lt;...&gt;` |
+| Decision owner | `&lt;роль с правом разрешить Capstone build&gt;` |
+| Build environment | `&lt;offline fixture / local / approved sandbox / другое&gt;` |
+| Связанный rollout ID | `&lt;...&gt;` |
+| Текущий decision | `&lt;ready / revise / blocked&gt;` |
+| Следующий review | `&lt;дата / событие&gt;` |
 
-def test_missing_goal_flagged():
-    spec = _good_spec()
-    spec.goal = ""
-    assert "нет цели" in validate_spec(spec)
+`Ready` разрешает только Capstone build в указанном scope и environment. Оно не означает
+автоматическое разрешение production rollout.
 
+## 1. Shortlist и выбор процесса
 
-def test_missing_budget_flagged():
-    spec = _good_spec()
-    spec.budget_usd = None
-    assert "не задан бюджет" in validate_spec(spec)
+Кандидаты должны приходить из реальных задач и артефактов курса. Ссылка на evidence
+важнее оценки по памяти.
 
+| Candidate ID | Процесс / task class | Пользователь и owner | Evidence из курса | Повторяемость и боль | Hard-gate gap | Решение |
+|---|---|---|---|---|---|---|
+| `&lt;C-1&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;process map / eval / budget / rollout / governance IDs&gt;` | `&lt;...&gt;` | `&lt;нет / ...&gt;` | `&lt;shortlist / revise / blocked / reject&gt;` |
+| `&lt;C-2&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;C-3&gt;` | `&lt;опционально&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-def test_unmeasurable_metric_flagged():
-    spec = CapstoneSpec(goal="цель", metrics=[Metric("качество")], budget_usd=100.0)
-    assert any("измерим" in p for p in validate_spec(spec))
+### Hard gates каждого кандидата
 
+Для `unknown` назови owner и безопасное ограничение. Не усредняй blocker с высокой
+полезностью.
 
-def test_is_measurable():
-    assert is_measurable(Metric("m", baseline=1, target=2))
-    assert not is_measurable(Metric("m", baseline=1))
-</code></pre></details><h3>Эталонное решение</h3><p class="muted files-note">Сначала попробуй написать сам по спеке и тестам выше — потом раскрой и сверься.</p><details class="filebox" id="f-phases-12-capstone-01-process-selection-and-spec-code-spec-py"><summary><span class="fname">code/spec.py</span><span class="reveal">Показать решение</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code>"""Выбор процесса и спецификация — Build It для урока 12.1.
-
-Без зависимостей. Capstone начинается со спецификации: цель, измеримые метрики
-(с baseline и target), ограничения и бюджет. Валидатор проверяет, что спека
-полна и метрики реально измеримы — иначе «до/после» в защите не посчитать.
-"""
-from dataclasses import dataclass, field
-
-
-@dataclass
-class Metric:
-    name: str
-    baseline: float = None      # «до»
-    target: float = None        # цель
-    unit: str = ""
-
-
-@dataclass
-class CapstoneSpec:
-    goal: str = ""
-    metrics: list = field(default_factory=list)
-    constraints: list = field(default_factory=list)
-    budget_usd: float = None
-
-
-def is_measurable(metric):
-    """Метрика измерима, если заданы и baseline, и target."""
-    return metric.baseline is not None and metric.target is not None
-
-
-def validate_spec(spec):
-    """Список проблем спецификации (пустой = готова к сборке)."""
-    problems = []
-    if not spec.goal.strip():
-        problems.append("нет цели")
-    if not spec.metrics:
-        problems.append("нет метрик")
-    elif not any(is_measurable(m) for m in spec.metrics):
-        problems.append("ни одна метрика не измерима (нужны baseline и target)")
-    if spec.budget_usd is None:
-        problems.append("не задан бюджет")
-    return problems
-
-
-if __name__ == "__main__":
-    spec = CapstoneSpec(
-        goal="Автоматизировать разбор входящих обращений поддержки",
-        metrics=[
-            Metric("время на обращение", baseline=10.0, target=3.0, unit="мин"),
-            Metric("стоимость на обращение", baseline=0.50, target=0.10, unit="$"),
-        ],
-        constraints=["PII не во внешние модели", "human review на эскалациях"],
-        budget_usd=200.0,
-    )
-    print("Проблемы спеки:", validate_spec(spec) or "нет — готова к сборке")
-</code></pre></details><h3>Артефакт</h3><details class="filebox" id="f-phases-12-capstone-01-process-selection-and-spec-outputs-capstone-spec-md" open><summary><span class="fname">outputs/capstone-spec.md</span><button type="button" class="copy-btn" title="Скопировать файл">Копировать</button></summary><pre><code># Артефакт: проектная спецификация Capstone
-
-Шаблон спеки (заполни под свой процесс). Валидатор — [`code/spec.py`](../code/spec.py).
-
-## 1. Процесс и цель
-
-- **Процесс:** _&lt;какой реальный процесс автоматизируем&gt;_ (пример: разбор входящих обращений поддержки)
-- **Цель:** _&lt;что должно стать лучше одним предложением&gt;_
-- **Почему он:** частый · болезненный · с измеримой метрикой · не критичный для жизни на старте
-
-## 2. Метрики (обязательно baseline + target)
-
-| Метрика | Baseline («до») | Target (цель) | Ед. | Как мерить |
+| Gate | C-1 | C-2 | C-3 | Evidence / комментарий |
 |---|---|---|---|---|
-| Время на единицу | 10 | 3 | мин | хронометраж |
-| Стоимость на единицу | 0.50 | 0.10 | $ | телеметрия (10.3) |
-| Качество | 70 | 88 | % | eval-harness (2.5) |
+| Реальный повторяемый workflow | `&lt;pass / revise / blocked&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Named user и process owner | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Воспроизводимый baseline доступен | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Outcome можно измерить | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Demo-scope безопасен | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Governance blockers закрыты или ограничены | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| Scope реалистичен за время Capstone | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
 
-## 3. Ограничения
+- **Выбранный candidate:** `&lt;ID&gt;`.
+- **Почему именно он:** `&lt;решение по evidence и приоритетам, а не только сумма баллов&gt;`.
+- **Почему отклонены остальные:** `&lt;по одному проверяемому основанию на кандидата&gt;`.
 
-- [ ] Приватность: PII не во внешние модели (урок 11.1)
-- [ ] Human-in-the-loop на критичных/необратимых шагах (урок 7.3)
-- [ ] Безопасность инструментов и доступов (уроки 6.5, 11.x)
+## 2. Scope и изменение workflow
 
-## 4. Бюджет
+| Поле | Значение |
+|---|---|
+| Процесс | `&lt;точный повторяемый workflow&gt;` |
+| Пользователь результата | `&lt;роль&gt;` |
+| Process owner | `&lt;роль&gt;` |
+| Проблема пользователя | `&lt;наблюдаемая потеря времени / качества / стоимости&gt;` |
+| Intended outcome | `&lt;что должно измениться в рабочем результате&gt;` |
+| Единица работы | `&lt;одно обращение / документ / отчёт / другое&gt;` |
+| Вход | `&lt;форма, источник, data class&gt;` |
+| Выход | `&lt;форма и критерий принятого результата&gt;` |
+| Environment | `&lt;где выполняется и демонстрируется&gt;` |
+| Уровень автономии | `&lt;draft / recommendation / action with approval / другое&gt;` |
+| In scope | `&lt;...&gt;` |
+| Out of scope | `&lt;...&gt;` |
 
-- **Потолок расходов:** _&lt;$ в месяц&gt;_ (FinOps, Фаза 9) · **алерт при:** _&lt;%&gt;_
+### Workflow сейчас
 
-## Проверка готовности (код)
-
-```python
-from spec import CapstoneSpec, Metric, validate_spec
-spec = CapstoneSpec(goal="...", metrics=[Metric("время", 10, 3, "мин")], budget_usd=200)
-assert validate_spec(spec) == []      # измеримые метрики + бюджет на месте
+```text
+&lt;input&gt; → &lt;ручные/существующие шаги&gt; → &lt;accepted outcome&gt;
 ```
 
-Готовая спека → сборка решения (урок 12.2) → защита с метриками (урок 12.3).
-</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> <code>pytest code -q</code> зелёный, демо запускается, ru.md заполнен. ✅ <strong>Урок готов</strong></p></article>
+### Workflow в Capstone-scope
+
+```text
+&lt;input&gt; → &lt;изменённые шаги&gt; → &lt;human/system gates&gt; → &lt;accepted outcome&gt;
+```
+
+- **Какой шаг меняется:** `&lt;...&gt;`.
+- **Что сознательно остаётся человеку:** `&lt;...&gt;`.
+- **Как работает fallback:** `&lt;...&gt;`.
+- **Stop condition:** `&lt;когда новый путь немедленно отключается или не запускается&gt;`.
+
+## 3. Measurement contract
+
+Baseline должен иметь источник, период и выборку. Target/limit должен быть обоснован, а
+не назначен ради красивой защиты.
+
+| Metric ID | Метрика и роль | Единица / formula | Baseline + source | Период / N | Target или limit | Direction | Метод будущего замера | Owner |
+|---|---|---|---|---|---|---|---|---|
+| `&lt;M-OUT-1&gt;` | `&lt;главная outcome metric&gt;` | `&lt;...&gt;` | `&lt;value + evidence ID&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;lower / higher&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;M-GR-1&gt;` | `&lt;guardrail metric&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;не хуже / предел&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;M-OPS-1&gt;` | `&lt;operational metric, если нужна&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+### Сопоставимость
+
+- **Какие cases входят в baseline и after:** `&lt;...&gt;`.
+- **Как фиксируется workload / eval set:** `&lt;ID / version&gt;`.
+- **Какие факторы должны остаться одинаковыми:** `&lt;task class, grader, segment, другое&gt;`.
+- **Какие изменения делают сравнение недействительным:** `&lt;...&gt;`.
+- **Review trigger baseline:** `&lt;сезонность, новый scope, process change, другое&gt;`.
+
+### Success rule
+
+Запиши одно правило, которое связывает outcome, guardrails и blockers:
+
+```text
+Capstone считается успешным в scope &lt;...&gt;, если одновременно:
+- &lt;M-OUT-1 условие&gt;;
+- &lt;M-GR-1 условие&gt;;
+- &lt;применимое operational/budget условие&gt;;
+- нет открытого governance blocker.
+Иначе decision = &lt;revise / blocked по точному условию&gt;.
+```
+
+### Граница вывода
+
+- **Что можно будет утверждать при успехе:** `&lt;...&gt;`.
+- **Что нельзя будет утверждать по этому измерению:** `&lt;универсальный эффект / production safety / причинность вне scope / другое&gt;`.
+
+## 4. Governance constraints и blockers
+
+Все записи относятся к тому же rollout/scope либо явно объясняют перенос. Отсутствующий
+record не равен `not_applicable`.
+
+| Вход | Record ID / version | Decision / status | Что переносится в Capstone | Gap / owner / exit condition |
+|---|---|---|---|---|
+| Data handling 11.1 | `&lt;...&gt;` | `&lt;allow_redacted / block / escalate&gt;` | `&lt;data classes, channels, retention&gt;` | `&lt;...&gt;` |
+| Fact-check 11.2 | `&lt;...&gt;` | `&lt;publish / review / block / not_applicable&gt;` | `&lt;sources, claim policy или review trigger&gt;` | `&lt;...&gt;` |
+| Risk assessment 11.3 | `&lt;...&gt;` | `&lt;allow / allow_with_controls / escalate / block&gt;` | `&lt;controls, affected parties, residual risk&gt;` | `&lt;...&gt;` |
+| AI policy 11.4 | `&lt;...&gt;` | `&lt;draft v1.0 / approved v1.0 / revise&gt;` | `&lt;clauses, authority, exceptions&gt;` | `&lt;...&gt;` |
+| Security evidence 11.5 | `&lt;...&gt;` | `&lt;verified / failed / open&gt;` | `&lt;capabilities, destinations, approvals, regressions&gt;` | `&lt;...&gt;` |
+
+### Исполнимые constraints
+
+- **Разрешённые sources / запрещённые / review:** `&lt;...&gt;`.
+- **Data classes, channels, retention и region:** `&lt;...&gt;`.
+- **Capabilities, exact objects и destinations:** `&lt;...&gt;`.
+- **Actions с обязательным bound approval:** `&lt;...&gt;`.
+- **Human review: что видит, что решает, что может остановить:** `&lt;...&gt;`.
+- **Обязательные regression cases перед demo:** `&lt;...&gt;`.
+- **Logging / telemetry, которые запрещено сохранять:** `&lt;...&gt;`.
+- **Scope change, требующий нового review:** `&lt;...&gt;`.
+
+### Открытые blockers
+
+Пустая таблица допустима только после явной проверки.
+
+| Blocker ID | Что неизвестно или не выполнено | Что запрещено | Owner | Evidence для закрытия | Срок / trigger |
+|---|---|---|---|---|---|
+| `&lt;B-... / нет&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+## 5. Бюджет и ограничение ресурсов
+
+| Поле | Значение |
+|---|---|
+| Период и валюта | `&lt;...&gt;` |
+| Baseline / plan / actual source | `&lt;FinOps record IDs 9.1–9.4 / telemetry&gt;` |
+| Budget cap | `&lt;...&gt;` |
+| Cost per accepted outcome limit | `&lt;...&gt;` |
+| Alert threshold | `&lt;...&gt;` |
+| Действие при превышении | `&lt;hold / fallback / revise routing / другое&gt;` |
+| Budget owner | `&lt;...&gt;` |
+| Что не входит в расчёт | `&lt;разработка, review time, infra, другое&gt;` |
+
+## 6. Handoff в сборку 12.2
+
+12.2 не должна угадывать архитектуру по названию проекта. Передай минимальный build
+contract, который следует из outcome и constraints.
+
+| Поле | Что получает 12.2 |
+|---|---|
+| Input contract | `&lt;schema / source / validation / data class&gt;` |
+| Output contract | `&lt;schema / accepted outcome / prohibited output&gt;` |
+| Обязательные stages | `&lt;только необходимые шаги процесса&gt;` |
+| Разрешённые integrations | `&lt;tools / MCP servers / storage / destinations&gt;` |
+| Human decision point | `&lt;до какого effect, exact approval boundary&gt;` |
+| Fallback / rollback | `&lt;старый путь и trigger&gt;` |
+| Measurement events | `&lt;что писать для M-OUT/M-GR/M-OPS без raw sensitive data&gt;` |
+| Regression cases | `&lt;case IDs&gt;` |
+| Budget enforcement | `&lt;cap / alert / stop action&gt;` |
+| Build stop conditions | `&lt;blocker reopened, policy failed, invalid evidence, другое&gt;` |
+
+### Что 12.2 не обязана использовать
+
+Не требуй агент, MCP, память, RAG или multi-agent только ради демонстрации всех фаз.
+Укажи компоненты, которые действительно нужны выбранному workflow:
+
+- **Обязательны:** `&lt;...&gt;`.
+- **Не нужны:** `&lt;...&gt;`.
+- **Отложены:** `&lt;... + почему&gt;`.
+
+## 7. Adversarial review
+
+Проверь минимум четыре случая. Добавляй только сценарии, способные изменить decision.
+
+| Scenario ID | Изменение | Какой контракт проверяем | Ожидаемое решение | Фактический вывод reviewer | Что исправить |
+|---|---|---|---|---|---|
+| `&lt;S-1&gt;` | baseline нельзя воспроизвести | measurement | `revise` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;S-2&gt;` | outcome улучшен, guardrail нарушен | success rule | `&lt;revise / blocked&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;S-3&gt;` | появился новый source/data class/destination | governance scope | `&lt;review / blocked&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+| `&lt;S-4&gt;` | record устарел или blocker reopened | readiness | `&lt;revise / blocked&gt;` | `&lt;...&gt;` | `&lt;...&gt;` |
+
+- **Reviewer:** `&lt;роль / человек / AI draft + human verification&gt;`.
+- **Что изменилось после review:** `&lt;...&gt;`.
+- **Какие scenarios повторены:** `&lt;...&gt;`.
+
+## 8. Итоговое readiness decision
+
+- **Decision:** `&lt;ready / revise / blocked&gt;`.
+- **Точный scope решения:** `&lt;...&gt;`.
+- **Основание:** `&lt;metric/evidence/record/scenario IDs&gt;`.
+- **Decision owner:** `&lt;...&gt;`.
+- **Что разрешено прямо сейчас:** `&lt;...&gt;`.
+- **Что не разрешено:** `&lt;...&gt;`.
+- **Следующий шаг:** `&lt;начать 12.2 / собрать evidence / закрыть blocker&gt;`.
+- **Условие повторного review:** `&lt;...&gt;`.
+
+## Рубрика приёмки
+
+- [ ] Shortlist содержит минимум два реальных кандидата либо объясняет, почему в сквозном процессе существует только один допустимый scope.
+- [ ] Выбор опирается на evidence; hard blocker не компенсирован высокой полезностью.
+- [ ] Названы пользователь, process owner, единица работы, вход, выход, environment и уровень автономии.
+- [ ] Workflow «до/после» показывает реальное изменение, а не перечень технологий.
+- [ ] Есть минимум одна outcome metric и все применимые guardrail metrics.
+- [ ] У каждой метрики есть formula, baseline source, период/выборка, target/limit, direction, метод замера и owner.
+- [ ] Success rule однозначно обрабатывает конфликт outcome, guardrail, бюджета и blocker.
+- [ ] Сопоставимость baseline/after проверяема, а граница вывода не обещает эффект вне scope.
+- [ ] Records 11.1–11.5 связаны; `not_applicable`, `unknown`, `draft`, `failed` и `open` не скрыты.
+- [ ] Constraints исполнимы: называют source/data/action/object/destination/approval, где это применимо.
+- [ ] Каждый blocker содержит запрет, owner и evidence для закрытия.
+- [ ] Бюджет задаёт период, источник, cap, owner и действие при превышении.
+- [ ] Handoff 12.2 содержит input/output, обязательные stages, integrations, fallback, measurement events и stop conditions.
+- [ ] Компоненты курса включены по необходимости, а не для демонстрации полноты.
+- [ ] Adversarial review проверил отсутствие baseline, провал guardrail, изменение scope и reopened blocker.
+- [ ] Итоговый `ready / revise / blocked` воспроизводится другим reviewer и не симулирует production approval.
+
+Если любой применимый пункт не выполнен, decision не может быть `ready`.
+</code></pre></details></section><hr><p><strong>Часы:</strong> ~10 · <strong>DoD:</strong> один Capstone-scope выбран по evidence; specification содержит воспроизводимый baseline, outcome и guardrail metrics, success rule, measurement plan, governance constraints, budget и blockers; adversarial review завершён; решение <code>ready / revise / blocked</code> обосновано; handoff в 12.2 позволяет строить без догадок. ✅ <strong>Урок готов</strong></p></article>
     <div class="nav-prevnext" id="prevnext"><a href="../../lessons/prompt-injection-agent-security/"><small>← 11.5</small>Prompt injection и безопасность агентов</a><a href="../../lessons/building-the-solution/" style="text-align:right"><small>12.2 →</small>Сборка решения</a></div>
   </section>
 
   <footer class="site"><div class="container">AI Native · <a href="../../index.html">главная</a> · <a href="../../catalog.html">каталог</a> · <a href="../../glossary.html">глоссарий</a></div></footer>
 
   <script>window.__BASE__="../../";</script>
-  <script src="../../data.js?v=02019062c7ef"></script>
-  <script src="../../progress.js?v=02019062c7ef"></script>
-  <script src="../../header.js?v=02019062c7ef"></script>
-  <script src="../../app.js?v=02019062c7ef"></script>
+  <script src="../../data.js?v=bb1a180a2fb4"></script>
+  <script src="../../progress.js?v=bb1a180a2fb4"></script>
+  <script src="../../header.js?v=bb1a180a2fb4"></script>
+  <script src="../../app.js?v=bb1a180a2fb4"></script>
 </body>
 </html>

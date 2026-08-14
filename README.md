@@ -6,7 +6,7 @@
 
 - **Формат:** self-paced, без видео. Материалы текстовые и кодовые.
 - **Аудитория:** техническая (нужно уметь хотя бы немного программировать).
-- **Объём:** 13 фаз · 59 уроков · ~247 часов.
+- **Объём:** 13 фаз · 59 уроков · ~250 часов.
 
 ## Конструктор урока
 
@@ -84,7 +84,7 @@ billable meters, валюту, официальный source и дату про�
 | 8 | Мульти-агенты и оркестрация | 4 | 18 | Построить мульти-агентный процесс с оркестратором и передачей контекста. |
 | 9 | Экономика и оркестрация моделей (FinOps) | 4 | 14 | Спроектировать маршрутизацию моделей и посчитать бюджет «до/после». |
 | 10 | Production и интеграция | 4 | 16 | Встроить ИИ в рабочий инструмент с мониторингом токенов и стоимости. |
-| 11 | Этика, безопасность, governance | 5 | 14 | Оценить риски, настроить приватность и написать политику использования ИИ. |
+| 11 | Этика, безопасность, governance | 5 | 17 | Собрать связанный governance/evidence bundle одного AI-rollout и передать в Capstone честный статус policy с открытыми ограничениями. |
 | 12 | Capstone — финальный проект | 3 | 30 | Автоматизировать реальный процесс end-to-end и защитить решение с метриками эффекта. |
 
 ---
@@ -472,21 +472,21 @@ savings только при сопоставимых outcomes; итоговое 
 
 > _Строить ИИ, который помогает, — не опция._
 
-**Цель.** Закрыть конфиденциальность, фактчекинг, риски и корпоративные политики.
+**Цель.** Научиться доказательно решать, какие данные, утверждения и действия AI-rollout допустимы, кто вправе разрешать исключения и какое evidence требуется до расширения.
 
-**Результат фазы.** Оценить риски, настроить приватность и написать политику использования ИИ.
+**Результат фазы.** Для одного AI-rollout собрать связанный governance/evidence bundle: решения по данным и claims, risk assessment, проверяемую policy и adversarial evidence для технических controls; передать в Capstone честный статус `draft v1.0`, `approved v1.0` или `revise` и открытые ограничения.
 
-**Объём.** 5 уроков · ~14 часов
+**Объём.** 5 уроков · ~17 часов
 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
 | 11.1 | Конфиденциальность и корпоративные данные | Fail-closed data gate: declared class + detector signals + channel profile | Решения по всем поверхностям evidence bundle Фазы 10 | Data-handling record одного rollout | `phases/11-ethics-safety-governance/01-privacy-and-corporate-data` |
-| 11.2 | Фактчекинг и борьба с галлюцинациями | Auditable claim–evidence gate: provenance, три статуса и release policy | Проверка одного безопасного ответа по разрешённым источникам | Fact-check control record одного rollout | `phases/11-ethics-safety-governance/02-fact-checking-hallucinations` |
+| 11.2 | Фактчекинг и борьба с галлюцинациями | Auditable claim–evidence gate: provenance, три статуса и release policy | Проверка одного безопасного ответа по разрешённым источникам или обоснование `not_applicable` | Fact-check control/applicability record одного rollout | `phases/11-ethics-safety-governance/02-fact-checking-hallucinations` |
 | 11.3 | Предвзятость и юридические риски | Scenario-based assessment: affected parties, harm, evidence и применимость трёх risk-линз | Аудит одного rollout с inherent/residual risk и решениями `allow / allow_with_controls / escalate / block` | Rollout risk assessment и handoff controls в 11.4 | `phases/11-ethics-safety-governance/03-bias-and-legal-risks` |
 | 11.4 | Корпоративные политики ИИ | Policy compiler: source decision → scope, trigger, rule, authority, evidence, exception и review | Сценарная проверка clauses одного rollout и исправление неоднозначности | Командная AI usage policy `v0.1` с security-handoff в 11.5 | `phases/11-ethics-safety-governance/04-ai-usage-policy` |
 | 11.5 | Prompt injection и безопасность агентов | Provenance-aware effect gate: model proposal → action/object/data/destination policy → bound approval или no side effect | Threat model и adversarial cases одного rollout с переиспользованием controls 11.1, 6.5, 7.3 и 7.5 | Security control/evidence record и проверяемое обновление AI policy до `v1.0` | `phases/11-ethics-safety-governance/05-prompt-injection-agent-security` |
 
-**Домашнее задание.** Подготовить policy draft для одного AI-rollout, проверить его на пограничных сценариях, закрыть prompt-injection handoff и передать owners версию `v1.0` вместе с risk/evidence records.
+**Домашнее задание.** Для одного и того же rollout собрать связанный пакет: data-handling record 11.1, fact-check control/applicability record 11.2, risk assessment 11.3, policy `v0.1` 11.4 и security control/evidence record 11.5. Во всех записях должны совпадать rollout ID, версии, owners и открытые gaps; policy получает статус `draft v1.0`, `approved v1.0` или `revise`. `Approved` допустим только после решения названной authority. Пакет передаёт в 12.1 разрешённые sources, data classes, capabilities, destinations, bound approvals, обязательные regression cases и blockers.
 
 **Ресурсы.** FinOps for AI (governance); материалы по AI safety и приватности провайдеров
 
@@ -502,7 +502,7 @@ savings только при сопоставимых outcomes; итоговое 
 
 | # | Урок | Build It | Use It | Ship It | Папка |
 |---|---|---|---|---|---|
-| 12.1 | Выбор процесса и спецификация | Спецификация: цель, метрики, ограничения, бюджет | Согласование с реальной задачей | Проектная спецификация | `phases/12-capstone/01-process-selection-and-spec` |
+| 12.1 | Выбор процесса и спецификация | — | Сравнение кандидатов из артефактов курса, measurement contract и adversarial review | Decision-ready спецификация с `ready / revise / blocked` и handoff в 12.2 | `phases/12-capstone/01-process-selection-and-spec` |
 | 12.2 | Сборка решения | Агент + MCP + cost-aware оркестрация + память | Интеграция в рабочий инструмент | Работающий end-to-end процесс | `phases/12-capstone/02-building-the-solution` |
 | 12.3 | Презентация и защита | Замеры «до/после»: время, качество, стоимость | Демо и обратная связь | Презентация + чек-лист компетенций | `phases/12-capstone/03-presentation-and-defense` |
 

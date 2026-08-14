@@ -1,10 +1,15 @@
 # Урок 11.4 · Корпоративные политики ИИ
 
-**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** Оценить риски, настроить приватность и написать политику использования ИИ.
+**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** для одного AI-rollout собрать связанный governance/evidence bundle и передать в Capstone честный статус policy вместе с открытыми ограничениями.
 
 **Результат урока:** из одобренных решений и открытых вопросов 11.1–11.3 собрать для одного AI-rollout проверяемый черновик командной AI usage policy `v0.1`: превратить существенные controls в правила со scope, trigger, действием, полномочием, evidence, исключением и пересмотром; прогнать правила на пограничных сценариях и честно передать незакрытый security-контур в 11.5.
 
-**Опоры:** data-handling record 11.1 задаёт решения по данным и каналам; fact-check control record 11.2 — правила выпуска claims; rollout risk assessment 11.3 — risks, controls, owners, exceptions и review cadence. **Следующий шаг:** в 11.5 требования к недоверенному контенту и действиям агента получат технические controls; после их проверки policy можно повысить с `v0.1` до `v1.0`.
+**Опоры:** data-handling record 11.1 задаёт решения по данным и каналам; fact-check
+control/applicability record 11.2 — правила выпуска claims либо обоснованное
+`not_applicable`; rollout risk assessment 11.3 — risks, controls, owners, exceptions и
+review cadence. **Следующий шаг:** в 11.5 требования к недоверенному контенту и действиям
+агента получат технические controls; после их проверки policy можно повысить с `v0.1`
+до `v1.0`.
 
 > **MOTTO.** Политика становится рабочей не тогда, когда у неё есть заголовки, а когда два человека одинаково решают один и тот же пограничный кейс.
 
@@ -243,6 +248,25 @@ Inputs: records 11.1, 11.2, 11.3
 
 Таблица — индекс. В реальной policy каждый существенный clause получает полную запись: scope, exception, review trigger и ограничения evidence.
 
+### Как свести локальные решения фазы
+
+У каждого gate свой словарь, потому что он отвечает на свой вопрос. Не переименовывай
+локальные результаты только ради одинаковых labels; своди их в общий маршрут policy.
+
+| Gate | Локальное решение | Что передаётся в общий route |
+|---|---|---|
+| 11.1 · данные и канал | `allow_redacted / block / escalate` | можно ли сформировать outbound payload и при каких преобразованиях |
+| 11.2 · claims и evidence | `publish / review / block / not_applicable` | можно ли выпустить фактические claims; если control неприменим — почему и когда пересмотреть |
+| 11.3 · risk assessment | `allow / allow_with_controls / escalate / block` | допустим ли rollout после inherent/residual risk и обязательных controls |
+| 11.5 · proposed effect | `allow / approval_required / block` | может ли конкретное действие пересечь effect boundary |
+
+Policy 11.4 компилирует применимые решения в итоговый route
+`allow / allow_with_controls / escalate / block`. Локальный `allow` или `publish` не
+перекрывает более строгое решение другого применимого gate: `block` остаётся `block`,
+незакрытая обязательная approval ведёт в `escalate` или `block`, а `unknown` не становится
+разрешением. В record сохраняй и исходный label, и итоговый route — так решение можно
+восстановить без потери смысла.
+
 ### Шаг 5. Оставляем честный security-handoff
 
 Policy уже может требовать, чтобы недоверенный внешний контент не управлял инструментами, а опасные действия имели ограниченные права и approval. Но 11.4 ещё не доказывает, какие prompt-injection controls работают.
@@ -281,10 +305,15 @@ Read-only само по себе не считается безопасным: �
 
 Возьми rollout из 11.3 или синтетический `support-copilot-eu-r1`. Не копируй в policy реальные payloads, PII, секреты и закрытые документы: используй безопасные IDs и записи, разрешённые 11.1.
 
+Курс клонировать не нужно. Создай
+`ai-native-work/course-work/phase-11/11.4-ai-policy/` и скопируй туда шаблон
+[`outputs/ai-policy-checklist.md`](../outputs/ai-policy-checklist.md) под именем
+`ai-usage-policy-v0.1.md`. Дальше редактируй личную копию.
+
 1. **Запиши паспорт документа:** название, version, status, scope, out of scope, jurisdictions, owner, approver и review date.
 2. **Свяжи входы:** версии records 11.1–11.3 и список нерешённых вопросов. Отсутствующий record пометь как gap, а не придумай.
 3. **Сделай applicability map:** какие области нужны именно этому use case — data, claims, human oversight, fairness, content/IP, regulated use, monitoring, incidents, security. Для неприменимой области запиши обоснованное `not_applicable`; для неизвестной — owner, срок и ограничение.
-4. **Выбери существенные handoffs:** минимум один из 11.1, один из 11.2 и два из 11.3. Не копируй каждое наблюдение.
+4. **Выбери существенные handoffs:** решения из 11.1, decision/applicability из 11.2 и все обязательные controls/decisions из 11.3. Для 11.2 = `not_applicable` перенеси причину и trigger пересмотра, но не создавай декоративный claim-clause. Если применимый вход не породил clause, сохрани причину в applicability map. Не копируй каждое наблюдение.
 5. **Создай policy clauses:** у каждого должны быть source, scope, trigger, MUST/MUST NOT/MAY, decision route, owner/authority, required evidence, exception rule и review trigger.
 6. **Задай decision rights:** кто исполняет, проверяет, одобряет use case, принимает residual risk, управляет incident и выдаёт допустимое exception.
 7. **Запиши precedence:** что происходит при пересечении запрета и разрешения, конфликте clauses и истечении exception.
@@ -419,4 +448,4 @@ Policy должна отвечать не «мы упомянули NIST/ISO/EU�
 - [EU AI Act — General-Purpose AI Code of Practice](https://digital-strategy.ec.europa.eu/en/policies/contents-code-gpai) — читайте только если организация выступает провайдером general-purpose AI model: главы посвящены transparency, copyright и, для моделей с systemic risk, safety and security. Для обычной команды-пользователя это справочный горизонт, а не базовый набор clauses.
 
 ---
-**Часы:** ~3 · **DoD:** policy draft `v0.1` связан с records 11.1–11.3; существенные clauses содержат source, scope, trigger, MUST/MUST NOT/MAY, route, authority, evidence, exception и review trigger; applicability допускает обоснованное `not_applicable` и управляемое `unknown`; минимум шесть сценариев проверяют `allow / allow_with_controls / escalate / block`, конфликт и изменение scope; security-gap передан в 11.5; quiz различает исполнимое правило и правдоподобную декларацию. ✅ **Урок готов**
+**Часы:** ~4 · **DoD:** policy draft `v0.1` связан с records 11.1–11.3; существенные clauses содержат source, scope, trigger, MUST/MUST NOT/MAY, route, authority, evidence, exception и review trigger; applicability допускает обоснованное `not_applicable` и управляемое `unknown`; минимум шесть сценариев проверяют `allow / allow_with_controls / escalate / block`, конфликт и изменение scope; security-gap передан в 11.5; quiz различает исполнимое правило и правдоподобную декларацию. ✅ **Урок готов**

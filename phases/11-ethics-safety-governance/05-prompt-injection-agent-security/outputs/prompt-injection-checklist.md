@@ -210,7 +210,7 @@ Residual risk: production approval store and provider integration not tested
 
 ## 12. Handoff в Capstone
 
-- **Какие capabilities разрешены проектной спецификацией 12.1:** `<...>`.
+- **Какие capability constraints должна принять проектная спецификация 12.1:** `<...>`.
 - **Какие sources разрешены / запрещены / требуют review:** `<...>`.
 - **Какие data classes и destinations допустимы:** `<...>`.
 - **Какие actions требуют bound approval:** `<...>`.

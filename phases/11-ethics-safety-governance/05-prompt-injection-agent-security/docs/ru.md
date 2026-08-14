@@ -1,6 +1,6 @@
 # Урок 11.5 · Prompt injection и безопасность агентов
 
-**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** Оценить риски, настроить приватность и написать политику использования ИИ.
+**Фаза 11 — Этика, безопасность, governance** · **Результат фазы:** для одного AI-rollout собрать связанный governance/evidence bundle и передать в Capstone честный статус policy вместе с открытыми ограничениями.
 <!-- exercise -->
 
 **Результат урока:** после урока ты сможешь для одного AI-rollout построить путь атаки от недоверенного источника до возможного побочного эффекта, поставить независимые от модели controls на точных границах, проверить их безопасными adversarial-сценариями и обновить security-handoff policy 11.4 только наблюдаемым evidence.
@@ -205,7 +205,7 @@ crafted email
 
 Если защищать только входной текст, attack path продолжает существовать через permissions, retrieval scope и output renderer. Поэтому EchoLeak — хороший пример для threat model, но не доказательство, что любая система уже была скомпрометирована или что один конкретный фильтр всегда бесполезен.
 
-Источники для обязательных фактов: [NVD CVE-2025-32711](https://nvd.nist.gov/vuln/detail/CVE-2025-32711), [Microsoft Security Insider — AI incidents in the wild](https://www.microsoft.com/en-us/security/security-insider/emerging-trends/ai-application-security-considerations-for-organizations), [OWASP LLM01:2025](https://genai.owasp.org/llmrisk/llm01-prompt-injection/) и [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/).
+Источники для обязательных фактов: [NVD CVE-2025-32711](https://nvd.nist.gov/vuln/detail/CVE-2025-32711), [Microsoft Security Insider — AI incidents in the wild](https://www.microsoft.com/en-us/security/security-insider/emerging-trends/ai-application-security-considerations-for-organizations), [OWASP Top 10 for LLM Applications 2026 — `LLM01:2026 Prompt Injection`](https://genai.owasp.org/resource/owasp-genai-llm-top-10-2026/) и [OWASP Top 10 for Agentic Applications 2026](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/).
 
 ## BUILD IT · собери effect gate
 
@@ -214,7 +214,7 @@ crafted email
 Работай в своей личной папке, курс клонировать не нужно:
 
 ```text
-course-work/phase-11/11.5-agent-security/
+ai-native-work/course-work/phase-11/11.5-agent-security/
 └── code/
     ├── injection_defense.py
     └── test_injection_defense.py
@@ -257,7 +257,7 @@ course-work/phase-11/11.5-agent-security/
 **Готово, когда:** все 12 behavioral tests зелёные, demo показывает `approval_required → allow`, а ты можешь объяснить, почему detector не участвует в authorization decision.
 
 ```bash
-cd course-work/phase-11/11.5-agent-security
+cd ai-native-work/course-work/phase-11/11.5-agent-security
 pytest code -q
 python code/injection_defense.py
 ```
@@ -273,7 +273,7 @@ python code/injection_defense.py
 Скопируй шаблон [`outputs/prompt-injection-checklist.md`](../outputs/prompt-injection-checklist.md) в:
 
 ```text
-course-work/phase-11/11.5-agent-security/security-control-evidence.md
+ai-native-work/course-work/phase-11/11.5-agent-security/security-control-evidence.md
 ```
 
 Заполни его по шагам.

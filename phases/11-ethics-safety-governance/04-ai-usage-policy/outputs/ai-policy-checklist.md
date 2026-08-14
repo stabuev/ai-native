@@ -55,7 +55,7 @@
 | Source ID | Record / requirement | Version / date | Какое решение передано | Status (`approved / draft / unknown`) | Gap / owner / срок |
 |---|---|---|---|---|---|
 | `<D-...>` | Data-handling record 11.1 | `<...>` | `<...>` | `<...>` | `<...>` |
-| `<F-...>` | Fact-check control record 11.2 | `<...>` | `<...>` | `<...>` | `<...>` |
+| `<F-...>` | Fact-check control/applicability record 11.2 | `<...>` | `<...>` | `<...>` | `<...>` |
 | `<R-...>` | Rollout risk assessment 11.3 | `<...>` | `<...>` | `<...>` | `<...>` |
 | `<ORG-...>` | Корпоративное требование | `<...>` | `<...>` | `<...>` | `<...>` |
 | `<EXT-...>` | Внешний официальный источник | `<...>` | `<...>` | `<...>` | `<...>` |
@@ -90,6 +90,19 @@
 | `escalate` | `<...>` | `<...>` | `<...>` |
 | `block` | `<...>` | `<...>` | `<...>` |
 
+Сохрани исходные решения gates и их перевод в общий route:
+
+| Source gate | Локальный label | Итоговый route policy | Почему более строгий применимый gate не перекрыт |
+|---|---|---|---|
+| 11.1 · data/channel | `<allow_redacted / block / escalate>` | `<...>` | `<...>` |
+| 11.2 · claims/evidence | `<publish / review / block / not_applicable>` | `<...>` | `<...>` |
+| 11.3 · risk assessment | `<allow / allow_with_controls / escalate / block>` | `<...>` | `<...>` |
+| 11.5 · effect gate, после проверки | `<allow / approval_required / block / open>` | `<...>` | `<...>` |
+
+Локальный `allow` или `publish` не отменяет `block`, обязательную approval либо
+существенный `unknown` другого применимого gate. `Not_applicable` требует основания и
+trigger пересмотра.
+
 Правила пересечения clauses:
 
 1. Явный запрет для применимого scope: `<имеет / не имеет приоритет + точное правило>`.
@@ -100,7 +113,11 @@
 
 ## 6. Индекс policy clauses
 
-Создай минимум один существенный clause из 11.1, один из 11.2 и два из 11.3. Количество определяется реальными decisions, а не требованием заполнить все области.
+Создай clauses для существенных решений 11.1 и обязательных controls/decisions 11.3.
+Для 11.2 создай claim-clause только при `applicable`; при `not_applicable` сохрани
+причину и trigger пересмотра в applicability map. Если вход не породил clause, сохрани
+причину. Количество определяется реальными decisions, а не требованием заполнить все
+области.
 
 | Clause ID | Area | Source IDs | Короткое правило | Decision | Owner | Status |
 |---|---|---|---|---|---|---|
@@ -255,7 +272,7 @@
 - [ ] Policy ограничена понятным scope и не выдаётся за автоматически утверждённую корпоративную норму.
 - [ ] Версии records 11.1–11.3 и открытые gaps трассируются.
 - [ ] Applicability допускает обоснованное `not_applicable` и управляемое `unknown`.
-- [ ] Есть минимум один существенный clause из 11.1, один из 11.2 и два из 11.3.
+- [ ] Существенные decisions 11.1 и обязательные controls/decisions 11.3 перенесены либо для отсутствующего clause записана причина; решение 11.2 представлено применимым clause или обоснованным `not_applicable` с trigger пересмотра.
 - [ ] Каждый существенный clause содержит source, scope, trigger, MUST/MUST NOT/MAY, decision route, authority, evidence, exception и review trigger.
 - [ ] Роли owner, reviewer, approver/risk acceptor и operator не смешаны.
 - [ ] Неизвестность, отсутствующий authority и конфликт clauses ведут к безопасному route.

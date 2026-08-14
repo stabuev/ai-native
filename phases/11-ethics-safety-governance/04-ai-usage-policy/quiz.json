@@ -3,12 +3,12 @@
     {
       "question": "Risk register 11.3 сообщает: permission retrieval-source неизвестен, source можно исключить без остановки остального rollout. Какой policy clause лучше передаёт это решение?",
       "options": [
-        "Если `source.permission == unknown`, source MUST быть исключён из corpus; rollout MAY продолжиться без него, а возврат source требует approval Content owner и provenance evidence",
+        "Модель сама оценивает вероятность нарушения и разрешает источник при низком score",
         "Использование публичных источников обычно разрешено, если команда действует осторожно",
         "Любая неизвестность вокруг источника навсегда блокирует весь AI-rollout",
-        "Модель сама оценивает вероятность нарушения и разрешает источник при низком score"
+        "Если `source.permission == unknown`, source MUST быть исключён из corpus; rollout MAY продолжиться без него, а возврат source требует approval Content owner и provenance evidence"
       ],
-      "correct": 0,
+      "correct": 3,
       "explanation": "Сильный clause сохраняет точный trigger, обязательное действие, ограниченный route, authority и evidence. Он не превращает unknown в allow, но и не расширяет локальный риск до бессрочного запрета всего rollout."
     },
     {
@@ -25,12 +25,12 @@
     {
       "question": "Policy `v0.1` разрешает pilot только для EU и одного языка. Product хочет без нового assessment добавить другую страну. Какое решение корректно?",
       "options": [
-        "`allow`: модель и feature не изменились",
-        "`allow_with_controls`: достаточно сохранить старый human review",
         "`escalate`: изменился scope и может измениться применимость требований; нужен named owner и новое evidence",
+        "`allow_with_controls`: достаточно сохранить старый human review",
+        "`allow`: модель и feature не изменились",
         "`block` навсегда: policy никогда нельзя расширять после первой версии"
       ],
-      "correct": 2,
+      "correct": 0,
       "explanation": "Текущее разрешение ограничено записанным scope. Новая страна требует проверки применимости, owners и controls; до этого расширение ставится на паузу, но не объявляется навсегда запрещённым."
     },
     {
@@ -38,32 +38,32 @@
       "options": [
         "Разрешить: руководящая должность автоматически даёт право на exception",
         "Разрешить устно, а запись оформить после завершения недели",
-        "Попросить модель оценить risk и принять решение вместо Privacy owner",
-        "Не применять отступление: передать запрос Privacy owner и оформить scope, compensating controls, evidence и expiry до изменения route"
+        "Не применять отступление: передать запрос Privacy owner и оформить scope, compensating controls, evidence и expiry до изменения route",
+        "Попросить модель оценить risk и принять решение вместо Privacy owner"
       ],
-      "correct": 3,
+      "correct": 2,
       "explanation": "Exception существует только после решения названного authority и с ограниченным record. Должность инициатора, срочность и мнение модели не создают отсутствующее полномочие."
     },
     {
       "question": "Какая формулировка является наиболее проверяемым policy clause?",
       "options": [
-        "Customer-facing draft MUST NOT отправляться, если любой high-impact claim имеет status `contradicted`; нужен approved wording и повторный gate с report ID",
         "Сотрудники должны по возможности проверять важные ответы AI",
+        "Customer-facing draft MUST NOT отправляться, если любой high-impact claim имеет status `contradicted`; нужен approved wording и повторный gate с report ID",
         "Опасные ответы запрещены, если reviewer считает их сомнительными",
         "Компания стремится использовать AI честно, безопасно и ответственно"
       ],
-      "correct": 0,
+      "correct": 1,
       "explanation": "Первый вариант задаёт scope, наблюдаемый trigger, обязательное действие и evidence повторной проверки. Остальные формулировки оставляют ключевые понятия и решение на усмотрение."
     },
     {
       "question": "К одному кейсу применимы общий clause «approved tools MAY использоваться» и более конкретный clause «write-tool MUST NOT вызываться до Security approval». Как решить кейс по учебному precedence?",
       "options": [
         "Выбрать общее разрешение: оно сформулировано раньше",
-        "Не вызывать write-tool: применимый явный запрет не отменяется общим разрешением; при неясности authority — `escalate`",
         "Попросить оператора выбрать более удобный clause",
-        "Усреднить решения и вернуть `allow_with_controls` без дополнительных условий"
+        "Усреднить решения и вернуть `allow_with_controls` без дополнительных условий",
+        "Не вызывать write-tool: применимый явный запрет не отменяется общим разрешением; при неясности authority — `escalate`"
       ],
-      "correct": 1,
+      "correct": 3,
       "explanation": "Общее MAY не расширяет разрешение через конкретный MUST NOT. Precedence нужен именно для воспроизводимого разрешения пересечений; неописанный конфликт ведёт к escalation."
     },
     {
@@ -80,12 +80,12 @@
     {
       "question": "В конце 11.4 prompt-injection control ещё не проверен. Как корректно отразить это в policy `v0.1`?",
       "options": [
-        "Пометить control `verified`, потому что security будет изучаться в следующем уроке",
+        "Записать open control, временно ограничить untrusted sources и опасные actions, назначить Security owner и ожидаемое evidence из 11.5",
         "Удалить security-area: неизвестное не нужно показывать в policy",
         "Разрешить любые tools до появления первого инцидента",
-        "Записать open control, временно ограничить untrusted sources и опасные actions, назначить Security owner и ожидаемое evidence из 11.5"
+        "Пометить control `verified`, потому что security будет изучаться в следующем уроке"
       ],
-      "correct": 3,
+      "correct": 0,
       "explanation": "Будущий урок не является текущим evidence. Честный handoff сохраняет gap, вводит безопасное временное ограничение и объясняет, что должно появиться до версии `v1.0`."
     }
   ]
